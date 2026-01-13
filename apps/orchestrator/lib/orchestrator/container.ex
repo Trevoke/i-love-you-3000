@@ -4,6 +4,7 @@ defmodule Orchestrator.Container do
   """
 
   @type status :: :pending | :running | :idle | :terminated
+  @type container_type :: :lead | :worker | :image_builder
 
   @type t :: %__MODULE__{
           id: String.t(),
@@ -11,6 +12,9 @@ defmodule Orchestrator.Container do
           project_id: String.t(),
           codebase_path: String.t(),
           status: status(),
+          type: container_type(),
+          session_id: String.t() | nil,
+          acceptance_criteria: String.t() | nil,
           started_at: DateTime.t() | nil,
           current_bead: String.t() | nil,
           terminated_reason: atom() | nil
@@ -24,11 +28,22 @@ defmodule Orchestrator.Container do
     :started_at,
     :current_bead,
     :terminated_reason,
-    status: :pending
+    :session_id,
+    :acceptance_criteria,
+    status: :pending,
+    type: :worker
   ]
 
   @doc """
   Creates a new container struct with a generated ID.
+
+  ## Options
+
+    * `:project_id` - Required. The project identifier.
+    * `:codebase_path` - Required. Path to the codebase.
+    * `:type` - Container type: `:lead`, `:worker`, or `:image_builder`. Defaults to `:worker`.
+    * `:bead_id` - Optional. Sets `current_bead` for worker containers.
+    * `:acceptance_criteria` - Optional. Acceptance criteria for image_builder containers.
   """
   @spec new(keyword()) :: t()
   def new(opts) do
@@ -36,6 +51,9 @@ defmodule Orchestrator.Container do
       id: generate_id(),
       project_id: Keyword.fetch!(opts, :project_id),
       codebase_path: Keyword.fetch!(opts, :codebase_path),
+      type: Keyword.get(opts, :type, :worker),
+      current_bead: Keyword.get(opts, :bead_id),
+      acceptance_criteria: Keyword.get(opts, :acceptance_criteria),
       status: :pending
     }
   end
@@ -74,5 +92,13 @@ defmodule Orchestrator.Container do
   @spec terminate(t(), atom()) :: {:ok, t()}
   def terminate(%__MODULE__{} = container, reason) do
     {:ok, %{container | status: :terminated, terminated_reason: reason}}
+  end
+
+  @doc """
+  Sets the session ID for a lead container.
+  """
+  @spec set_session_id(t(), String.t()) :: t()
+  def set_session_id(%__MODULE__{} = container, session_id) do
+    %{container | session_id: session_id}
   end
 end

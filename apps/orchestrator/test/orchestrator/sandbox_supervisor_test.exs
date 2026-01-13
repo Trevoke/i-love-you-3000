@@ -1,0 +1,127 @@
+defmodule Orchestrator.SandboxSupervisorTest do
+  use ExUnit.Case, async: false
+
+  alias Orchestrator.SandboxSupervisor
+  alias Orchestrator.Sandbox.MockRunner
+
+  setup do
+    {:ok, pid} = SandboxSupervisor.start_link(
+      name: :test_sandbox_sup,
+      runner: MockRunner
+    )
+    on_exit(fn ->
+      if Process.alive?(pid), do: GenServer.stop(pid)
+    end)
+    %{supervisor: pid}
+  end
+
+  describe "spawn_worker/3" do
+    test "spawns a worker container for a bead", %{supervisor: sup} do
+      assert {:ok, container} = SandboxSupervisor.spawn_worker(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        bead_id: "bd-123",
+        bead_title: "Implement feature X"
+      )
+
+      assert container.type == :worker
+      assert container.current_bead == "bd-123"
+      assert container.status == :running
+    end
+  end
+
+  describe "spawn_lead/2" do
+    test "spawns a lead container for user chat", %{supervisor: sup} do
+      assert {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello, let's plan a feature"
+      )
+
+      assert container.type == :lead
+      assert container.status == :running
+    end
+  end
+
+  describe "send_to_lead/3" do
+    test "sends message to running lead", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello"
+      )
+
+      assert :ok = SandboxSupervisor.send_to_lead(sup, container.id, "Follow up message")
+    end
+  end
+
+  describe "stop_container/2" do
+    test "stops a running container", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello"
+      )
+
+      assert :ok = SandboxSupervisor.stop_container(sup, container.id)
+    end
+  end
+
+  describe "list_containers/1" do
+    test "lists all containers", %{supervisor: sup} do
+      {:ok, _} = SandboxSupervisor.spawn_lead(sup, project_id: "p1", codebase_path: "/tmp", initial_message: "Hi")
+      {:ok, _} = SandboxSupervisor.spawn_worker(sup, project_id: "p1", codebase_path: "/tmp", bead_id: "bd-1", bead_title: "Task")
+
+      containers = SandboxSupervisor.list_containers(sup)
+      assert length(containers) == 2
+    end
+  end
+
+  describe "spawn_image_builder/2" do
+    test "spawns an image builder container", %{supervisor: sup} do
+      assert {:ok, container} = SandboxSupervisor.spawn_image_builder(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        acceptance_criteria: "Install Node.js 20 and pnpm"
+      )
+
+      assert container.type == :image_builder
+      assert container.acceptance_criteria == "Install Node.js 20 and pnpm"
+      assert container.status == :running
+    end
+  end
+
+  describe "get_container/2" do
+    test "retrieves a container by ID", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello"
+      )
+
+      assert {:ok, retrieved} = SandboxSupervisor.get_container(sup, container.id)
+      assert retrieved.id == container.id
+      assert retrieved.type == :lead
+    end
+
+    test "returns error when container does not exist", %{supervisor: sup} do
+      assert {:error, :not_found} = SandboxSupervisor.get_container(sup, "nonexistent-id")
+    end
+  end
+
+  describe "error cases" do
+    test "send_to_lead/3 returns error when container does not exist", %{supervisor: sup} do
+      assert {:error, :not_found} = SandboxSupervisor.send_to_lead(sup, "nonexistent-id", "message")
+    end
+
+    test "stop_container/2 returns error when container does not exist", %{supervisor: sup} do
+      assert {:error, :not_found} = SandboxSupervisor.stop_container(sup, "nonexistent-id")
+    end
+  end
+end

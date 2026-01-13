@@ -1,0 +1,211 @@
+defmodule Orchestrator.SandboxSupervisor do
+  @moduledoc """
+  Manages sandbox container lifecycles.
+  Spawns workers for beads, lead agents for user chat, and image-builders.
+  """
+
+  use GenServer
+  require Logger
+
+  alias Orchestrator.Container
+
+  defstruct [:runner, containers: %{}, sandbox_refs: %{}]
+
+  # Client API
+
+  def start_link(opts) do
+    name = Keyword.get(opts, :name)
+    runner = Keyword.fetch!(opts, :runner)
+    GenServer.start_link(__MODULE__, %{runner: runner}, name: name)
+  end
+
+  def spawn_worker(server, opts), do: GenServer.call(server, {:spawn_worker, opts})
+  def spawn_lead(server, opts), do: GenServer.call(server, {:spawn_lead, opts})
+  def spawn_image_builder(server, opts), do: GenServer.call(server, {:spawn_image_builder, opts})
+  def send_to_lead(server, container_id, message), do: GenServer.call(server, {:send_to_lead, container_id, message})
+  def stop_container(server, container_id), do: GenServer.call(server, {:stop_container, container_id})
+  def list_containers(server), do: GenServer.call(server, :list_containers)
+  def get_container(server, container_id), do: GenServer.call(server, {:get_container, container_id})
+
+  # Server callbacks
+
+  @impl true
+  def init(opts) do
+    state = %__MODULE__{
+      runner: opts.runner,
+      containers: %{},
+      sandbox_refs: %{}
+    }
+    {:ok, state}
+  end
+
+  @impl true
+  def handle_call({:spawn_worker, opts}, _from, state) do
+    container = Container.new(
+      project_id: Keyword.fetch!(opts, :project_id),
+      codebase_path: Keyword.fetch!(opts, :codebase_path),
+      type: :worker,
+      bead_id: Keyword.fetch!(opts, :bead_id)
+    )
+
+    prompt = build_worker_prompt(opts)
+    run_opts = %{
+      prompt: prompt,
+      codebase_path: container.codebase_path,
+      image: Keyword.get(opts, :image),
+      resume_session: nil,
+      env: Keyword.get(opts, :env, [])
+    }
+
+    case state.runner.start(run_opts) do
+      {:ok, ref} ->
+        {:ok, started} = Container.start(container, ref_to_id(ref))
+        new_state = %{state |
+          containers: Map.put(state.containers, container.id, started),
+          sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
+        }
+        {:reply, {:ok, started}, new_state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:spawn_lead, opts}, _from, state) do
+    container = Container.new(
+      project_id: Keyword.fetch!(opts, :project_id),
+      codebase_path: Keyword.fetch!(opts, :codebase_path),
+      type: :lead
+    )
+
+    run_opts = %{
+      prompt: Keyword.fetch!(opts, :initial_message),
+      codebase_path: container.codebase_path,
+      image: nil,
+      resume_session: Keyword.get(opts, :resume_session),
+      env: Keyword.get(opts, :env, [])
+    }
+
+    case state.runner.start(run_opts) do
+      {:ok, ref} ->
+        {:ok, started} = Container.start(container, ref_to_id(ref))
+        new_state = %{state |
+          containers: Map.put(state.containers, container.id, started),
+          sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
+        }
+        {:reply, {:ok, started}, new_state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:spawn_image_builder, opts}, _from, state) do
+    container = Container.new(
+      project_id: Keyword.fetch!(opts, :project_id),
+      codebase_path: Keyword.fetch!(opts, :codebase_path),
+      type: :image_builder,
+      acceptance_criteria: Keyword.fetch!(opts, :acceptance_criteria)
+    )
+
+    prompt = build_image_builder_prompt(opts)
+    run_opts = %{
+      prompt: prompt,
+      codebase_path: container.codebase_path,
+      image: nil,
+      resume_session: nil,
+      env: Keyword.get(opts, :env, [])
+    }
+
+    case state.runner.start(run_opts) do
+      {:ok, ref} ->
+        {:ok, started} = Container.start(container, ref_to_id(ref))
+        new_state = %{state |
+          containers: Map.put(state.containers, container.id, started),
+          sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
+        }
+        {:reply, {:ok, started}, new_state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:send_to_lead, container_id, message}, _from, state) do
+    case Map.fetch(state.sandbox_refs, container_id) do
+      {:ok, ref} ->
+        result = state.runner.send_input(ref, message)
+        {:reply, result, state}
+      :error ->
+        {:reply, {:error, :not_found}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:stop_container, container_id}, _from, state) do
+    case Map.fetch(state.sandbox_refs, container_id) do
+      {:ok, ref} ->
+        state.runner.stop(ref)
+        new_state = %{state |
+          containers: Map.update!(state.containers, container_id, fn c ->
+            {:ok, terminated} = Container.terminate(c, :stopped)
+            terminated
+          end),
+          sandbox_refs: Map.delete(state.sandbox_refs, container_id)
+        }
+        {:reply, :ok, new_state}
+      :error ->
+        {:reply, {:error, :not_found}, state}
+    end
+  end
+
+  @impl true
+  def handle_call(:list_containers, _from, state) do
+    {:reply, Map.values(state.containers), state}
+  end
+
+  @impl true
+  def handle_call({:get_container, container_id}, _from, state) do
+    case Map.fetch(state.containers, container_id) do
+      {:ok, container} -> {:reply, {:ok, container}, state}
+      :error -> {:reply, {:error, :not_found}, state}
+    end
+  end
+
+  # Private functions
+
+  defp build_worker_prompt(opts) do
+    bead_id = Keyword.fetch!(opts, :bead_id)
+    bead_title = Keyword.get(opts, :bead_title, "")
+
+    """
+    You are a worker agent. Your task is to complete bead #{bead_id}: #{bead_title}
+
+    Use the beads CLI to update your progress and mark the bead complete when done.
+    If you encounter missing tools, mark the bead as blocked with reason "need image update: <details>".
+    """
+  end
+
+  defp build_image_builder_prompt(opts) do
+    criteria = Keyword.fetch!(opts, :acceptance_criteria)
+
+    """
+    You are an image builder agent. Your task is to update the project's Docker image.
+
+    Acceptance criteria: #{criteria}
+
+    Steps:
+    1. Analyze what tools are needed
+    2. Update or create docker/orchestrator/Dockerfile
+    3. Build the image
+    4. Verify the acceptance criteria can be met
+    """
+  end
+
+  defp ref_to_id(ref) when is_reference(ref) do
+    ref |> :erlang.ref_to_list() |> to_string()
+  end
+end

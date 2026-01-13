@@ -42,4 +42,42 @@ defmodule Orchestrator.ContainerTest do
       assert updated.terminated_reason == :completed
     end
   end
+
+  describe "container types" do
+    test "creates lead container" do
+      container = Container.new(
+        project_id: "p1",
+        codebase_path: "/code",
+        type: :lead
+      )
+      assert container.type == :lead
+    end
+
+    test "creates worker container" do
+      container = Container.new(
+        project_id: "p1",
+        codebase_path: "/code",
+        type: :worker,
+        bead_id: "bd-123"
+      )
+      assert container.type == :worker
+      assert container.current_bead == "bd-123"
+    end
+
+    test "creates image_builder container" do
+      container = Container.new(
+        project_id: "p1",
+        codebase_path: "/code",
+        type: :image_builder,
+        acceptance_criteria: "must run mix commands"
+      )
+      assert container.type == :image_builder
+      assert container.acceptance_criteria == "must run mix commands"
+    end
+
+    test "defaults to worker type" do
+      container = Container.new(project_id: "p1", codebase_path: "/code")
+      assert container.type == :worker
+    end
+  end
 end

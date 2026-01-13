@@ -1,11 +1,15 @@
 defmodule Orchestrator.Application do
+  @moduledoc false
+
   use Application
 
   @impl true
   def start(_type, _args) do
+    runner = Application.get_env(:orchestrator, :sandbox_runner, Orchestrator.Sandbox.MockRunner)
+
     children = [
       {Registry, keys: :unique, name: Orchestrator.ProjectRegistry},
-      {Orchestrator.ContainerMgr, name: Orchestrator.ContainerMgr},
+      {Orchestrator.SandboxSupervisor, name: Orchestrator.SandboxSupervisor, runner: runner},
       {DynamicSupervisor, name: Orchestrator.ProjectsSupervisor, strategy: :one_for_one}
     ]
 
