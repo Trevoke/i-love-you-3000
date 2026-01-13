@@ -1,19 +1,21 @@
 defmodule OrchestratorTui.Application do
-  # See https://hexdocs.pm/elixir/Application.html
-  # for more information on OTP Applications
-  @moduledoc false
+  @moduledoc """
+  OTP Application for the Orchestrator TUI.
+
+  The TUI is not auto-started; it must be started manually via OrchestratorTui.start/0.
+  This allows the application to be included as a dependency without immediately
+  taking over the terminal.
+  """
 
   use Application
 
   @impl true
   def start(_type, _args) do
     children = [
-      # Starts a worker by calling: OrchestratorTui.Worker.start_link(arg)
-      # {OrchestratorTui.Worker, arg}
+      # TUI is started manually via OrchestratorTui.start/0
+      # This supervisor is mostly a placeholder for future background services
     ]
 
-    # See https://hexdocs.pm/elixir/Supervisor.html
-    # for other strategies and supported options
     opts = [strategy: :one_for_one, name: OrchestratorTui.Supervisor]
     Supervisor.start_link(children, opts)
   end
