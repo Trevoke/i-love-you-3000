@@ -1,19 +1,14 @@
 defmodule Orchestrator.Application do
-  # See https://hexdocs.pm/elixir/Application.html
-  # for more information on OTP Applications
-  @moduledoc false
-
   use Application
 
   @impl true
   def start(_type, _args) do
     children = [
-      # Starts a worker by calling: Orchestrator.Worker.start_link(arg)
-      # {Orchestrator.Worker, arg}
+      {Registry, keys: :unique, name: Orchestrator.ProjectRegistry},
+      {Orchestrator.ContainerMgr, name: Orchestrator.ContainerMgr},
+      {DynamicSupervisor, name: Orchestrator.ProjectsSupervisor, strategy: :one_for_one}
     ]
 
-    # See https://hexdocs.pm/elixir/Supervisor.html
-    # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Orchestrator.Supervisor]
     Supervisor.start_link(children, opts)
   end
