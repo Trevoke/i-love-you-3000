@@ -11,17 +11,19 @@ defmodule OrchestratorTui do
 
   ## Usage
 
-      # Start the TUI (blocks until quit)
+      # Start the TUI with project selector
       OrchestratorTui.start()
 
-      # Start with options
-      OrchestratorTui.start(websocket_url: "ws://localhost:4000/socket")
+      # Start directly with a project path
+      OrchestratorTui.start(project_path: "/path/to/project")
 
   ## Key Bindings
 
   - `Tab` - Cycle between panels
   - `j`/`k` or Arrow keys - Navigate up/down in lists
   - `Enter` - Select item
+  - `c` - Enter chat mode
+  - `s` - Start swarm
   - `q` - Quit
 
   """
@@ -33,20 +35,21 @@ defmodule OrchestratorTui do
 
   ## Options
 
-  - `:websocket_url` - URL for the Phoenix WebSocket connection (optional)
+  - `:project_path` - Path to project (optional, shows selector if not provided)
 
   ## Examples
 
       OrchestratorTui.start()
-      OrchestratorTui.start(websocket_url: "ws://localhost:4000/socket")
+      OrchestratorTui.start(project_path: "/path/to/project")
 
   """
   @spec start(keyword()) :: :ok | {:error, term()}
   def start(opts \\ []) do
-    _websocket_url = Keyword.get(opts, :websocket_url)
+    # Start the Connection GenServer first
+    {:ok, _conn_pid} = OrchestratorTui.Connection.start_link(app_pid: self())
 
     # Start the term_ui runtime with our App module
-    # The runtime takes over the terminal and blocks until the app exits
-    TermUI.Runtime.run(root: OrchestratorTui.App)
+    # Pass options so App.init/1 can check for project_path
+    TermUI.Runtime.run(root: OrchestratorTui.App, opts: opts)
   end
 end
