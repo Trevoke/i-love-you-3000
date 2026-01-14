@@ -7,6 +7,11 @@ defmodule OrchestratorTui.App do
   - Beads: Task tree
   - Detail: Selected agent output or bead details
 
+  Supports multiple screens:
+  - :project_selector - Initial screen for choosing project
+  - :dashboard - Main monitoring view
+  - :chat - Chat mode (coming soon)
+
   Key bindings:
   - Tab: Cycle between panels
   - j/k: Navigate up/down in lists
@@ -22,6 +27,10 @@ defmodule OrchestratorTui.App do
   @panels [:agents, :beads, :detail]
 
   defstruct [
+    :screen,
+    :project_path,
+    :connection_status,
+    :selector_state,
     :active_panel,
     :agents,
     :beads,
@@ -32,8 +41,13 @@ defmodule OrchestratorTui.App do
   ]
 
   @type panel :: :agents | :beads | :detail
+  @type screen :: :project_selector | :dashboard | :chat
 
   @type t :: %__MODULE__{
+          screen: screen(),
+          project_path: String.t() | nil,
+          connection_status: :disconnected | :connecting | :connected,
+          selector_state: OrchestratorTui.Screens.ProjectSelector.t() | nil,
           active_panel: panel(),
           agents: list(map()),
           beads: list(map()),
@@ -48,8 +62,40 @@ defmodule OrchestratorTui.App do
   # ============================================================================
 
   @impl true
-  def init(_opts) do
+  def init(opts) do
+    project_path = Keyword.get(opts, :project_path)
+
+    if project_path do
+      init_dashboard(project_path)
+    else
+      init_project_selector()
+    end
+  end
+
+  defp init_project_selector do
+    recent = OrchestratorTui.RecentProjects.list()
+
     %__MODULE__{
+      screen: :project_selector,
+      project_path: nil,
+      connection_status: :disconnected,
+      selector_state: OrchestratorTui.Screens.ProjectSelector.init(recent: recent),
+      active_panel: :agents,
+      agents: [],
+      beads: [],
+      selected_agent: nil,
+      selected_bead: nil,
+      input_mode: false,
+      input_buffer: ""
+    }
+  end
+
+  defp init_dashboard(project_path) do
+    %__MODULE__{
+      screen: :dashboard,
+      project_path: project_path,
+      connection_status: :connecting,
+      selector_state: nil,
       active_panel: :agents,
       agents: [],
       beads: [],
@@ -61,18 +107,83 @@ defmodule OrchestratorTui.App do
   end
 
   @impl true
-  def event_to_msg(%Key{key: "q"}, %{input_mode: false}), do: {:msg, :quit}
-  def event_to_msg(%Key{key: :tab}, %{input_mode: false}), do: {:msg, :cycle_panel}
-  def event_to_msg(%Key{key: "j"}, %{input_mode: false}), do: {:msg, :navigate_down}
-  def event_to_msg(%Key{key: :down}, %{input_mode: false}), do: {:msg, :navigate_down}
-  def event_to_msg(%Key{key: "k"}, %{input_mode: false}), do: {:msg, :navigate_up}
-  def event_to_msg(%Key{key: :up}, %{input_mode: false}), do: {:msg, :navigate_up}
-  def event_to_msg(%Key{key: :enter}, %{input_mode: false}), do: {:msg, :select_item}
-  def event_to_msg(_event, _state), do: :ignore
+  def event_to_msg(event, state) do
+    case state.screen do
+      :project_selector -> project_selector_event_to_msg(event, state)
+      :dashboard -> dashboard_event_to_msg(event, state)
+      :chat -> chat_event_to_msg(event, state)
+    end
+  end
+
+  defp project_selector_event_to_msg(%Key{key: "q"}, _state), do: {:msg, :quit}
+  defp project_selector_event_to_msg(%Key{key: "j"}, _state), do: {:msg, {:selector, :navigate_down}}
+  defp project_selector_event_to_msg(%Key{key: :down}, _state), do: {:msg, {:selector, :navigate_down}}
+  defp project_selector_event_to_msg(%Key{key: "k"}, _state), do: {:msg, {:selector, :navigate_up}}
+  defp project_selector_event_to_msg(%Key{key: :up}, _state), do: {:msg, {:selector, :navigate_up}}
+
+  defp project_selector_event_to_msg(%Key{key: :enter}, %{selector_state: %{input_mode: true}}),
+    do: {:msg, {:selector, :submit_path}}
+
+  defp project_selector_event_to_msg(%Key{key: :enter}, _state), do: {:msg, {:selector, :select}}
+
+  defp project_selector_event_to_msg(%Key{key: "n"}, %{selector_state: %{input_mode: false}}),
+    do: {:msg, {:selector, :new_path}}
+
+  defp project_selector_event_to_msg(%Key{key: :escape}, _state), do: {:msg, {:selector, :cancel_input}}
+
+  defp project_selector_event_to_msg(%Key{key: :backspace}, %{selector_state: %{input_mode: true}}),
+    do: {:msg, {:selector, :backspace}}
+
+  defp project_selector_event_to_msg(%Key{key: char}, %{selector_state: %{input_mode: true}})
+       when is_binary(char) and byte_size(char) == 1 do
+    {:msg, {:selector, {:input_char, char}}}
+  end
+
+  defp project_selector_event_to_msg(_event, _state), do: :ignore
+
+  defp dashboard_event_to_msg(%Key{key: "q"}, %{input_mode: false}), do: {:msg, :quit}
+  defp dashboard_event_to_msg(%Key{key: :tab}, %{input_mode: false}), do: {:msg, :cycle_panel}
+  defp dashboard_event_to_msg(%Key{key: "j"}, %{input_mode: false}), do: {:msg, :navigate_down}
+  defp dashboard_event_to_msg(%Key{key: :down}, %{input_mode: false}), do: {:msg, :navigate_down}
+  defp dashboard_event_to_msg(%Key{key: "k"}, %{input_mode: false}), do: {:msg, :navigate_up}
+  defp dashboard_event_to_msg(%Key{key: :up}, %{input_mode: false}), do: {:msg, :navigate_up}
+  defp dashboard_event_to_msg(%Key{key: :enter}, %{input_mode: false}), do: {:msg, :select_item}
+  defp dashboard_event_to_msg(_event, _state), do: :ignore
+
+  defp chat_event_to_msg(%Key{key: :escape}, _state), do: {:msg, :exit_chat}
+  defp chat_event_to_msg(_event, _state), do: :ignore
 
   @impl true
   def update(:quit, state) do
     {state, [:quit]}
+  end
+
+  def update({:selector, msg}, state) do
+    alias OrchestratorTui.Screens.ProjectSelector
+
+    {new_selector_state, effects} = ProjectSelector.update(msg, state.selector_state)
+    state = %{state | selector_state: new_selector_state}
+
+    # Handle effects from selector
+    Enum.reduce(effects, {state, []}, fn
+      {:project_selected, path}, {s, effs} ->
+        new_state = %{
+          s
+          | screen: :dashboard,
+            project_path: path,
+            connection_status: :connecting
+        }
+
+        OrchestratorTui.RecentProjects.add(path)
+        {new_state, effs}
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  def update(:exit_chat, state) do
+    {%{state | screen: :dashboard}, []}
   end
 
   def update(:cycle_panel, state) do
@@ -113,6 +224,23 @@ defmodule OrchestratorTui.App do
 
   @impl true
   def view(state) do
+    case state.screen do
+      :project_selector ->
+        OrchestratorTui.Screens.ProjectSelector.view(state.selector_state)
+
+      :dashboard ->
+        render_dashboard(state)
+
+      :chat ->
+        render_chat(state)
+    end
+  end
+
+  # ============================================================================
+  # Private Functions - View Components
+  # ============================================================================
+
+  defp render_dashboard(state) do
     stack(:vertical, [
       # Header
       text("Orchestrator TUI", Style.new(fg: :cyan, attrs: [:bold])),
@@ -136,6 +264,10 @@ defmodule OrchestratorTui.App do
       text(String.duplicate("-", 60), Style.new(fg: :blue)),
       render_key_hints()
     ])
+  end
+
+  defp render_chat(_state) do
+    text("Chat mode - coming soon", Style.new(fg: :white))
   end
 
   # ============================================================================
@@ -167,7 +299,7 @@ defmodule OrchestratorTui.App do
   end
 
   # ============================================================================
-  # Private Functions - View Components
+  # Private Functions - Panel Rendering
   # ============================================================================
 
   defp render_agents_panel(state) do
