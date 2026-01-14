@@ -158,6 +158,9 @@ defmodule OrchestratorTui.App do
   defp project_selector_event_to_msg(%Key{key: :backspace}, %{selector_state: %{input_mode: true}}),
     do: {:msg, {:selector, :backspace}}
 
+  defp project_selector_event_to_msg(%Key{key: :tab}, %{selector_state: %{input_mode: true}}),
+    do: {:msg, {:selector, :tab_complete}}
+
   defp project_selector_event_to_msg(%Key{key: char}, %{selector_state: %{input_mode: true}})
        when is_binary(char) and byte_size(char) == 1 do
     {:msg, {:selector, {:input_char, char}}}
