@@ -215,6 +215,7 @@ defmodule OrchestratorTui.App do
         }
 
         OrchestratorTui.RecentProjects.add(path)
+        OrchestratorTui.Connection.connect(path)
         {new_state, effs}
 
       _, acc ->
@@ -348,6 +349,39 @@ defmodule OrchestratorTui.App do
   def update({:beads_updated, beads}, state) do
     selected = if length(beads) > 0, do: 0, else: nil
     {%{state | beads: beads, selected_bead: selected}, []}
+  end
+
+  def update({:connection_status, status}, state) do
+    {%{state | connection_status: status}, []}
+  end
+
+  def update({:initial_state, %{"beads" => beads, "agents" => agents}}, state) do
+    {%{state | beads: beads, agents: agents}, []}
+  end
+
+  def update({:chat_response, content}, state) do
+    new_conversation = state.conversation ++ [%{role: :lead, content: content}]
+    {%{state | conversation: new_conversation}, []}
+  end
+
+  def update({:agent_output, payload}, state) do
+    activity = %{
+      action: payload["action"] || "Unknown action",
+      detail: payload["detail"],
+      expanded: false
+    }
+    new_log = state.activity_log ++ [activity]
+    {%{state | activity_log: new_log}, []}
+  end
+
+  def update({:agent_spawned, _payload}, state) do
+    # Will be handled when we have agent list updates
+    {state, []}
+  end
+
+  def update({:agent_stopped, _payload}, state) do
+    # Will be handled when we have agent list updates
+    {state, []}
   end
 
   def update(_msg, state) do
