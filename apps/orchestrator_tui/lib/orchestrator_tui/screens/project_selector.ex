@@ -7,6 +7,8 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
   import TermUI.Component.Helpers, only: [text: 2, stack: 2]
 
+  @separator_width 60
+
   defstruct [:recent, :selected, :input_mode, :input_buffer, :error]
 
   def init(opts) do
@@ -68,7 +70,7 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
   def view(state) do
     stack(:vertical, [
       text("Orchestrator TUI", Style.new(fg: :cyan, attrs: [:bold])),
-      text(String.duplicate("-", 60), Style.new(fg: :blue)),
+      text(String.duplicate("-", @separator_width), Style.new(fg: :blue)),
       text("", nil),
       text("  Select a project:", Style.new(attrs: [:bold])),
       text("", nil),
@@ -77,7 +79,7 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
       render_new_path_option(state),
       text("", nil),
       render_error(state),
-      text(String.duplicate("-", 60), Style.new(fg: :blue)),
+      text(String.duplicate("-", @separator_width), Style.new(fg: :blue)),
       render_footer(state)
     ])
   end
