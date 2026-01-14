@@ -50,10 +50,11 @@ defmodule OrchestratorTui.RecentProjects do
       [new_entry | Enum.reject(projects, &(&1.path == project_path))]
       |> Enum.take(@max_recent)
 
-    content = Jason.encode!(%{"recent" => updated, "max_recent" => @max_recent}, pretty: true)
-
-    storage_path |> Path.dirname() |> File.mkdir_p!()
-    File.write(storage_path, content)
+    with {:ok, content} <- Jason.encode(%{"recent" => updated, "max_recent" => @max_recent}, pretty: true),
+         :ok <- storage_path |> Path.dirname() |> File.mkdir_p(),
+         :ok <- File.write(storage_path, content) do
+      :ok
+    end
   end
 
   defp atomize_keys(map) do
