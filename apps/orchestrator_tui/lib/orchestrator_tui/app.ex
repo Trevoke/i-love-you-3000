@@ -148,6 +148,10 @@ defmodule OrchestratorTui.App do
   defp dashboard_event_to_msg(%Key{key: "k"}, %{input_mode: false}), do: {:msg, :navigate_up}
   defp dashboard_event_to_msg(%Key{key: :up}, %{input_mode: false}), do: {:msg, :navigate_up}
   defp dashboard_event_to_msg(%Key{key: :enter}, %{input_mode: false}), do: {:msg, :select_item}
+  defp dashboard_event_to_msg(%Key{key: "c"}, _state), do: {:msg, :enter_chat}
+  defp dashboard_event_to_msg(%Key{key: "s"}, _state), do: {:msg, :start_swarm}
+  defp dashboard_event_to_msg(%Key{key: "x"}, _state), do: {:msg, :stop_selected}
+  defp dashboard_event_to_msg(%Key{key: "r"}, _state), do: {:msg, :refresh_beads}
   defp dashboard_event_to_msg(_event, _state), do: :ignore
 
   defp chat_event_to_msg(%Key{key: :escape}, _state), do: {:msg, :exit_chat}
@@ -184,6 +188,25 @@ defmodule OrchestratorTui.App do
 
   def update(:exit_chat, state) do
     {%{state | screen: :dashboard}, []}
+  end
+
+  def update(:enter_chat, state) do
+    {%{state | screen: :chat}, []}
+  end
+
+  def update(:start_swarm, state) do
+    # Will send to backend later
+    {state, []}
+  end
+
+  def update(:stop_selected, state) do
+    # Will send to backend later
+    {state, []}
+  end
+
+  def update(:refresh_beads, state) do
+    # Will send to backend later
+    {state, []}
   end
 
   def update(:cycle_panel, state) do
@@ -242,8 +265,8 @@ defmodule OrchestratorTui.App do
 
   defp render_dashboard(state) do
     stack(:vertical, [
-      # Header
-      text("Orchestrator TUI", Style.new(fg: :cyan, attrs: [:bold])),
+      # Header with status bar
+      render_header(state),
       text(String.duplicate("-", 60), Style.new(fg: :blue)),
 
       # Main content area - side by side panels
@@ -262,8 +285,35 @@ defmodule OrchestratorTui.App do
       # Footer with key hints
       text("", nil),
       text(String.duplicate("-", 60), Style.new(fg: :blue)),
-      render_key_hints()
+      render_dashboard_footer(state)
     ])
+  end
+
+  defp render_header(state) do
+    status =
+      case state.connection_status do
+        :connected -> text("[connected]", Style.new(fg: :green))
+        :disconnected -> text("[disconnected]", Style.new(fg: :red))
+        :connecting -> text("[connecting...]", Style.new(fg: :yellow))
+      end
+
+    project_name =
+      if state.project_path do
+        Path.basename(state.project_path)
+      else
+        "no project"
+      end
+
+    stack(:horizontal, [
+      text("Orchestrator TUI", Style.new(fg: :cyan, attrs: [:bold])),
+      text("              ", nil),
+      status,
+      text(" project: #{project_name}", Style.new(fg: :white))
+    ])
+  end
+
+  defp render_dashboard_footer(_state) do
+    text("c:chat  s:swarm  x:stop  Tab:panel  j/k:nav  q:quit", Style.new(fg: :cyan))
   end
 
   defp render_chat(_state) do
@@ -379,19 +429,6 @@ defmodule OrchestratorTui.App do
     stack(:vertical, [
       text(top, style)
       | content_lines ++ [text(bottom, style)]
-    ])
-  end
-
-  defp render_key_hints do
-    stack(:horizontal, [
-      text("Tab", Style.new(fg: :cyan, attrs: [:bold])),
-      text(": switch panel  ", nil),
-      text("j/k", Style.new(fg: :cyan, attrs: [:bold])),
-      text(": navigate  ", nil),
-      text("Enter", Style.new(fg: :cyan, attrs: [:bold])),
-      text(": select  ", nil),
-      text("q", Style.new(fg: :cyan, attrs: [:bold])),
-      text(": quit", nil)
     ])
   end
 
