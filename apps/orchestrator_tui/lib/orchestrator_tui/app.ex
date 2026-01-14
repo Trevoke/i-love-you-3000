@@ -37,7 +37,13 @@ defmodule OrchestratorTui.App do
     :selected_agent,
     :selected_bead,
     :input_mode,
-    :input_buffer
+    :input_buffer,
+    :conversation,
+    :chat_input,
+    :input_history,
+    :history_index,
+    :activity_log,
+    :chat_focus
   ]
 
   @type panel :: :agents | :beads | :detail
@@ -54,7 +60,13 @@ defmodule OrchestratorTui.App do
           selected_agent: non_neg_integer() | nil,
           selected_bead: non_neg_integer() | nil,
           input_mode: boolean(),
-          input_buffer: String.t()
+          input_buffer: String.t(),
+          conversation: list(map()),
+          chat_input: String.t(),
+          input_history: list(String.t()),
+          history_index: non_neg_integer() | nil,
+          activity_log: list(map()),
+          chat_focus: :input | :activity
         }
 
   # ============================================================================
@@ -86,7 +98,13 @@ defmodule OrchestratorTui.App do
       selected_agent: nil,
       selected_bead: nil,
       input_mode: false,
-      input_buffer: ""
+      input_buffer: "",
+      conversation: [],
+      chat_input: "",
+      input_history: [],
+      history_index: nil,
+      activity_log: [],
+      chat_focus: :input
     }
   end
 
@@ -102,7 +120,13 @@ defmodule OrchestratorTui.App do
       selected_agent: nil,
       selected_bead: nil,
       input_mode: false,
-      input_buffer: ""
+      input_buffer: "",
+      conversation: [],
+      chat_input: "",
+      input_history: [],
+      history_index: nil,
+      activity_log: [],
+      chat_focus: :input
     }
   end
 
@@ -155,6 +179,18 @@ defmodule OrchestratorTui.App do
   defp dashboard_event_to_msg(_event, _state), do: :ignore
 
   defp chat_event_to_msg(%Key{key: :escape}, _state), do: {:msg, :exit_chat}
+  defp chat_event_to_msg(%Key{key: :tab}, _state), do: {:msg, :toggle_chat_focus}
+  defp chat_event_to_msg(%Key{key: :enter}, %{chat_focus: :input}), do: {:msg, :send_chat_message}
+  defp chat_event_to_msg(%Key{key: :enter}, %{chat_focus: :activity}), do: {:msg, :toggle_activity_expand}
+  defp chat_event_to_msg(%Key{key: :up}, %{chat_focus: :input}), do: {:msg, :history_prev}
+  defp chat_event_to_msg(%Key{key: :down}, %{chat_focus: :input}), do: {:msg, :history_next}
+  defp chat_event_to_msg(%Key{key: :backspace}, %{chat_focus: :input}), do: {:msg, :chat_backspace}
+
+  defp chat_event_to_msg(%Key{key: char}, %{chat_focus: :input})
+       when is_binary(char) and byte_size(char) == 1 do
+    {:msg, {:chat_input, char}}
+  end
+
   defp chat_event_to_msg(_event, _state), do: :ignore
 
   @impl true
@@ -192,6 +228,79 @@ defmodule OrchestratorTui.App do
 
   def update(:enter_chat, state) do
     {%{state | screen: :chat}, []}
+  end
+
+  def update(:toggle_chat_focus, state) do
+    new_focus = if state.chat_focus == :input, do: :activity, else: :input
+    {%{state | chat_focus: new_focus}, []}
+  end
+
+  def update({:chat_input, char}, state) do
+    {%{state | chat_input: state.chat_input <> char}, []}
+  end
+
+  def update(:chat_backspace, state) do
+    new_input = String.slice(state.chat_input, 0..-2//1)
+    {%{state | chat_input: new_input}, []}
+  end
+
+  def update(:send_chat_message, state) do
+    message = String.trim(state.chat_input)
+
+    if message != "" do
+      new_conversation = state.conversation ++ [%{role: :user, content: message}]
+      new_history = [message | state.input_history] |> Enum.take(50)
+
+      new_state = %{
+        state
+        | conversation: new_conversation,
+          chat_input: "",
+          input_history: new_history,
+          history_index: nil
+      }
+
+      # Will send to backend later via effect
+      {new_state, [{:send_chat, message}]}
+    else
+      {state, []}
+    end
+  end
+
+  def update(:history_prev, state) do
+    case state.history_index do
+      nil ->
+        if state.input_history != [] do
+          msg = hd(state.input_history)
+          {%{state | chat_input: msg, history_index: 0}, []}
+        else
+          {state, []}
+        end
+
+      idx ->
+        new_idx = min(idx + 1, length(state.input_history) - 1)
+        msg = Enum.at(state.input_history, new_idx)
+        {%{state | chat_input: msg, history_index: new_idx}, []}
+    end
+  end
+
+  def update(:history_next, state) do
+    case state.history_index do
+      nil ->
+        {state, []}
+
+      0 ->
+        {%{state | chat_input: "", history_index: nil}, []}
+
+      idx ->
+        new_idx = idx - 1
+        msg = Enum.at(state.input_history, new_idx)
+        {%{state | chat_input: msg, history_index: new_idx}, []}
+    end
+  end
+
+  def update(:toggle_activity_expand, state) do
+    # For now, no-op until we have activity selection
+    {state, []}
   end
 
   def update(:start_swarm, state) do
@@ -316,8 +425,105 @@ defmodule OrchestratorTui.App do
     text("c:chat  s:swarm  x:stop  Tab:panel  j/k:nav  q:quit", Style.new(fg: :cyan))
   end
 
-  defp render_chat(_state) do
-    text("Chat mode - coming soon", Style.new(fg: :white))
+  defp render_chat(state) do
+    stack(:vertical, [
+      # Header
+      render_chat_header(state),
+      text(String.duplicate("-", 60), Style.new(fg: :blue)),
+
+      # Main content - conversation and activity side by side
+      stack(:horizontal, [
+        render_conversation_panel(state),
+        text(" | ", Style.new(fg: :blue)),
+        render_activity_panel(state)
+      ]),
+
+      # Input line
+      text(String.duplicate("-", 60), Style.new(fg: :blue)),
+      render_chat_input(state),
+
+      # Footer
+      render_chat_footer()
+    ])
+  end
+
+  defp render_chat_header(state) do
+    status =
+      case state.connection_status do
+        :connected -> text("[connected]", Style.new(fg: :green))
+        :disconnected -> text("[disconnected]", Style.new(fg: :red))
+        :connecting -> text("[connecting...]", Style.new(fg: :yellow))
+      end
+
+    project_name = Path.basename(state.project_path || "")
+
+    stack(:horizontal, [
+      text("Chat: lead", Style.new(fg: :cyan, attrs: [:bold])),
+      text("                    ", nil),
+      status,
+      text(" project: #{project_name}", Style.new(fg: :white))
+    ])
+  end
+
+  defp render_conversation_panel(state) do
+    messages =
+      state.conversation
+      |> Enum.map(fn msg ->
+        case msg.role do
+          :user -> text("You: #{msg.content}", Style.new(fg: :green))
+          :lead -> text("Lead: #{msg.content}", Style.new(fg: :white))
+        end
+      end)
+
+    content =
+      if messages == [] do
+        [text("(no messages yet)", Style.new(fg: :white))]
+      else
+        messages
+      end
+
+    stack(:vertical, [
+      text("Conversation", Style.new(fg: :cyan, attrs: [:bold])),
+      text("", nil)
+      | content
+    ])
+  end
+
+  defp render_activity_panel(state) do
+    activities =
+      state.activity_log
+      |> Enum.map(fn activity ->
+        prefix = if activity.expanded, do: "v ", else: "> "
+        lines = [text("#{prefix}#{activity.action}", Style.new(fg: :yellow))]
+
+        if activity.expanded and activity.detail do
+          lines ++ [text("  #{activity.detail}", Style.new(fg: :white))]
+        else
+          lines
+        end
+      end)
+      |> List.flatten()
+
+    content =
+      if activities == [] do
+        [text("(no activity)", Style.new(fg: :white))]
+      else
+        activities
+      end
+
+    stack(:vertical, [
+      text("Agent Activity", Style.new(fg: :cyan, attrs: [:bold])),
+      text("", nil)
+      | content
+    ])
+  end
+
+  defp render_chat_input(state) do
+    text("> #{state.chat_input}_", Style.new(fg: :green))
+  end
+
+  defp render_chat_footer do
+    text("Enter:send  Esc:dashboard  Tab:focus  up/down:history", Style.new(fg: :cyan))
   end
 
   # ============================================================================
