@@ -9,7 +9,7 @@ defmodule OrchestratorTui.WsClient do
   end
 
   @default_host "localhost"
-  @default_port 4000
+  @default_port 4002
 
   @doc """
   Builds WebSocket URL from options.

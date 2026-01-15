@@ -9,7 +9,7 @@ defmodule Orchestrator.BeadsWatcher do
 
   alias Orchestrator.Bead
 
-  defstruct [:project_id, :beads_dir, :watcher_pid, beads: %{}]
+  defstruct [:project_id, :beads_dir, :watcher_pid, :pubsub, beads: %{}]
 
   # Client API
 
@@ -40,10 +40,12 @@ defmodule Orchestrator.BeadsWatcher do
   def init(opts) do
     project_id = Keyword.fetch!(opts, :project_id)
     beads_dir = Keyword.fetch!(opts, :beads_dir)
+    pubsub = Keyword.get(opts, :pubsub)
 
     state = %__MODULE__{
       project_id: project_id,
-      beads_dir: beads_dir
+      beads_dir: beads_dir,
+      pubsub: pubsub
     }
 
     # Start file watcher
@@ -78,7 +80,9 @@ defmodule Orchestrator.BeadsWatcher do
   @impl true
   def handle_info({:file_event, _watcher_pid, {path, _events}}, state) do
     if String.ends_with?(path, ".jsonl") do
-      {:noreply, load_beads(state)}
+      state = load_beads(state)
+      broadcast_beads_changed(state)
+      {:noreply, state}
     else
       {:noreply, state}
     end
@@ -117,5 +121,15 @@ defmodule Orchestrator.BeadsWatcher do
       end
 
     %{state | beads: beads}
+  end
+
+  defp broadcast_beads_changed(state) do
+    if state.pubsub do
+      Phoenix.PubSub.broadcast(
+        state.pubsub,
+        "beads:#{state.project_id}",
+        {:beads_changed, state.beads}
+      )
+    end
   end
 end

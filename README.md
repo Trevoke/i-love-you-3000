@@ -25,8 +25,33 @@ This is an Elixir umbrella application with three components:
 
 - Erlang/OTP 28+ (required for term_ui native terminal mode)
 - Elixir 1.18+
-- Docker with `docker sandbox` support
+- Docker Desktop with `docker sandbox` support
 - Claude Code CLI
+
+### Docker Desktop Configuration
+
+The orchestrator runs Claude Code agents inside Docker sandboxes that need access to your project directories. You must configure Docker Desktop to allow file sharing for your projects:
+
+1. Open Docker Desktop → Settings → Resources → File Sharing
+2. Add the directory containing your projects (e.g., `/home/youruser/src/projects`)
+3. Click "Apply & Restart"
+
+**Security note:** Only share the specific directories containing projects you want to work with. Avoid sharing your entire home directory.
+
+If file sharing is not configured, sandbox creation will fail with:
+```
+The path /your/project/path is not shared from the host and is not known to Docker.
+```
+
+### Sandbox Authentication
+
+Before orchestrating a project, you must authenticate Claude Code in a sandbox for that project:
+
+```bash
+docker sandbox run -w /path/to/your/project claude /login
+```
+
+This opens a browser for OAuth authentication. Credentials are stored per-sandbox and persist across sessions. You only need to do this once per project.
 
 ## Getting Started
 
@@ -52,7 +77,7 @@ mix phx.server
 iex -S mix phx.server
 ```
 
-The server runs at `http://localhost:4000`.
+The server runs at `http://localhost:4002` (port 4002 to avoid conflict with Docker Sandbox daemon which uses 4000-4001).
 
 ### Start the Terminal UI
 

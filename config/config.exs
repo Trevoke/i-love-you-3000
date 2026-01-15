@@ -16,8 +16,13 @@
 # General application configuration
 import Config
 
+# Configure the orchestrator app to use the shared PubSub
+config :orchestrator,
+  pubsub: OrchestratorWeb.PubSub
+
 config :orchestrator_web,
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  projects_base_path: System.get_env("ORCHESTRATOR_PROJECTS_PATH", "~/src/projects")
 
 # Configure the endpoint
 config :orchestrator_web, OrchestratorWebWeb.Endpoint,

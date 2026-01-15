@@ -9,14 +9,15 @@ defmodule Orchestrator.SandboxSupervisor do
 
   alias Orchestrator.Container
 
-  defstruct [:runner, containers: %{}, sandbox_refs: %{}]
+  defstruct [:runner, :pubsub, containers: %{}, sandbox_refs: %{}, output_buffers: %{}]
 
   # Client API
 
   def start_link(opts) do
     name = Keyword.get(opts, :name)
     runner = Keyword.fetch!(opts, :runner)
-    GenServer.start_link(__MODULE__, %{runner: runner}, name: name)
+    pubsub = Keyword.get(opts, :pubsub)
+    GenServer.start_link(__MODULE__, %{runner: runner, pubsub: pubsub}, name: name)
   end
 
   def spawn_worker(server, opts), do: GenServer.call(server, {:spawn_worker, opts})
@@ -33,6 +34,7 @@ defmodule Orchestrator.SandboxSupervisor do
   def init(opts) do
     state = %__MODULE__{
       runner: opts.runner,
+      pubsub: opts[:pubsub],
       containers: %{},
       sandbox_refs: %{}
     }
@@ -64,6 +66,7 @@ defmodule Orchestrator.SandboxSupervisor do
           containers: Map.put(state.containers, container.id, started),
           sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
+        broadcast_event(state.pubsub, started.project_id, {:agent_spawned, started})
         {:reply, {:ok, started}, new_state}
 
       {:error, reason} ->
@@ -94,6 +97,7 @@ defmodule Orchestrator.SandboxSupervisor do
           containers: Map.put(state.containers, container.id, started),
           sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
+        broadcast_event(state.pubsub, started.project_id, {:agent_spawned, started})
         {:reply, {:ok, started}, new_state}
 
       {:error, reason} ->
@@ -126,6 +130,7 @@ defmodule Orchestrator.SandboxSupervisor do
           containers: Map.put(state.containers, container.id, started),
           sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
+        broadcast_event(state.pubsub, started.project_id, {:agent_spawned, started})
         {:reply, {:ok, started}, new_state}
 
       {:error, reason} ->
@@ -149,6 +154,7 @@ defmodule Orchestrator.SandboxSupervisor do
     case Map.fetch(state.sandbox_refs, container_id) do
       {:ok, ref} ->
         state.runner.stop(ref)
+        container = Map.fetch!(state.containers, container_id)
         new_state = %{state |
           containers: Map.update!(state.containers, container_id, fn c ->
             {:ok, terminated} = Container.terminate(c, :stopped)
@@ -156,6 +162,7 @@ defmodule Orchestrator.SandboxSupervisor do
           end),
           sandbox_refs: Map.delete(state.sandbox_refs, container_id)
         }
+        broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container_id})
         {:reply, :ok, new_state}
       :error ->
         {:reply, {:error, :not_found}, state}
@@ -172,6 +179,27 @@ defmodule Orchestrator.SandboxSupervisor do
     case Map.fetch(state.containers, container_id) do
       {:ok, container} -> {:reply, {:ok, container}, state}
       :error -> {:reply, {:error, :not_found}, state}
+    end
+  end
+
+  # Public parsing functions
+
+  @doc """
+  Parses NDJSON output from Claude Code, stripping ANSI escape codes.
+  """
+  @spec parse_ndjson_output(String.t()) :: {:ok, map()} | {:error, term()}
+  def parse_ndjson_output(raw) do
+    # Strip ANSI escape codes
+    cleaned = Regex.replace(~r/\e\[[0-9;]*[a-zA-Z]/, raw, "")
+              |> String.trim()
+
+    if cleaned == "" do
+      {:error, :empty}
+    else
+      case Jason.decode(cleaned) do
+        {:ok, data} -> {:ok, data}
+        {:error, reason} -> {:error, reason}
+      end
     end
   end
 
@@ -207,5 +235,103 @@ defmodule Orchestrator.SandboxSupervisor do
 
   defp ref_to_id(ref) when is_reference(ref) do
     ref |> :erlang.ref_to_list() |> to_string()
+  end
+
+  # Handle PTY messages from sandbox processes (ExPTY callbacks send these)
+  @impl true
+  def handle_info({:pty_data, ref, data}, state) do
+    Logger.info("Received PTY data (#{byte_size(data)} bytes)")
+    case find_container_by_ref(state, ref) do
+      {:ok, container} ->
+        # Get existing buffer for this container and prepend to incoming data
+        buffer = Map.get(state.output_buffers, container.id, "")
+        full_data = buffer <> data
+
+        # Split by newline - last segment may be incomplete
+        segments = String.split(full_data, "\n")
+
+        # All but last are complete lines, last is new buffer
+        {complete_lines, [new_buffer]} = Enum.split(segments, -1)
+
+        # Process complete lines
+        Enum.each(complete_lines, fn line ->
+          line = String.trim(line)
+          if line != "" do
+            case parse_ndjson_output(line) do
+              {:ok, parsed} ->
+                Logger.info("Sandbox #{container.id} output type: #{parsed["type"]}")
+                broadcast_event(state.pubsub, container.project_id, {:sandbox_output, container.id, parsed})
+              {:error, _reason} ->
+                # Non-JSON output (e.g., ANSI title sequences) - ignore silently
+                :ok
+            end
+          end
+        end)
+
+        # Update buffer
+        new_buffers = Map.put(state.output_buffers, container.id, new_buffer)
+        {:noreply, %{state | output_buffers: new_buffers}}
+
+      :error ->
+        Logger.warning("Received data from unknown PTY ref")
+        {:noreply, state}
+    end
+  end
+
+  @impl true
+  def handle_info({:pty_exit, ref, exit_code}, state) do
+    case find_container_by_ref(state, ref) do
+      {:ok, container} ->
+        Logger.info("Sandbox #{container.id} exited with code #{exit_code}")
+
+        # Flush any remaining buffer content
+        buffer = Map.get(state.output_buffers, container.id, "")
+        if buffer != "" do
+          buffer = String.trim(buffer)
+          if buffer != "" do
+            case parse_ndjson_output(buffer) do
+              {:ok, parsed} ->
+                Logger.info("Sandbox #{container.id} output type: #{parsed["type"]} (final)")
+                broadcast_event(state.pubsub, container.project_id, {:sandbox_output, container.id, parsed})
+              {:error, _} ->
+                :ok
+            end
+          end
+        end
+
+        # Update container status and clean up buffer
+        new_containers = Map.update!(state.containers, container.id, fn c ->
+          {:ok, terminated} = Container.terminate(c, {:exit, exit_code})
+          terminated
+        end)
+        new_buffers = Map.delete(state.output_buffers, container.id)
+        broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container.id})
+        {:noreply, %{state | containers: new_containers, output_buffers: new_buffers}}
+
+      :error ->
+        Logger.warning("Unknown PTY exited with code #{exit_code}")
+        {:noreply, state}
+    end
+  end
+
+  @impl true
+  def handle_info(msg, state) do
+    Logger.warning("#{__MODULE__} received unexpected message: #{inspect(msg)}")
+    {:noreply, state}
+  end
+
+  defp find_container_by_ref(state, ref) do
+    Enum.find_value(state.sandbox_refs, :error, fn {container_id, stored_ref} ->
+      if stored_ref == ref do
+        {:ok, Map.fetch!(state.containers, container_id)}
+      else
+        nil
+      end
+    end)
+  end
+
+  defp broadcast_event(nil, _project_id, _event), do: :ok
+  defp broadcast_event(pubsub, project_id, event) do
+    Phoenix.PubSub.broadcast(pubsub, "sandbox:#{project_id}", event)
   end
 end

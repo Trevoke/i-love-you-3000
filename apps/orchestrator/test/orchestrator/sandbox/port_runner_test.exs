@@ -4,7 +4,7 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
   alias Orchestrator.Sandbox.PortRunner
 
   describe "build_command/1" do
-    test "builds basic command" do
+    test "builds command with correct flag order" do
       opts = %{
         prompt: "Hello world",
         codebase_path: "/home/user/project",
@@ -16,15 +16,27 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       {cmd, args} = PortRunner.build_command(opts)
 
       assert cmd == "docker"
-      assert "sandbox" in args
-      assert "run" in args
-      assert "claude" in args
-      assert "--output-format" in args
-      assert "stream-json" in args
-      assert "-p" in args
+
+      # Verify exact order: sandbox options, then "claude", then claude options
+      assert args == [
+               "sandbox",
+               "run",
+               "--credentials",
+               "sandbox",
+               "-w",
+               "/home/user/project",
+               "claude",
+               "--input-format",
+               "stream-json",
+               "--output-format",
+               "stream-json",
+               "--verbose",
+               "-p",
+               "Hello world"
+             ]
     end
 
-    test "includes resume flag when session provided" do
+    test "includes resume flag after verbose but before prompt" do
       opts = %{
         prompt: "Continue",
         codebase_path: "/home/user/project",
@@ -35,23 +47,116 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
 
       {_cmd, args} = PortRunner.build_command(opts)
 
-      assert "--resume" in args
-      assert "session-123" in args
+      # Resume should be part of claude options, after --verbose
+      assert args == [
+               "sandbox",
+               "run",
+               "--credentials",
+               "sandbox",
+               "-w",
+               "/home/user/project",
+               "claude",
+               "--input-format",
+               "stream-json",
+               "--output-format",
+               "stream-json",
+               "--verbose",
+               "--resume",
+               "session-123",
+               "-p",
+               "Continue"
+             ]
     end
 
-    test "includes workspace flag" do
+    test "includes environment variables as sandbox options before claude" do
       opts = %{
         prompt: "Hello",
         codebase_path: "/home/user/myproject",
         image: nil,
         resume_session: nil,
-        env: []
+        env: [{"FOO", "bar"}, {"BAZ", "qux"}]
       }
 
       {_cmd, args} = PortRunner.build_command(opts)
 
-      assert "-w" in args
-      assert "/home/user/myproject" in args
+      # Environment variables should be sandbox options (before "claude")
+      assert args == [
+               "sandbox",
+               "run",
+               "--credentials",
+               "sandbox",
+               "-w",
+               "/home/user/myproject",
+               "-e",
+               "FOO=bar",
+               "-e",
+               "BAZ=qux",
+               "claude",
+               "--input-format",
+               "stream-json",
+               "--output-format",
+               "stream-json",
+               "--verbose",
+               "-p",
+               "Hello"
+             ]
+    end
+
+    test "combines resume session and environment variables correctly" do
+      opts = %{
+        prompt: "Continue",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: "abc-123",
+        env: [{"API_KEY", "secret"}]
+      }
+
+      {cmd, args} = PortRunner.build_command(opts)
+
+      assert cmd == "docker"
+
+      assert args == [
+               "sandbox",
+               "run",
+               "--credentials",
+               "sandbox",
+               "-w",
+               "/workspace",
+               "-e",
+               "API_KEY=secret",
+               "claude",
+               "--input-format",
+               "stream-json",
+               "--output-format",
+               "stream-json",
+               "--verbose",
+               "--resume",
+               "abc-123",
+               "-p",
+               "Continue"
+             ]
+    end
+  end
+
+  describe "format_input_message/1" do
+    test "formats user message as stream-json" do
+      message = "What is the status?"
+      json = PortRunner.format_input_message(message)
+
+      decoded = Jason.decode!(json)
+      assert decoded["type"] == "user"
+      assert decoded["message"]["role"] == "user"
+      assert decoded["message"]["content"] == "What is the status?"
+      assert decoded["session_id"] == "default"
+      assert decoded["parent_tool_use_id"] == nil
+    end
+
+    test "handles multi-line messages" do
+      message = "Line 1\nLine 2\nLine 3"
+      json = PortRunner.format_input_message(message)
+
+      decoded = Jason.decode!(json)
+      assert decoded["message"]["content"] == "Line 1\nLine 2\nLine 3"
     end
   end
 end

@@ -24,7 +24,6 @@
       "Bash(git -C /home/stag/src/projects/i-love-you-3000/.worktrees/orchestrator-v1 diff)",
       "Bash(git -C /home/stag/src/projects/i-love-you-3000/.worktrees/orchestrator-v1 log --oneline -5)",
       "Bash(git -C /home/stag/src/projects/i-love-you-3000/.worktrees/orchestrator-v1 add -A)",
-      "Bash(git -C /home/stag/src/projects/i-love-you-3000/.worktrees/orchestrator-v1 commit -m \"$\\(cat <<''EOF''\nfeat: add ProjectChannel for real-time project updates\n\nAdd WebSocket channel infrastructure for project-level events:\n- ProjectChannel handles bead_updated broadcasts, ping/pong, spawn_agent, and chat\n- UserSocket routes project:* and agent:* topics to respective channels\n- ChannelCase test support module for channel tests\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
       "Bash(mix xref graph:*)",
       "WebFetch(domain:hexdocs.pm)",
       "WebFetch(domain:raw.githubusercontent.com)",
@@ -41,7 +40,23 @@
       "Bash(erl:*)",
       "Bash(grep:*)",
       "Bash(MIX_ENV=test mix test:*)",
-      "Bash(git stash:*)"
+      "Bash(git stash:*)",
+      "Skill(superpowers:systematic-debugging)",
+      "Bash(git rev-parse:*)",
+      "Bash(echo:*)",
+      "Bash(tee:*)",
+      "Bash(docker sandbox run:*)",
+      "Bash(docker sandbox:*)",
+      "Bash(docker ps:*)",
+      "Bash(mix hex.search:*)",
+      "Bash(mix deps:*)",
+      "WebFetch(domain:www.erlang.org)",
+      "Bash(mix hex.info:*)",
+      "Bash(mix deps.clean:*)",
+      "Bash(mix deps.compile:*)",
+      "Bash(mix local.hex:*)",
+      "Bash(mix:*)",
+      "Bash(mix help:*)"
     ]
   }
 }

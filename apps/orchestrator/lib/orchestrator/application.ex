@@ -6,10 +6,11 @@ defmodule Orchestrator.Application do
   @impl true
   def start(_type, _args) do
     runner = Application.get_env(:orchestrator, :sandbox_runner, Orchestrator.Sandbox.MockRunner)
+    pubsub = Application.get_env(:orchestrator, :pubsub, nil)
 
     children = [
       {Registry, keys: :unique, name: Orchestrator.ProjectRegistry},
-      {Orchestrator.SandboxSupervisor, name: Orchestrator.SandboxSupervisor, runner: runner},
+      {Orchestrator.SandboxSupervisor, name: Orchestrator.SandboxSupervisor, runner: runner, pubsub: pubsub},
       {DynamicSupervisor, name: Orchestrator.ProjectsSupervisor, strategy: :one_for_one}
     ]
 

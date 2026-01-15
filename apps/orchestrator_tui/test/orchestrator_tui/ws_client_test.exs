@@ -11,7 +11,7 @@ defmodule OrchestratorTui.WsClientTest do
 
     test "uses defaults" do
       opts = [project_id: "test"]
-      assert "ws://localhost:4000/socket/websocket?project_id=test" = WsClient.build_url(opts)
+      assert "ws://localhost:4002/socket/websocket?project_id=test" = WsClient.build_url(opts)
     end
   end
 

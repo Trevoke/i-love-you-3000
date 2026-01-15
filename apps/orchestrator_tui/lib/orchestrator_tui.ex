@@ -45,8 +45,8 @@ defmodule OrchestratorTui do
   """
   @spec start(keyword()) :: :ok | {:error, term()}
   def start(opts \\ []) do
-    # Start the Connection GenServer first
-    {:ok, _conn_pid} = OrchestratorTui.Connection.start_link(app_pid: self())
+    # Connection is started by the application supervisor
+    # The Runtime will register itself with Connection when a project is selected
 
     # Start the term_ui runtime with our App module
     # Pass options so App.init/1 can check for project_path

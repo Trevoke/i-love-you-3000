@@ -20,8 +20,11 @@ if System.get_env("PHX_SERVER") do
   config :orchestrator_web, OrchestratorWebWeb.Endpoint, server: true
 end
 
-config :orchestrator_web, OrchestratorWebWeb.Endpoint,
-  http: [port: String.to_integer(System.get_env("PORT", "4000"))]
+# Only override port from env var if PORT is explicitly set
+if System.get_env("PORT") do
+  config :orchestrator_web, OrchestratorWebWeb.Endpoint,
+    http: [port: String.to_integer(System.get_env("PORT"))]
+end
 
 if config_env() == :prod do
   # The secret key base is used to sign/encrypt cookies and other secrets.

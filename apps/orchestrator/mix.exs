@@ -27,7 +27,9 @@ defmodule Orchestrator.MixProject do
   defp deps do
     [
       {:jason, "~> 1.4"},
-      {:file_system, "~> 1.0"}
+      {:file_system, "~> 1.0"},
+      {:phoenix_pubsub, "~> 2.1"},
+      {:expty, "~> 0.2.1"}
     ]
   end
 end

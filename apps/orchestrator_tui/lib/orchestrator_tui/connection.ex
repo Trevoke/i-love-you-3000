@@ -7,9 +7,9 @@ defmodule OrchestratorTui.Connection do
   use GenServer
   require Logger
 
-  alias OrchestratorTui.WsClient
+  alias OrchestratorTui.WsConnection
 
-  defstruct [:socket, :project_id, :app_pid, :connected, :ws_pid]
+  defstruct [:ws_pid, :project_id, :app_pid, :connected]
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -35,6 +35,10 @@ defmodule OrchestratorTui.Connection do
     GenServer.cast(__MODULE__, :spawn_agent)
   end
 
+  def set_app_pid(pid) do
+    GenServer.cast(__MODULE__, {:set_app_pid, pid})
+  end
+
   @impl true
   def init(opts) do
     app_pid = Keyword.get(opts, :app_pid)
@@ -56,71 +60,83 @@ defmodule OrchestratorTui.Connection do
       send(state.app_pid, {:connection_status, :connecting})
     end
 
-    # TODO: Actually establish WebSocket connection
-    # For now, simulate connection
-    Process.send_after(self(), :connection_established, 500)
+    # Start WebSocket connection
+    case WsConnection.start_link(owner: self(), project_id: project_id) do
+      {:ok, ws_pid} ->
+        {:noreply, %{state | project_id: project_id, ws_pid: ws_pid}}
 
-    {:noreply, %{state | project_id: project_id}}
+      {:error, reason} ->
+        Logger.error("Failed to connect: #{inspect(reason)}")
+        if state.app_pid do
+          send(state.app_pid, {:connection_status, :disconnected})
+        end
+        {:noreply, %{state | project_id: project_id}}
+    end
   end
 
   @impl true
   def handle_cast({:send_chat, message}, state) do
-    if state.connected do
-      msg = WsClient.encode_message("project:#{state.project_id}", "chat_message", %{
-        message: message
-      })
-      Logger.debug("Sending chat: #{msg}")
+    if state.connected and state.ws_pid do
+      topic = "project:#{state.project_id}"
+      WsConnection.send_message(state.ws_pid, topic, "chat_message", %{message: message})
     end
     {:noreply, state}
   end
 
   @impl true
   def handle_cast(:start_swarm, state) do
-    if state.connected do
-      msg = WsClient.encode_message("project:#{state.project_id}", "start_swarm", %{})
-      Logger.debug("Starting swarm: #{msg}")
+    if state.connected and state.ws_pid do
+      topic = "project:#{state.project_id}"
+      WsConnection.send_message(state.ws_pid, topic, "start_swarm", %{})
     end
     {:noreply, state}
   end
 
   @impl true
   def handle_cast({:stop_agent, agent_id}, state) do
-    if state.connected do
-      msg = WsClient.encode_message("project:#{state.project_id}", "stop_agent", %{
-        agent_id: agent_id
-      })
-      Logger.debug("Stopping agent: #{msg}")
+    if state.connected and state.ws_pid do
+      topic = "project:#{state.project_id}"
+      WsConnection.send_message(state.ws_pid, topic, "stop_agent", %{agent_id: agent_id})
     end
     {:noreply, state}
   end
 
   @impl true
   def handle_cast(:spawn_agent, state) do
-    if state.connected do
-      msg = WsClient.encode_message("project:#{state.project_id}", "spawn_agent", %{})
-      Logger.debug("Spawning agent: #{msg}")
+    if state.connected and state.ws_pid do
+      topic = "project:#{state.project_id}"
+      WsConnection.send_message(state.ws_pid, topic, "spawn_agent", %{})
     end
     {:noreply, state}
   end
 
   @impl true
-  def handle_info(:connection_established, state) do
+  def handle_cast({:set_app_pid, pid}, state) do
+    {:noreply, %{state | app_pid: pid}}
+  end
+
+  @impl true
+  def handle_info({:connection_status, status}, state) do
     if state.app_pid do
-      send(state.app_pid, {:connection_status, :connected})
+      send(state.app_pid, {:connection_status, status})
     end
-    {:noreply, %{state | connected: true}}
+    connected = status == :connected
+    {:noreply, %{state | connected: connected}}
   end
 
   @impl true
-  def handle_info({:websocket, raw_message}, state) do
-    case WsClient.decode_message(raw_message) do
-      {:ok, msg} ->
-        handle_channel_message(msg, state)
-
-      {:error, reason} ->
-        Logger.warning("Failed to decode message: #{inspect(reason)}")
-    end
+  def handle_info({:channel_message, event, payload}, state) do
+    handle_channel_event(event, payload, state)
     {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:ws_error, reason}, state) do
+    Logger.error("WebSocket error: #{inspect(reason)}")
+    if state.app_pid do
+      send(state.app_pid, {:connection_status, :disconnected})
+    end
+    {:noreply, %{state | connected: false}}
   end
 
   @impl true
@@ -128,49 +144,43 @@ defmodule OrchestratorTui.Connection do
     {:noreply, state}
   end
 
-  defp handle_channel_message(%{event: "initial_state", payload: payload}, state) do
+  defp handle_channel_event("initial_state", payload, state) do
     if state.app_pid do
       send(state.app_pid, {:initial_state, payload})
     end
-    state
   end
 
-  defp handle_channel_message(%{event: "chat_response", payload: payload}, state) do
+  defp handle_channel_event("chat_response", payload, state) do
     if state.app_pid do
       send(state.app_pid, {:chat_response, payload["content"]})
     end
-    state
   end
 
-  defp handle_channel_message(%{event: "agent_output", payload: payload}, state) do
+  defp handle_channel_event("agent_output", payload, state) do
     if state.app_pid do
       send(state.app_pid, {:agent_output, payload})
     end
-    state
   end
 
-  defp handle_channel_message(%{event: "bead_updated", payload: payload}, state) do
+  defp handle_channel_event("bead_updated", payload, state) do
     if state.app_pid do
       send(state.app_pid, {:beads_updated, [payload]})
     end
-    state
   end
 
-  defp handle_channel_message(%{event: "agent_spawned", payload: payload}, state) do
+  defp handle_channel_event("agent_spawned", payload, state) do
     if state.app_pid do
       send(state.app_pid, {:agent_spawned, payload})
     end
-    state
   end
 
-  defp handle_channel_message(%{event: "agent_stopped", payload: payload}, state) do
+  defp handle_channel_event("agent_stopped", payload, state) do
     if state.app_pid do
       send(state.app_pid, {:agent_stopped, payload})
     end
-    state
   end
 
-  defp handle_channel_message(_msg, state) do
-    state
+  defp handle_channel_event(_event, _payload, _state) do
+    :ok
   end
 end

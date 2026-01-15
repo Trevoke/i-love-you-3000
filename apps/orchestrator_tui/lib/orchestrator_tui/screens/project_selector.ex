@@ -7,9 +7,33 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
   import TermUI.Component.Helpers, only: [text: 2, stack: 2]
 
-  @separator_width 60
+  defstruct [:recent, :selected, :input_mode, :input_buffer, :error, :completions, :completion_index, :completion_base, :scroll_offset]
 
-  defstruct [:recent, :selected, :input_mode, :input_buffer, :error, :completions, :completion_index, :completion_base]
+  # Layout constants
+  @header_lines 3       # Title + divider + blank
+  @footer_lines 3       # Blank + divider + footer
+  @list_overhead 4      # "Select a project:" + blank + "New path" + blank
+  @min_visible_items 3
+
+  # Get terminal dimensions
+  defp terminal_dimensions do
+    cols = case :io.columns() do
+      {:ok, c} -> max(40, c)
+      _ -> 80
+    end
+    rows = case :io.rows() do
+      {:ok, r} -> max(10, r)
+      _ -> 24
+    end
+    {cols, rows}
+  end
+
+  # Calculate visible items for project list
+  defp visible_items_count do
+    {_cols, rows} = terminal_dimensions()
+    available = rows - @header_lines - @footer_lines - @list_overhead
+    max(@min_visible_items, available)
+  end
 
   def init(opts) do
     %__MODULE__{
@@ -20,19 +44,37 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
       error: nil,
       completions: [],
       completion_index: nil,
-      completion_base: nil
+      completion_base: nil,
+      scroll_offset: 0
     }
   end
 
   def update(:navigate_down, state) do
     max_idx = max(0, length(state.recent) - 1)
     new_selected = min(state.selected + 1, max_idx)
-    {%{state | selected: new_selected}, []}
+
+    # Adjust scroll to keep selection visible
+    visible = visible_items_count()
+    new_scroll = if new_selected >= state.scroll_offset + visible do
+      new_selected - visible + 1
+    else
+      state.scroll_offset
+    end
+
+    {%{state | selected: new_selected, scroll_offset: new_scroll}, []}
   end
 
   def update(:navigate_up, state) do
     new_selected = max(state.selected - 1, 0)
-    {%{state | selected: new_selected}, []}
+
+    # Adjust scroll to keep selection visible
+    new_scroll = if new_selected < state.scroll_offset do
+      new_selected
+    else
+      state.scroll_offset
+    end
+
+    {%{state | selected: new_selected, scroll_offset: new_scroll}, []}
   end
 
   def update(:select, state) do
@@ -176,96 +218,111 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
   end
 
   def view(state) do
+    {width, height} = terminal_dimensions()
+    visible = visible_items_count()
+
+    # Calculate padding to fill screen
+    content_lines = @header_lines + @list_overhead + min(visible, length(state.recent)) + @footer_lines
+    padding_lines = max(0, height - content_lines - 1)
+    padding = List.duplicate(text("", nil), padding_lines)
+
+    # Pad text lines to full width to prevent old content bleeding through
     stack(:vertical, [
-      text("Orchestrator TUI", Style.new(fg: :cyan, attrs: [:bold])),
-      text(String.duplicate("-", @separator_width), Style.new(fg: :blue)),
-      text("", nil),
-      text("  Select a project:", Style.new(attrs: [:bold])),
-      text("", nil),
-      render_recent_list(state),
-      text("", nil),
-      render_new_path_option(state),
-      text("", nil),
-      render_error(state),
-      text(String.duplicate("-", @separator_width), Style.new(fg: :blue)),
-      render_footer(state)
+      text(String.pad_trailing("Orchestrator TUI", width), Style.new(fg: :cyan, attrs: [:bold])),
+      text(String.duplicate("-", width), Style.new(fg: :blue)),
+      text(String.pad_trailing("", width), nil),
+      text(String.pad_trailing("  Select a project:", width), Style.new(attrs: [:bold])),
+      text(String.pad_trailing("", width), nil),
+      render_recent_list(state, visible, width),
+      text(String.pad_trailing("", width), nil),
+      render_new_path_option(state, width),
+      text(String.pad_trailing("", width), nil),
+      render_error(state, width)
+    ] ++ padding ++ [
+      text(String.duplicate("-", width), Style.new(fg: :blue)),
+      render_footer(state, width)
     ])
   end
 
-  defp render_recent_list(state) do
+  defp render_recent_list(state, visible_count, width) do
     if state.recent == [] do
-      text("  (no recent projects)", Style.new(fg: :white))
+      text(String.pad_trailing("  (no recent projects)", width), Style.new(fg: :white))
     else
+      # Apply scroll offset and limit to visible count
+      visible_items = state.recent
+        |> Enum.drop(state.scroll_offset)
+        |> Enum.take(visible_count)
+
+      # Pad if needed
+      padding_needed = max(0, visible_count - length(visible_items))
+
       items =
-        state.recent
-        |> Enum.with_index()
+        visible_items
+        |> Enum.with_index(state.scroll_offset)
         |> Enum.map(fn {project, idx} ->
           prefix = if idx == state.selected and not state.input_mode, do: "> ", else: "  "
           style = if idx == state.selected and not state.input_mode,
                     do: Style.new(fg: :green),
                     else: Style.new(fg: :white)
-          text("#{prefix}#{project.path}", style)
+          line = "#{prefix}#{project.path}"
+          text(String.pad_trailing(line, width), style)
         end)
 
-      stack(:vertical, items)
+      padding = List.duplicate(text(String.pad_trailing("", width), nil), padding_needed)
+
+      # Add scroll indicator if list is scrollable
+      total = length(state.recent)
+      scroll_indicator = if total > visible_count do
+        end_idx = min(state.scroll_offset + visible_count, total)
+        text(String.pad_trailing("  [#{state.scroll_offset + 1}-#{end_idx}/#{total}]", width), Style.new(fg: :white))
+      else
+        text(String.pad_trailing("", width), nil)
+      end
+
+      stack(:vertical, items ++ padding ++ [scroll_indicator])
     end
   end
 
-  defp render_new_path_option(state) do
+  defp render_new_path_option(state, width) do
     if state.input_mode do
       elements = [
-        text("  Enter path:", Style.new(fg: :yellow)),
-        text("  > #{state.input_buffer}_", Style.new(fg: :green))
+        text(String.pad_trailing("  Enter path:", width), Style.new(fg: :yellow)),
+        text(String.pad_trailing("  > #{state.input_buffer}_", width), Style.new(fg: :green))
       ]
 
       elements = if state.completions != [] do
-        elements ++ [render_completions(state)]
+        elements ++ [render_completions(state, width)]
       else
         elements
       end
 
       stack(:vertical, elements)
     else
-      text("  [n] New path...", Style.new(fg: :cyan))
+      text(String.pad_trailing("  [n] New path...", width), Style.new(fg: :cyan))
     end
   end
 
-  defp render_completions(state) do
+  defp render_completions(state, width) do
     # Show up to 10 completions
     {shown, rest} = Enum.split(state.completions, 10)
 
-    completion_texts =
-      shown
-      |> Enum.with_index()
-      |> Enum.map(fn {name, idx} ->
-        display = name <> "/"
-        style = if idx == state.completion_index do
-          Style.new(fg: :green, attrs: [:bold])
-        else
-          Style.new(fg: :white)
-        end
-        text(display, style)
-      end)
-
-    more_text = if rest != [] do
-      [text("  (+#{length(rest)} more)", Style.new(fg: :white))]
-    else
-      []
-    end
-
-    stack(:horizontal, [text("  ", nil) | completion_texts ++ more_text])
+    # Build completions line and pad to width
+    completions_content = "  " <> Enum.map_join(shown, "  ", &(&1 <> "/"))
+    completions_content = if rest != [], do: completions_content <> "  (+#{length(rest)} more)", else: completions_content
+    text(String.pad_trailing(completions_content, width), Style.new(fg: :white))
   end
 
-  defp render_error(%{error: nil}), do: text("", nil)
-  defp render_error(%{error: error}) do
-    text("  Error: #{error}", Style.new(fg: :red))
+  defp render_error(%{error: nil}, width), do: text(String.pad_trailing("", width), nil)
+  defp render_error(%{error: error}, width) do
+    text(String.pad_trailing("  Error: #{error}", width), Style.new(fg: :red))
   end
 
-  defp render_footer(state) do
-    if state.input_mode do
-      text("Enter:submit  Tab:complete  Esc:cancel", Style.new(fg: :cyan))
+  defp render_footer(state, width) do
+    content = if state.input_mode do
+      "Enter:submit  Tab:complete  Esc:cancel"
     else
-      text("j/k:navigate  Enter:select  n:new path  q:quit", Style.new(fg: :cyan))
+      "j/k:navigate  Enter:select  n:new path  q:quit"
     end
+    text(String.pad_trailing(content, width), Style.new(fg: :cyan))
   end
 end

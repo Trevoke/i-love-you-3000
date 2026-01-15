@@ -43,6 +43,7 @@ defmodule OrchestratorWeb.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      {:orchestrator, in_umbrella: true},
       {:phoenix, "~> 1.8.3"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},

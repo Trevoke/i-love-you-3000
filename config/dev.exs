@@ -9,7 +9,8 @@ import Config
 config :orchestrator_web, OrchestratorWebWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
-  http: [ip: {127, 0, 0, 1}],
+  # Using port 4002 to avoid Docker Sandbox daemon (uses 4000-4001)
+  http: [ip: {127, 0, 0, 1}, port: 4002],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
@@ -51,3 +52,6 @@ config :phoenix, :stacktrace_depth, 20
 
 # Initialize plugs at runtime for faster development compilation
 config :phoenix, :plug_init_mode, :runtime
+
+# Use real Docker sandbox runner in development
+config :orchestrator, :sandbox_runner, Orchestrator.Sandbox.PortRunner

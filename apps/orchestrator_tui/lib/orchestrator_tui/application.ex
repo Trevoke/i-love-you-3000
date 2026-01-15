@@ -12,8 +12,8 @@ defmodule OrchestratorTui.Application do
   @impl true
   def start(_type, _args) do
     children = [
-      # TUI is started manually via OrchestratorTui.start/0
-      # This supervisor is mostly a placeholder for future background services
+      # Connection GenServer for WebSocket communication
+      {OrchestratorTui.Connection, app_pid: nil}
     ]
 
     opts = [strategy: :one_for_one, name: OrchestratorTui.Supervisor]

@@ -8,7 +8,17 @@ defmodule OrchestratorWebWeb.AgentChannel do
 
   @impl true
   def handle_in("command", %{"cmd" => cmd}, socket) do
-    # TODO: route command to agent container
-    {:reply, {:ok, %{status: "command_received", cmd: cmd}}, socket}
+    agent_id = socket.assigns[:agent_id]
+
+    case Orchestrator.SandboxSupervisor.send_to_lead(
+      Orchestrator.SandboxSupervisor,
+      agent_id,
+      cmd
+    ) do
+      :ok ->
+        {:reply, {:ok, %{status: "command_sent"}}, socket}
+      {:error, reason} ->
+        {:reply, {:error, %{reason: inspect(reason)}}, socket}
+    end
   end
 end
