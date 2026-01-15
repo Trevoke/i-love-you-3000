@@ -43,6 +43,33 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# Configure Tailwind
+config :tailwind,
+  version: "4.0.0",
+  orchestrator_web: [
+    args: ~w(
+      --input=assets/css/app.css
+      --output=priv/static/css/app.css
+    ),
+    cd: Path.expand("../apps/orchestrator_web", __DIR__)
+  ]
+
+# Configure esbuild
+config :esbuild,
+  version: "0.24.2",
+  orchestrator_web: [
+    args: ~w(
+      js/app.js
+      --bundle
+      --target=es2020
+      --outdir=../priv/static/js
+      --external:/fonts/*
+      --external:/images/*
+    ),
+    cd: Path.expand("../apps/orchestrator_web/assets", __DIR__),
+    env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
+  ]
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

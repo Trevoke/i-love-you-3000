@@ -15,7 +15,10 @@ config :orchestrator_web, OrchestratorWebWeb.Endpoint,
   code_reloader: true,
   debug_errors: true,
   secret_key_base: "dD+3f5x1/GAAoS9oWSmbwum3yMXpnuzNG0bYGVkTYbHpao1j8Mpr8FGFjAYwj6rj",
-  watchers: []
+  watchers: [
+    tailwindcss: {Tailwind, :install_and_run, [:orchestrator_web, ~w(--watch)]},
+    esbuild: {Esbuild, :install_and_run, [:orchestrator_web, ~w(--sourcemap=inline --watch)]}
+  ]
 
 # ## SSL Support
 #
