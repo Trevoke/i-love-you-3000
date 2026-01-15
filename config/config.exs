@@ -67,7 +67,7 @@ config :esbuild,
       --external:/images/*
     ),
     cd: Path.expand("../apps/orchestrator_web/assets", __DIR__),
-    env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
+    env: %{"NODE_PATH" => Path.expand("../apps/orchestrator_web/assets/node_modules", __DIR__)}
   ]
 
 # Import environment specific config. This must remain at the bottom
