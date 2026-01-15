@@ -1,0 +1,48 @@
+defmodule OrchestratorWeb.Seeder do
+  @moduledoc """
+  Seeds a project with default DAG and skills.
+  """
+
+  @seed_dir "priv/seed_skills"
+  @seed_dag "priv/seed_dag.json"
+
+  def seed(project_path) do
+    orchestrator_dir = Path.join(project_path, ".orchestrator")
+    skills_dir = Path.join(orchestrator_dir, "skills")
+
+    File.mkdir_p!(skills_dir)
+
+    # Copy seed skills
+    seed_skills_path = Application.app_dir(:orchestrator_web, @seed_dir)
+
+    if File.dir?(seed_skills_path) do
+      File.ls!(seed_skills_path)
+      |> Enum.each(fn file ->
+        src = Path.join(seed_skills_path, file)
+        dst = Path.join(skills_dir, file)
+
+        unless File.exists?(dst) do
+          File.cp!(src, dst)
+        end
+      end)
+    end
+
+    # Copy seed DAG if none exists
+    dag_path = Path.join(orchestrator_dir, "dag.json")
+
+    unless File.exists?(dag_path) do
+      seed_dag_path = Application.app_dir(:orchestrator_web, @seed_dag)
+
+      if File.exists?(seed_dag_path) do
+        File.cp!(seed_dag_path, dag_path)
+      end
+    end
+
+    :ok
+  end
+
+  def seeded?(project_path) do
+    dag_path = Path.join([project_path, ".orchestrator", "dag.json"])
+    File.exists?(dag_path)
+  end
+end

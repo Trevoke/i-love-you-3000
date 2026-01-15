@@ -8,6 +8,11 @@ defmodule OrchestratorWebWeb.DashboardLive do
   def mount(%{"project_name" => project_name}, _session, socket) do
     project_path = get_project_path(project_name)
 
+    # Seed if needed
+    unless OrchestratorWeb.Seeder.seeded?(project_path) do
+      OrchestratorWeb.Seeder.seed(project_path)
+    end
+
     # Subscribe to project events
     if connected?(socket) do
       Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")

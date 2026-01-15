@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "brainstorming", "skill": "brainstorming.md", "name": "Brainstorming", "description": "Write design document from idea"},
+    {"id": "write-plan", "skill": "write-plan.md", "name": "Write Implementation Plan", "description": "Create detailed implementation plan from design"},
+    {"id": "create-beads", "skill": "create-beads.md", "name": "Create Beads", "description": "Break plan into parallelizable bead units"},
+    {"id": "subagent-dev", "skill": "subagent-dev.md", "name": "Subagent Development", "description": "Execute bead with TDD approach"},
+    {"id": "code-review", "skill": "code-review.md", "name": "Code Review", "description": "Review implementation for quality"},
+    {"id": "finish-dev", "skill": "finish-dev.md", "name": "Finish Development", "description": "Complete development branch"}
+  ],
+  "edges": [
+    {"from": "brainstorming", "to": "write-plan"},
+    {"from": "write-plan", "to": "create-beads"},
+    {"from": "create-beads", "to": "subagent-dev", "fan_out": true},
+    {"from": "subagent-dev", "to": "code-review"},
+    {"from": "code-review", "to": "finish-dev"},
+    {"from": "finish-dev", "to": null, "fan_in": true}
+  ]
+}
