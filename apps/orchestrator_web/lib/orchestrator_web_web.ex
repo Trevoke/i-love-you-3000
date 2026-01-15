@@ -63,6 +63,8 @@ defmodule OrchestratorWebWeb do
   defp html_helpers do
     quote do
       import Phoenix.HTML
+      # Core UI components
+      import OrchestratorWebWeb.CoreComponents
       # Generates routes with verified paths
       unquote(verified_routes())
     end
