@@ -1,6 +1,8 @@
 defmodule OrchestratorWebWeb.DashboardLive do
   use OrchestratorWebWeb, :live_view
 
+  alias OrchestratorWebWeb.Components.DAGEditor
+
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
     project_path = get_project_path(project_name)
@@ -95,6 +97,14 @@ defmodule OrchestratorWebWeb.DashboardLive do
           />
         </div>
       </div>
+
+      <%!-- DAG Editor Modal --%>
+      <.live_component
+        :if={@dag_editor_open}
+        module={DAGEditor}
+        id="dag-editor"
+        project_path={@project_path}
+      />
     </div>
     """
   end
@@ -107,6 +117,11 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_event("toggle_dag_editor", _params, socket) do
     {:noreply, assign(socket, :dag_editor_open, !socket.assigns.dag_editor_open)}
+  end
+
+  @impl true
+  def handle_info(:close_dag_editor, socket) do
+    {:noreply, assign(socket, :dag_editor_open, false)}
   end
 
   # PubSub handlers
