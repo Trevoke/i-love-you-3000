@@ -2,6 +2,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
   use OrchestratorWebWeb, :live_view
 
   alias OrchestratorWebWeb.Components.DAGEditor
+  alias OrchestratorWebWeb.Components.ChatPanel
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
@@ -20,7 +21,9 @@ defmodule OrchestratorWebWeb.DashboardLive do
      |> assign(:agents, [])
      |> assign(:activity, [])
      |> assign(:chat_open, false)
-     |> assign(:dag_editor_open, false)}
+     |> assign(:dag_editor_open, false)
+     |> assign(:lead_container_id, nil)
+     |> assign(:chat_messages, [])}
   end
 
   defp get_project_path(name) do
@@ -77,26 +80,13 @@ defmodule OrchestratorWebWeb.DashboardLive do
         </.panel>
       </main>
 
-      <%!-- Chat slide-out panel placeholder --%>
-      <div
+      <%!-- Chat slide-out panel --%>
+      <.live_component
         :if={@chat_open}
-        class="fixed inset-y-0 right-0 w-96 bg-gray-800 border-l border-gray-700 shadow-xl flex flex-col"
-      >
-        <div class="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
-          <h3 class="font-semibold text-gray-100">Chat with Lead</h3>
-          <button phx-click="toggle_chat" class="text-gray-400 hover:text-gray-200">X</button>
-        </div>
-        <div class="flex-1 p-4 overflow-y-auto">
-          <p class="text-gray-400 italic">Chat implementation coming soon...</p>
-        </div>
-        <div class="p-4 border-t border-gray-700">
-          <input
-            type="text"
-            placeholder="Type a message..."
-            class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 placeholder-gray-500"
-          />
-        </div>
-      </div>
+        module={ChatPanel}
+        id="chat-panel"
+        project_name={@project_name}
+      />
 
       <%!-- DAG Editor Modal --%>
       <.live_component
@@ -122,6 +112,65 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_info(:close_dag_editor, socket) do
     {:noreply, assign(socket, :dag_editor_open, false)}
+  end
+
+  @impl true
+  def handle_info({:send_chat, message}, socket) do
+    project_name = socket.assigns.project_name
+    project_path = socket.assigns.project_path
+
+    socket =
+      case socket.assigns.lead_container_id do
+        nil ->
+          # Spawn new lead agent
+          case Orchestrator.SandboxSupervisor.spawn_lead(
+                 Orchestrator.SandboxSupervisor,
+                 project_id: project_name,
+                 codebase_path: project_path,
+                 initial_message: message,
+                 env: []
+               ) do
+            {:ok, container} ->
+              assign(socket, :lead_container_id, container.id)
+
+            {:error, _reason} ->
+              put_flash(socket, :error, "Failed to spawn lead agent")
+          end
+
+        container_id ->
+          # Send to existing lead
+          case Orchestrator.SandboxSupervisor.send_to_lead(
+                 Orchestrator.SandboxSupervisor,
+                 container_id,
+                 message
+               ) do
+            :ok ->
+              socket
+
+            {:error, :not_found} ->
+              # Lead died, spawn new one
+              case Orchestrator.SandboxSupervisor.spawn_lead(
+                     Orchestrator.SandboxSupervisor,
+                     project_id: project_name,
+                     codebase_path: project_path,
+                     initial_message: message,
+                     env: []
+                   ) do
+                {:ok, container} ->
+                  assign(socket, :lead_container_id, container.id)
+
+                {:error, _} ->
+                  put_flash(socket, :error, "Failed to spawn lead agent")
+              end
+          end
+      end
+
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info(:close_chat, socket) do
+    {:noreply, assign(socket, :chat_open, false)}
   end
 
   # PubSub handlers
