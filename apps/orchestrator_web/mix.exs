@@ -45,6 +45,8 @@ defmodule OrchestratorWeb.MixProject do
     [
       {:orchestrator, in_umbrella: true},
       {:phoenix, "~> 1.8.3"},
+      {:phoenix_live_view, "~> 1.0"},
+      {:phoenix_html, "~> 4.2"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       {:gettext, "~> 1.0"},
