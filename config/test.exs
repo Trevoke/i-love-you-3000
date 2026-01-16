@@ -19,3 +19,6 @@ config :phoenix,
 
 # Use mock runner in tests
 config :orchestrator, :sandbox_runner, Orchestrator.Sandbox.MockRunner
+
+# Skip seeding in tests to avoid filesystem issues
+config :orchestrator_web, :skip_seeding, true

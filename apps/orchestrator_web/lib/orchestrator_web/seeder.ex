@@ -7,6 +7,15 @@ defmodule OrchestratorWeb.Seeder do
   @seed_dag "priv/seed_dag.json"
 
   def seed(project_path) do
+    # Skip seeding in test environment
+    if Application.get_env(:orchestrator_web, :skip_seeding, false) do
+      :ok
+    else
+      do_seed(project_path)
+    end
+  end
+
+  defp do_seed(project_path) do
     orchestrator_dir = Path.join(project_path, ".orchestrator")
     skills_dir = Path.join(orchestrator_dir, "skills")
 

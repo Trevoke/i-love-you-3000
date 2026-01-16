@@ -2,12 +2,136 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   use OrchestratorWebWeb.ConnCase, async: true
   import Phoenix.LiveViewTest
 
+  setup do
+    test_base_dir = System.tmp_dir!() |> Path.join("dashboard_test_#{:rand.uniform(100_000)}")
+    project_dir = Path.join(test_base_dir, "test-project")
+
+    File.mkdir_p!(Path.join(project_dir, ".orchestrator/skills"))
+    File.write!(Path.join(project_dir, ".orchestrator/dag.json"), ~s({"nodes":[],"edges":[]}))
+
+    Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
+
+    on_exit(fn -> File.rm_rf(test_base_dir) end)
+
+    :ok
+  end
+
   describe "mount" do
     test "renders dashboard with project name", %{conn: conn} do
       {:ok, view, html} = live(conn, "/projects/test-project")
       assert html =~ "test-project"
       assert html =~ "DAG Progress"
       assert html =~ "Activity"
+    end
+  end
+
+  describe "chat panel" do
+    test "typing in chat input updates state", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+
+      # Type in chat input
+      view |> element("#chat-input") |> render_change(%{"message" => "hello"})
+
+      # Verify input value updated
+      assert render(view) =~ ~s(value="hello")
+    end
+
+    test "submitting message adds it to chat", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+
+      # Type message
+      view |> element("#chat-input") |> render_change(%{"message" => "Hello agent"})
+
+      # Submit form
+      view |> element("form[phx-submit=send_message]") |> render_submit()
+
+      # Message appears in chat
+      assert render(view) =~ "Hello agent"
+    end
+
+    test "clicking close button closes chat panel", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+      assert render(view) =~ "Chat with Lead"
+
+      # Click X button in chat panel (button with phx-click="close")
+      view |> element("button[phx-click=close]") |> render_click()
+
+      # Chat panel closed
+      refute render(view) =~ "Chat with Lead"
+    end
+
+    test "empty message submission does nothing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+
+      # Submit empty form
+      view |> element("form[phx-submit=send_message]") |> render_submit()
+
+      # No message added, still shows placeholder
+      assert render(view) =~ "Start a conversation"
+    end
+  end
+
+  describe "header buttons" do
+    test "clicking Chat button opens chat panel", %{conn: conn} do
+      {:ok, view, html} = live(conn, "/projects/test-project")
+
+      # Chat panel not visible initially
+      refute html =~ "Chat with Lead"
+
+      # Click Chat button
+      view |> element("button", "Chat") |> render_click()
+
+      # Chat panel now visible
+      assert render(view) =~ "Chat with Lead"
+    end
+
+    test "clicking Chat button again closes chat panel", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+      assert render(view) =~ "Chat with Lead"
+
+      # Close chat
+      view |> element("button", "Chat") |> render_click()
+      refute render(view) =~ "Chat with Lead"
+    end
+
+    test "clicking Edit Pipeline button opens DAG editor", %{conn: conn} do
+      {:ok, view, html} = live(conn, "/projects/test-project")
+
+      # DAG editor not visible initially - check for Add Skill button which only exists in editor
+      refute html =~ "+ Add Skill"
+
+      # Click Edit Pipeline button
+      view |> element("button", "Edit Pipeline") |> render_click()
+
+      # DAG editor modal now visible
+      assert render(view) =~ "+ Add Skill"
+    end
+
+    test "clicking Edit Pipeline button again closes DAG editor", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open editor
+      view |> element("button", "Edit Pipeline") |> render_click()
+      assert render(view) =~ "+ Add Skill"
+
+      # Close editor
+      view |> element("button", "Edit Pipeline") |> render_click()
+      refute render(view) =~ "+ Add Skill"
     end
   end
 end

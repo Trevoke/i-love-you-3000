@@ -1,5 +1,6 @@
 defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
-  use OrchestratorWebWeb.ConnCase, async: true
+  # Note: async: false because tests modify Application env (projects_base_path)
+  use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
   @test_config_dir System.tmp_dir!() |> Path.join("orchestrator_picker_test_#{:rand.uniform(100000)}")
@@ -26,6 +27,75 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
 
       {:ok, view, _html} = live(conn, "/")
       assert render(view) =~ "test-project"
+    end
+  end
+
+  describe "input handling" do
+    test "update_input updates project_input assign", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Type in the input field - this should not crash
+      render_change(view, "update_input", %{"project_name" => "test-input"})
+
+      # Verify the input value is updated in the rendered HTML
+      html = render(view)
+      assert html =~ ~s(value="test-input")
+    end
+  end
+
+  describe "open project form" do
+    setup do
+      original_base_path = Application.get_env(:orchestrator_web, :projects_base_path)
+
+      on_exit(fn ->
+        if original_base_path do
+          Application.put_env(:orchestrator_web, :projects_base_path, original_base_path)
+        else
+          Application.delete_env(:orchestrator_web, :projects_base_path)
+        end
+      end)
+
+      :ok
+    end
+
+    @tag :tmp_dir
+    test "submitting valid project navigates to dashboard", %{conn: conn, tmp_dir: tmp_dir} do
+      # Create a real project directory
+      project_path = Path.join(tmp_dir, "my-project")
+      File.mkdir_p!(project_path)
+      Application.put_env(:orchestrator_web, :projects_base_path, tmp_dir)
+
+      {:ok, view, _html} = live(conn, "/")
+
+      # Type project name using the update_input event
+      render_change(view, "update_input", %{"project_name" => "my-project"})
+
+      # Submit form - render_submit captures the live_redirect
+      assert {:error, {:live_redirect, %{to: "/projects/my-project"}}} =
+        view |> element("form") |> render_submit()
+    end
+
+    test "submitting empty project name does nothing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Submit with empty input
+      view |> element("form") |> render_submit()
+
+      # Should stay on same page (no redirect)
+      assert render(view) =~ "Orchestrator"
+    end
+
+    test "submitting non-existent project shows error", %{conn: conn} do
+      Application.put_env(:orchestrator_web, :projects_base_path, "/nonexistent/path")
+
+      {:ok, view, _html} = live(conn, "/")
+
+      # Type project name using the update_input event
+      render_change(view, "update_input", %{"project_name" => "fake-project"})
+      view |> element("form") |> render_submit()
+
+      # Should show error flash
+      assert render(view) =~ "Directory not found"
     end
   end
 end

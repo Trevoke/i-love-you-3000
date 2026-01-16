@@ -20,7 +20,7 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
   end
 
   @impl true
-  def handle_event("update_input", %{"value" => value}, socket) do
+  def handle_event("update_input", %{"project_name" => value}, socket) do
     {:noreply, assign(socket, :project_input, value)}
   end
 

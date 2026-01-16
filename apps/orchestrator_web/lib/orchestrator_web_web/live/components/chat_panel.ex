@@ -16,7 +16,7 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
   end
 
   @impl true
-  def handle_event("update_input", %{"value" => value}, socket) do
+  def handle_event("update_input", %{"message" => value}, socket) do
     {:noreply, assign(socket, :input, value)}
   end
 
@@ -90,9 +90,11 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
           <input
             type="text"
             name="message"
+            id="chat-input"
             value={@input}
             phx-change="update_input"
             phx-target={@myself}
+            phx-mounted={JS.focus()}
             placeholder="Type a message..."
             autocomplete="off"
             class="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"

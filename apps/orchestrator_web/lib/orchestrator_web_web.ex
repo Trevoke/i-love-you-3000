@@ -64,6 +64,8 @@ defmodule OrchestratorWebWeb do
   defp html_helpers do
     quote do
       import Phoenix.HTML
+      # JS commands for LiveView interactions
+      alias Phoenix.LiveView.JS
       # Core UI components
       import OrchestratorWebWeb.CoreComponents
       # Generates routes with verified paths
