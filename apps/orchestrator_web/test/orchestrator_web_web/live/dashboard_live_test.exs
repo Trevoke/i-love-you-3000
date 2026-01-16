@@ -81,6 +81,45 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       # No message added, still shows placeholder
       assert render(view) =~ "Start a conversation"
     end
+
+    test "multiple messages can be sent in a conversation", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+
+      # Send first message
+      view |> element("#chat-input") |> render_change(%{"message" => "First message"})
+      view |> element("form[phx-submit=send_message]") |> render_submit()
+
+      # First message appears
+      html = render(view)
+      assert html =~ "First message"
+
+      # Send second message
+      view |> element("#chat-input") |> render_change(%{"message" => "Second message"})
+      view |> element("form[phx-submit=send_message]") |> render_submit()
+
+      # Both messages appear
+      html = render(view)
+      assert html =~ "First message"
+      assert html =~ "Second message"
+    end
+
+    test "input is cleared after sending message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open chat
+      view |> element("button", "Chat") |> render_click()
+
+      # Type and send
+      view |> element("#chat-input") |> render_change(%{"message" => "Test message"})
+      view |> element("form[phx-submit=send_message]") |> render_submit()
+
+      # Input should be empty (value="")
+      html = render(view)
+      assert html =~ ~s(value="")
+    end
   end
 
   describe "header buttons" do

@@ -10,7 +10,8 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
     {:ok,
      socket
      |> assign(:projects, projects)
-     |> assign(:project_input, "")}
+     |> assign(:project_input, "")
+     |> assign(:pending_create, nil)}
   end
 
   @impl true
@@ -35,11 +36,31 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
         RecentProjects.add(path)
         {:noreply, push_navigate(socket, to: ~p"/projects/#{name}")}
       else
-        {:noreply, put_flash(socket, :error, "Directory not found: #{path}")}
+        # Ask user if they want to create the directory
+        {:noreply, assign(socket, :pending_create, %{name: name, path: path})}
       end
     else
       {:noreply, socket}
     end
+  end
+
+  @impl true
+  def handle_event("confirm_create", _params, socket) do
+    %{name: name, path: path} = socket.assigns.pending_create
+
+    # Create the directory
+    File.mkdir_p!(path)
+    RecentProjects.add(path)
+
+    {:noreply,
+     socket
+     |> assign(:pending_create, nil)
+     |> push_navigate(to: ~p"/projects/#{name}")}
+  end
+
+  @impl true
+  def handle_event("cancel_create", _params, socket) do
+    {:noreply, assign(socket, :pending_create, nil)}
   end
 
   defp get_project_path(name) do
@@ -108,6 +129,29 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
           <p class="mt-2 text-sm text-gray-500">
             Projects are loaded from ~/src/projects/
           </p>
+
+          <%= if @pending_create do %>
+            <div class="mt-4 p-4 bg-gray-700 rounded-lg border border-yellow-600">
+              <p class="text-gray-100 mb-3">
+                Directory not found: <code class="text-yellow-400">{@pending_create.path}</code>
+              </p>
+              <p class="text-gray-300 mb-4">Create new project?</p>
+              <div class="flex gap-2">
+                <button
+                  phx-click="confirm_create"
+                  class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
+                >
+                  Create
+                </button>
+                <button
+                  phx-click="cancel_create"
+                  class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-gray-200 rounded-lg"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          <% end %>
         </.panel>
       </div>
     </div>

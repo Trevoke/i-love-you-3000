@@ -1,5 +1,6 @@
 defmodule OrchestratorWebWeb.Components.DAGEditorTest do
-  use OrchestratorWebWeb.ConnCase, async: true
+  # Note: async: false because tests modify Application env (projects_base_path)
+  use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
   setup do

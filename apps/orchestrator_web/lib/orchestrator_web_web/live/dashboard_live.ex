@@ -8,27 +8,35 @@ defmodule OrchestratorWebWeb.DashboardLive do
   def mount(%{"project_name" => project_name}, _session, socket) do
     project_path = get_project_path(project_name)
 
-    # Seed if needed
-    unless OrchestratorWeb.Seeder.seeded?(project_path) do
-      OrchestratorWeb.Seeder.seed(project_path)
-    end
+    # Verify project exists before seeding
+    unless File.dir?(project_path) do
+      {:ok,
+       socket
+       |> put_flash(:error, "Project directory not found: #{project_path}")
+       |> redirect(to: "/")}
+    else
+      # Seed if needed
+      unless OrchestratorWeb.Seeder.seeded?(project_path) do
+        OrchestratorWeb.Seeder.seed(project_path)
+      end
 
-    # Subscribe to project events
-    if connected?(socket) do
-      Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
-    end
+      # Subscribe to project events
+      if connected?(socket) do
+        Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
+      end
 
-    {:ok,
-     socket
-     |> assign(:project_name, project_name)
-     |> assign(:project_path, project_path)
-     |> assign(:connection_status, :connecting)
-     |> assign(:agents, [])
-     |> assign(:activity, [])
-     |> assign(:chat_open, false)
-     |> assign(:dag_editor_open, false)
-     |> assign(:lead_container_id, nil)
-     |> assign(:chat_messages, [])}
+      {:ok,
+       socket
+       |> assign(:project_name, project_name)
+       |> assign(:project_path, project_path)
+       |> assign(:connection_status, :connecting)
+       |> assign(:agents, [])
+       |> assign(:activity, [])
+       |> assign(:chat_open, false)
+       |> assign(:dag_editor_open, false)
+       |> assign(:lead_container_id, nil)
+       |> assign(:chat_messages, [])}
+    end
   end
 
   defp get_project_path(name) do
@@ -187,6 +195,16 @@ defmodule OrchestratorWebWeb.DashboardLive do
       message: format_output(output)
     }
 
+    # If this is an assistant message, also send to chat panel
+    if socket.assigns.chat_open do
+      case extract_chat_message(output) do
+        {:ok, content} ->
+          send_update(ChatPanel, id: "chat-panel", new_message: %{role: :lead, content: content})
+        :skip ->
+          :ok
+      end
+    end
+
     {:noreply, assign(socket, :activity, [event | socket.assigns.activity] |> Enum.take(100))}
   end
 
@@ -213,6 +231,14 @@ defmodule OrchestratorWebWeb.DashboardLive do
       agent: "system",
       message: "Agent stopped: #{String.slice(container_id, 0..7)}"
     }
+
+    # Clear lead_container_id if this was our lead agent
+    socket =
+      if socket.assigns.lead_container_id == container_id do
+        assign(socket, :lead_container_id, nil)
+      else
+        socket
+      end
 
     {:noreply,
      socket
@@ -241,4 +267,25 @@ defmodule OrchestratorWebWeb.DashboardLive do
   end
 
   defp format_output(_), do: "..."
+
+  defp extract_chat_message(%{"type" => "assistant", "message" => msg}) do
+    # Extract text from all content blocks, not just the first
+    content = msg["content"] || []
+
+    text =
+      content
+      |> Enum.filter(&(&1["type"] == "text"))
+      |> Enum.map(& &1["text"])
+      |> Enum.join("")
+      |> String.trim()
+
+    # Only send messages with meaningful content (skip empty or very short streaming chunks)
+    if String.length(text) > 10 do
+      {:ok, text}
+    else
+      :skip
+    end
+  end
+
+  defp extract_chat_message(_), do: :skip
 end

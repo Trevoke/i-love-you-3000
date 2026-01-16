@@ -299,14 +299,15 @@ defmodule Orchestrator.SandboxSupervisor do
           end
         end
 
-        # Update container status and clean up buffer
+        # Update container status and clean up refs/buffers
         new_containers = Map.update!(state.containers, container.id, fn c ->
           {:ok, terminated} = Container.terminate(c, {:exit, exit_code})
           terminated
         end)
+        new_refs = Map.delete(state.sandbox_refs, container.id)
         new_buffers = Map.delete(state.output_buffers, container.id)
         broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container.id})
-        {:noreply, %{state | containers: new_containers, output_buffers: new_buffers}}
+        {:noreply, %{state | containers: new_containers, sandbox_refs: new_refs, output_buffers: new_buffers}}
 
       :error ->
         Logger.warning("Unknown PTY exited with code #{exit_code}")

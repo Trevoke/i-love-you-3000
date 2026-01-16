@@ -11,6 +11,13 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
   end
 
   @impl true
+  def update(%{new_message: msg}, socket) do
+    # New message from parent via send_update - append to messages list
+    messages = socket.assigns.messages ++ [Map.put(msg, :time, format_time())]
+    {:ok, assign(socket, :messages, messages)}
+  end
+
+  @impl true
   def update(assigns, socket) do
     {:ok, assign(socket, assigns)}
   end
@@ -59,7 +66,20 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="fixed inset-y-0 right-0 w-96 bg-gray-800 border-l border-gray-700 shadow-xl flex flex-col z-40">
+    <div
+      id="chat-panel-container"
+      phx-hook="ResizablePanel"
+      data-storage-key="chat-panel-width"
+      data-min-width="300"
+      data-max-width="800"
+      class="fixed inset-y-0 right-0 w-96 bg-gray-800 border-l border-gray-700 shadow-xl flex flex-col z-40"
+    >
+      <%!-- Resize handle --%>
+      <div
+        data-resize-handle
+        class="absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize hover:bg-blue-500 transition-colors"
+      />
+
       <div class="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
         <h3 class="font-semibold text-gray-100">Chat with Lead</h3>
         <button phx-click="close" phx-target={@myself} class="text-gray-400 hover:text-gray-200">

@@ -85,17 +85,57 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
       assert render(view) =~ "Orchestrator"
     end
 
-    test "submitting non-existent project shows error", %{conn: conn} do
+    test "submitting non-existent project shows create confirmation", %{conn: conn} do
       Application.put_env(:orchestrator_web, :projects_base_path, "/nonexistent/path")
 
       {:ok, view, _html} = live(conn, "/")
 
-      # Type project name using the update_input event
+      # Type project name
       render_change(view, "update_input", %{"project_name" => "fake-project"})
       view |> element("form") |> render_submit()
 
-      # Should show error flash
-      assert render(view) =~ "Directory not found"
+      # Should show create confirmation dialog
+      html = render(view)
+      assert html =~ "Directory not found"
+      assert html =~ "Create new project?"
+      assert html =~ "Create"
+      assert html =~ "Cancel"
+    end
+
+    test "clicking Cancel dismisses create confirmation", %{conn: conn} do
+      Application.put_env(:orchestrator_web, :projects_base_path, "/nonexistent/path")
+
+      {:ok, view, _html} = live(conn, "/")
+
+      # Trigger confirmation dialog
+      render_change(view, "update_input", %{"project_name" => "fake-project"})
+      view |> element("form") |> render_submit()
+      assert render(view) =~ "Create new project?"
+
+      # Click Cancel
+      view |> element("button", "Cancel") |> render_click()
+
+      # Dialog dismissed
+      refute render(view) =~ "Create new project?"
+    end
+
+    @tag :tmp_dir
+    test "clicking Create creates directory and navigates", %{conn: conn, tmp_dir: tmp_dir} do
+      Application.put_env(:orchestrator_web, :projects_base_path, tmp_dir)
+
+      {:ok, view, _html} = live(conn, "/")
+
+      # Trigger confirmation dialog for non-existent project
+      render_change(view, "update_input", %{"project_name" => "new-project"})
+      view |> element("form") |> render_submit()
+      assert render(view) =~ "Create new project?"
+
+      # Click Create - should create directory and navigate
+      assert {:error, {:live_redirect, %{to: "/projects/new-project"}}} =
+        view |> element("button", "Create") |> render_click()
+
+      # Directory should exist now
+      assert File.dir?(Path.join(tmp_dir, "new-project"))
     end
   end
 end
