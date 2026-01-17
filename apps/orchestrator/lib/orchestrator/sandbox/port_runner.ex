@@ -81,12 +81,12 @@ defmodule Orchestrator.Sandbox.PortRunner do
     end
   end
 
-  @spec send_input(reference(), String.t()) :: :ok | {:error, term()}
+  @spec send_input(reference(), String.t(), String.t() | nil) :: :ok | {:error, term()}
   @impl true
-  def send_input(ref, message) do
+  def send_input(ref, message, session_id \\ nil) do
     case Process.get({__MODULE__, ref}) do
       %__MODULE__{pty: pty, status: :running} ->
-        json = format_input_message(message)
+        json = format_input_message(message, session_id)
         ExPTY.write(pty, json <> "\n")
         :ok
 
@@ -100,16 +100,17 @@ defmodule Orchestrator.Sandbox.PortRunner do
 
   @doc """
   Formats a user message for stream-json input to Claude Code.
+  Uses the session_id from the init message for conversation continuity.
   """
-  @spec format_input_message(String.t()) :: String.t()
-  def format_input_message(message) do
+  @spec format_input_message(String.t(), String.t() | nil) :: String.t()
+  def format_input_message(message, session_id \\ nil) do
     Jason.encode!(%{
       "type" => "user",
       "message" => %{
         "role" => "user",
         "content" => message
       },
-      "session_id" => "default",
+      "session_id" => session_id || "default",
       "parent_tool_use_id" => nil
     })
   end

@@ -19,8 +19,9 @@ defmodule Orchestrator.Sandbox.Runner do
 
   @doc """
   Sends input to a running sandbox (for multi-turn conversations).
+  The session_id should be the one received from Claude's init message.
   """
-  @callback send_input(reference(), String.t()) :: :ok | {:error, term()}
+  @callback send_input(reference(), String.t(), String.t() | nil) :: :ok | {:error, term()}
 
   @doc """
   Stops a running sandbox.

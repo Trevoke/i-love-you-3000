@@ -142,24 +142,62 @@ defmodule Orchestrator.SandboxSupervisor do
   @impl true
   def handle_call({:send_to_lead, container_id, message}, _from, state) do
     case Map.fetch(state.sandbox_refs, container_id) do
-      {:ok, ref} ->
-        result = state.runner.send_input(ref, message)
+      {:ok, _ref} ->
+        # Sandbox is running but Claude Code exits after -p prompt,
+        # so we need to resume instead of sending to stdin.
+        # Get the container and resume with the same session_id.
+        case Map.fetch(state.containers, container_id) do
+          {:ok, container} ->
+            resume_and_reply(state, container, message)
 
-        # Record the user message in container history
-        state =
-          case Map.fetch(state.containers, container_id) do
-            {:ok, container} ->
-              updated = Container.add_message(container, :user, message)
-              Store.save_container(container.codebase_path, updated)
-              %{state | containers: Map.put(state.containers, container_id, updated)}
+          :error ->
+            {:reply, {:error, :not_found}, state}
+        end
 
-            :error ->
-              state
-          end
-
-        {:reply, result, state}
       :error ->
-        {:reply, {:error, :not_found}, state}
+        # Sandbox exited - check if we have a terminated container to resume
+        case Map.fetch(state.containers, container_id) do
+          {:ok, container} when container.session_id != nil ->
+            # Resume the conversation with a new sandbox
+            resume_and_reply(state, container, message)
+
+          _ ->
+            {:reply, {:error, :not_found}, state}
+        end
+    end
+  end
+
+  # Resume a conversation by spawning a new sandbox with --resume
+  defp resume_and_reply(state, container, message) do
+    # Stop existing sandbox if running
+    case Map.fetch(state.sandbox_refs, container.id) do
+      {:ok, ref} -> state.runner.stop(ref)
+      :error -> :ok
+    end
+
+    run_opts = %{
+      prompt: message,
+      codebase_path: container.codebase_path,
+      image: nil,
+      resume_session: container.session_id,
+      env: []
+    }
+
+    case state.runner.start(run_opts) do
+      {:ok, new_ref} ->
+        # Update container with new ref, keep same session_id
+        updated = Container.add_message(container, :user, message)
+        Store.save_container(container.codebase_path, updated)
+
+        new_state = %{state |
+          containers: Map.put(state.containers, container.id, updated),
+          sandbox_refs: Map.put(state.sandbox_refs, container.id, new_ref)
+        }
+
+        {:reply, :ok, new_state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
     end
   end
 
@@ -205,8 +243,12 @@ defmodule Orchestrator.SandboxSupervisor do
   """
   @spec parse_ndjson_output(String.t()) :: {:ok, map()} | {:error, term()}
   def parse_ndjson_output(raw) do
-    # Strip ANSI escape codes
-    cleaned = Regex.replace(~r/\e\[[0-9;]*[a-zA-Z]/, raw, "")
+    # Strip ANSI escape codes:
+    # - CSI sequences: \e[...m (colors, cursor movement)
+    # - OSC sequences: \e]...(\a|\e\\) (window titles, etc.)
+    cleaned = raw
+              |> then(&Regex.replace(~r/\e\[[0-9;]*[a-zA-Z]/, &1, ""))
+              |> then(&Regex.replace(~r/\e\][^\a\e]*(?:\a|\e\\)/, &1, ""))
               |> String.trim()
 
     if cleaned == "" do

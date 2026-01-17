@@ -40,8 +40,8 @@ defmodule Orchestrator.Sandbox.MockRunner do
   end
 
   @impl true
-  @spec send_input(sandbox_ref(), String.t()) :: :ok | {:error, :not_found}
-  def send_input(ref, message) do
+  @spec send_input(sandbox_ref(), String.t(), String.t() | nil) :: :ok | {:error, :not_found}
+  def send_input(ref, message, _session_id \\ nil) do
     ensure_started()
 
     Agent.get_and_update(__MODULE__, fn state ->
