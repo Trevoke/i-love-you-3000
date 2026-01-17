@@ -1,6 +1,6 @@
 defmodule OrchestratorWeb.DAG do
   @moduledoc """
-  Manages DAG configuration for skill pipelines.
+  Manages DAG configuration for node pipelines.
   """
 
   defstruct nodes: [], edges: []
@@ -55,7 +55,7 @@ defmodule OrchestratorWeb.DAG do
     if first_id do
       build_list(first_id.id, node_map, edge_map, [])
     else
-      Enum.map(nodes, fn n -> %Item{type: :skill, id: n.id, node: n} end)
+      Enum.map(nodes, fn n -> %Item{type: :node, id: n.id, node: n} end)
     end
   end
 
@@ -65,7 +65,7 @@ defmodule OrchestratorWeb.DAG do
     node = Map.get(node_map, node_id)
     edge = Map.get(edge_map, node_id)
 
-    acc = [%Item{type: :skill, id: node_id, node: node} | acc]
+    acc = [%Item{type: :node, id: node_id, node: node} | acc]
 
     acc =
       if edge && edge.fan_out do

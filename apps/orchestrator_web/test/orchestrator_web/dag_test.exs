@@ -65,9 +65,9 @@ defmodule OrchestratorWeb.DAGTest do
 
       items = DAG.list_items(dag)
       assert length(items) == 4  # a, fan_out, b, fan_in
-      assert Enum.at(items, 0).type == :skill
+      assert Enum.at(items, 0).type == :node
       assert Enum.at(items, 1).type == :fan_out
-      assert Enum.at(items, 2).type == :skill
+      assert Enum.at(items, 2).type == :node
       assert Enum.at(items, 3).type == :fan_in
     end
   end

@@ -245,7 +245,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
           </div>
 
           <div :for={item <- @items} class="mb-2" data-id={item.id}>
-            <%= if item.type == :skill do %>
+            <%= if item.type == :node do %>
               <div class="flex items-center gap-2 p-3 bg-gray-700 rounded-lg border border-gray-600">
                 <span class="cursor-move text-gray-500">≡</span>
                 <div class="flex-1">
