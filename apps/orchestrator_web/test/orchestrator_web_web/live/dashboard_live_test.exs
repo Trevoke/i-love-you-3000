@@ -6,8 +6,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
     test_base_dir = System.tmp_dir!() |> Path.join("dashboard_test_#{:rand.uniform(100_000)}")
     project_dir = Path.join(test_base_dir, "test-project")
 
-    File.mkdir_p!(Path.join(project_dir, ".orchestrator/skills"))
-    File.write!(Path.join(project_dir, ".orchestrator/dag.json"), ~s({"nodes":[],"edges":[]}))
+    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
+    File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
 
     Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 

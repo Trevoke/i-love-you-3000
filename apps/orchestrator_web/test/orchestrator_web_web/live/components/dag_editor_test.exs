@@ -7,10 +7,10 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
     test_project_dir = System.tmp_dir!() |> Path.join("dag_editor_test_#{:rand.uniform(100_000)}")
 
     File.mkdir_p!(test_project_dir)
-    File.mkdir_p!(Path.join(test_project_dir, ".orchestrator/skills"))
+    File.mkdir_p!(Path.join(test_project_dir, ".i-love-you-3000/skills"))
 
     # Create empty DAG
-    dag_path = Path.join(test_project_dir, ".orchestrator/dag.json")
+    dag_path = Path.join(test_project_dir, ".i-love-you-3000/dag.json")
     File.write!(dag_path, ~s({"nodes":[],"edges":[]}))
 
     Application.put_env(:orchestrator_web, :projects_base_path, Path.dirname(test_project_dir))
