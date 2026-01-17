@@ -10,11 +10,13 @@ defmodule Orchestrator.Sandbox.MockRunner do
 
   @type sandbox_ref :: reference()
   @type sandbox_opts :: %{
-          prompt: String.t(),
-          codebase_path: String.t(),
-          image: String.t() | nil,
-          resume_session: String.t() | nil,
-          env: list()
+          required(:prompt) => String.t(),
+          required(:codebase_path) => String.t(),
+          required(:image) => String.t() | nil,
+          required(:resume_session) => String.t() | nil,
+          required(:env) => list(),
+          optional(:volumes) => [{String.t(), String.t()}],
+          optional(:system_prompt) => String.t() | nil
         }
 
   @spec start_link(keyword()) :: Agent.on_start()
