@@ -48,6 +48,27 @@ defmodule Orchestrator.AgentConfig do
   end
 
   @doc """
+  Lists all agent configs.
+  """
+  @spec list(String.t()) :: [t()]
+  def list(base_dir \\ @default_base_dir) do
+    dir = Path.join(base_dir, "agents")
+
+    case File.ls(dir) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&String.ends_with?(&1, ".json"))
+        |> Enum.map(&String.replace_suffix(&1, ".json", ""))
+        |> Enum.map(&load(&1, base_dir))
+        |> Enum.filter(&match?({:ok, _}, &1))
+        |> Enum.map(fn {:ok, config} -> config end)
+
+      {:error, :enoent} ->
+        []
+    end
+  end
+
+  @doc """
   Loads an agent config by name.
   """
   @spec load(String.t(), String.t()) :: {:ok, t()} | {:error, :not_found | term()}

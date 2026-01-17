@@ -69,4 +69,32 @@ defmodule Orchestrator.AgentConfigTest do
       assert {:error, :not_found} = AgentConfig.delete("nonexistent", base_dir)
     end
   end
+
+  describe "list/1" do
+    test "returns all agent configs", %{base_dir: base_dir} do
+      # Create two configs
+      File.write!(
+        Path.join([base_dir, "agents", "alpha.json"]),
+        ~s|{"name": "alpha", "type": "lead", "skills": []}|
+      )
+      File.write!(
+        Path.join([base_dir, "agents", "beta.json"]),
+        ~s|{"name": "beta", "type": "worker", "skills": []}|
+      )
+
+      configs = AgentConfig.list(base_dir)
+
+      assert length(configs) == 2
+      names = Enum.map(configs, & &1.name) |> Enum.sort()
+      assert names == ["alpha", "beta"]
+    end
+
+    test "returns empty list when no configs exist", %{base_dir: base_dir} do
+      # Ensure agents dir is empty
+      agents_dir = Path.join(base_dir, "agents")
+      File.ls!(agents_dir) |> Enum.each(&File.rm!(Path.join(agents_dir, &1)))
+
+      assert AgentConfig.list(base_dir) == []
+    end
+  end
 end
