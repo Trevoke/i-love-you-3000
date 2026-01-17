@@ -56,7 +56,10 @@
       "Bash(mix deps.compile:*)",
       "Bash(mix local.hex:*)",
       "Bash(mix:*)",
-      "Bash(mix help:*)"
+      "Bash(mix help:*)",
+      "Skill(superpowers:test-driven-development)",
+      "Bash(npm install)",
+      "Bash(docker version:*)"
     ]
   }
 }
