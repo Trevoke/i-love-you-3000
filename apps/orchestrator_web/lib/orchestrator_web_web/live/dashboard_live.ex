@@ -234,8 +234,12 @@ defmodule OrchestratorWebWeb.DashboardLive do
       message: format_output(output)
     }
 
-    # If this is an assistant message, also send to chat panel
+    # If chat is open, update status and/or add messages
     if socket.assigns.chat_open do
+      # Update thinking status based on output type
+      update_thinking_status(output)
+
+      # If this is an assistant text message, add to chat
       case extract_chat_message(output) do
         {:ok, content} ->
           send_update(ChatPanel, id: "chat-panel", new_message: %{role: :lead, content: content})
@@ -246,6 +250,29 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
     {:noreply, assign(socket, :activity, [event | socket.assigns.activity] |> Enum.take(100))}
   end
+
+  # Update thinking indicator based on sandbox output
+  defp update_thinking_status(%{"type" => "assistant", "message" => %{"content" => content}})
+       when is_list(content) do
+    # Check for tool use
+    tool_use = Enum.find(content, &(&1["type"] == "tool_use"))
+
+    if tool_use do
+      tool_name = tool_use["name"] || "tool"
+      send_update(ChatPanel, id: "chat-panel", thinking: "Using #{tool_name}...")
+    else
+      # Has text content - response is coming, clear thinking
+      # (the new_message handler will clear it anyway)
+      :ok
+    end
+  end
+
+  defp update_thinking_status(%{"type" => "result"}) do
+    # Processing complete - clear thinking
+    send_update(ChatPanel, id: "chat-panel", thinking: nil)
+  end
+
+  defp update_thinking_status(_output), do: :ok
 
   @impl true
   def handle_info({:agent_spawned, container}, socket) do

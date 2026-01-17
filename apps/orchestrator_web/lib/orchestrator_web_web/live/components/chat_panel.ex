@@ -11,14 +11,25 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
      |> assign(:input, "")
      |> assign(:lead_container, nil)
      |> assign(:lead_active, false)
-     |> assign(:history_loaded, false)}
+     |> assign(:history_loaded, false)
+     |> assign(:thinking, nil)}
   end
 
   @impl true
   def update(%{new_message: msg}, socket) do
     # New message from parent via send_update - append to messages list
+    # Clear thinking status when we get a real message
     messages = socket.assigns.messages ++ [Map.put(msg, :time, format_time())]
-    {:ok, assign(socket, :messages, messages)}
+    {:ok,
+     socket
+     |> assign(:messages, messages)
+     |> assign(:thinking, nil)}
+  end
+
+  @impl true
+  def update(%{thinking: status}, socket) do
+    # Update thinking status from parent
+    {:ok, assign(socket, :thinking, status)}
   end
 
   @impl true
@@ -69,7 +80,8 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
       {:noreply,
        socket
        |> assign(:messages, messages)
-       |> assign(:input, "")}
+       |> assign(:input, "")
+       |> assign(:thinking, "Thinking...")}
     else
       {:noreply, socket}
     end
@@ -165,6 +177,14 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
           <div class="text-sm text-gray-400 mb-1">
             {if msg.role == :user, do: "You", else: "Lead"} · {msg.time}</div>
           <div class="text-gray-100 prose-chat">{Markdown.render(msg.content)}</div>
+        </div>
+
+        <%!-- Thinking indicator --%>
+        <div :if={@thinking} class="rounded-lg p-3 max-w-[85%] bg-gray-700 border border-gray-600">
+          <div class="flex items-center gap-2 text-gray-300">
+            <span class="inline-block animate-spin">⟳</span>
+            <span>{@thinking}</span>
+          </div>
         </div>
       </div>
 
