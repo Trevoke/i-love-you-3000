@@ -3,8 +3,14 @@ defmodule Orchestrator.Container do
   Represents a Docker container running a Claude Code instance.
   """
 
-  @type status :: :pending | :running | :idle | :terminated
+  @type status :: :pending | :running | :idle | :terminated | :unknown
   @type container_type :: :lead | :worker | :image_builder
+
+  @type message :: %{
+          role: :user | :assistant,
+          content: String.t(),
+          at: DateTime.t()
+        }
 
   @type t :: %__MODULE__{
           id: String.t(),
@@ -17,7 +23,8 @@ defmodule Orchestrator.Container do
           acceptance_criteria: String.t() | nil,
           started_at: DateTime.t() | nil,
           current_bead: String.t() | nil,
-          terminated_reason: atom() | nil
+          terminated_reason: atom() | nil,
+          messages: [message()]
         }
 
   defstruct [
@@ -31,7 +38,8 @@ defmodule Orchestrator.Container do
     :session_id,
     :acceptance_criteria,
     status: :pending,
-    type: :worker
+    type: :worker,
+    messages: []
   ]
 
   @doc """
@@ -101,4 +109,23 @@ defmodule Orchestrator.Container do
   def set_session_id(%__MODULE__{} = container, session_id) do
     %{container | session_id: session_id}
   end
+
+  @doc """
+  Adds a message to the container's conversation history.
+  """
+  @spec add_message(t(), :user | :assistant, String.t()) :: t()
+  def add_message(%__MODULE__{} = container, role, content) when role in [:user, :assistant] do
+    message = %{role: role, content: content, at: DateTime.utc_now()}
+    %{container | messages: container.messages ++ [message]}
+  end
+
+  @doc """
+  Marks a container as unknown (used when loading from disk after restart).
+  """
+  @spec mark_unknown(t()) :: t()
+  def mark_unknown(%__MODULE__{status: status} = container) when status in [:running, :pending] do
+    %{container | status: :unknown}
+  end
+
+  def mark_unknown(%__MODULE__{} = container), do: container
 end

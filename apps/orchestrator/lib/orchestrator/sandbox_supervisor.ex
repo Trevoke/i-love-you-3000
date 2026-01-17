@@ -8,6 +8,7 @@ defmodule Orchestrator.SandboxSupervisor do
   require Logger
 
   alias Orchestrator.Container
+  alias Orchestrator.Store
 
   defstruct [:runner, :pubsub, containers: %{}, sandbox_refs: %{}, output_buffers: %{}]
 
@@ -143,6 +144,19 @@ defmodule Orchestrator.SandboxSupervisor do
     case Map.fetch(state.sandbox_refs, container_id) do
       {:ok, ref} ->
         result = state.runner.send_input(ref, message)
+
+        # Record the user message in container history
+        state =
+          case Map.fetch(state.containers, container_id) do
+            {:ok, container} ->
+              updated = Container.add_message(container, :user, message)
+              Store.save_container(container.codebase_path, updated)
+              %{state | containers: Map.put(state.containers, container_id, updated)}
+
+            :error ->
+              state
+          end
+
         {:reply, result, state}
       :error ->
         {:reply, {:error, :not_found}, state}
@@ -155,11 +169,13 @@ defmodule Orchestrator.SandboxSupervisor do
       {:ok, ref} ->
         state.runner.stop(ref)
         container = Map.fetch!(state.containers, container_id)
+        {:ok, terminated} = Container.terminate(container, :stopped)
+
+        # Persist terminated state
+        Store.save_container(container.codebase_path, terminated)
+
         new_state = %{state |
-          containers: Map.update!(state.containers, container_id, fn c ->
-            {:ok, terminated} = Container.terminate(c, :stopped)
-            terminated
-          end),
+          containers: Map.put(state.containers, container_id, terminated),
           sandbox_refs: Map.delete(state.sandbox_refs, container_id)
         }
         broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container_id})
@@ -253,20 +269,25 @@ defmodule Orchestrator.SandboxSupervisor do
         # All but last are complete lines, last is new buffer
         {complete_lines, [new_buffer]} = Enum.split(segments, -1)
 
-        # Process complete lines
-        Enum.each(complete_lines, fn line ->
-          line = String.trim(line)
-          if line != "" do
-            case parse_ndjson_output(line) do
-              {:ok, parsed} ->
-                Logger.info("Sandbox #{container.id} output type: #{parsed["type"]}")
-                broadcast_event(state.pubsub, container.project_id, {:sandbox_output, container.id, parsed})
-              {:error, _reason} ->
-                # Non-JSON output (e.g., ANSI title sequences) - ignore silently
-                :ok
+        # Process complete lines and collect state updates
+        state =
+          Enum.reduce(complete_lines, state, fn line, acc_state ->
+            line = String.trim(line)
+            if line != "" do
+              case parse_ndjson_output(line) do
+                {:ok, parsed} ->
+                  Logger.info("Sandbox #{container.id} output type: #{parsed["type"]}")
+                  broadcast_event(acc_state.pubsub, container.project_id, {:sandbox_output, container.id, parsed})
+                  # Handle special messages that update container state
+                  handle_parsed_message(acc_state, container.id, parsed)
+                {:error, _reason} ->
+                  # Non-JSON output (e.g., ANSI title sequences) - ignore silently
+                  acc_state
+              end
+            else
+              acc_state
             end
-          end
-        end)
+          end)
 
         # Update buffer
         new_buffers = Map.put(state.output_buffers, container.id, new_buffer)
@@ -300,10 +321,13 @@ defmodule Orchestrator.SandboxSupervisor do
         end
 
         # Update container status and clean up refs/buffers
-        new_containers = Map.update!(state.containers, container.id, fn c ->
-          {:ok, terminated} = Container.terminate(c, {:exit, exit_code})
-          terminated
-        end)
+        current_container = Map.fetch!(state.containers, container.id)
+        {:ok, terminated} = Container.terminate(current_container, {:exit, exit_code})
+
+        # Persist terminated state
+        Store.save_container(terminated.codebase_path, terminated)
+
+        new_containers = Map.put(state.containers, container.id, terminated)
         new_refs = Map.delete(state.sandbox_refs, container.id)
         new_buffers = Map.delete(state.output_buffers, container.id)
         broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container.id})
@@ -335,4 +359,49 @@ defmodule Orchestrator.SandboxSupervisor do
   defp broadcast_event(pubsub, project_id, event) do
     Phoenix.PubSub.broadcast(pubsub, "sandbox:#{project_id}", event)
   end
+
+  # Handle parsed messages that update container state
+  defp handle_parsed_message(state, container_id, %{"type" => "system", "subtype" => "init", "session_id" => session_id})
+       when is_binary(session_id) do
+    case Map.fetch(state.containers, container_id) do
+      {:ok, container} ->
+        updated = Container.set_session_id(container, session_id)
+        new_containers = Map.put(state.containers, container_id, updated)
+        # Persist to store
+        Store.save_container(container.codebase_path, updated)
+        %{state | containers: new_containers}
+
+      :error ->
+        state
+    end
+  end
+
+  # Capture assistant messages for conversation history
+  defp handle_parsed_message(state, container_id, %{"type" => "assistant", "message" => %{"content" => content}})
+       when is_list(content) do
+    # Extract text content from the message
+    text =
+      content
+      |> Enum.filter(&(&1["type"] == "text"))
+      |> Enum.map(& &1["text"])
+      |> Enum.join("")
+      |> String.trim()
+
+    # Only store meaningful responses (not just tool use)
+    if String.length(text) > 10 do
+      case Map.fetch(state.containers, container_id) do
+        {:ok, container} ->
+          updated = Container.add_message(container, :assistant, text)
+          Store.save_container(container.codebase_path, updated)
+          %{state | containers: Map.put(state.containers, container_id, updated)}
+
+        :error ->
+          state
+      end
+    else
+      state
+    end
+  end
+
+  defp handle_parsed_message(state, _container_id, _parsed), do: state
 end

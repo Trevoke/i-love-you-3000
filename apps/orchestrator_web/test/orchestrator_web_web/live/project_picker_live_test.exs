@@ -138,4 +138,73 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
       assert File.dir?(Path.join(tmp_dir, "new-project"))
     end
   end
+
+  describe "directory browser" do
+    test "clicking Browse opens directory browser", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Browser not visible initially
+      refute render(view) =~ "Select Project Directory"
+
+      # Click Browse
+      view |> element("button", "Browse...") |> render_click()
+
+      # Browser modal appears
+      assert render(view) =~ "Select Project Directory"
+      assert render(view) =~ "↑ Up"
+    end
+
+    test "clicking close button closes browser", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Open browser
+      view |> element("button", "Browse...") |> render_click()
+      assert render(view) =~ "Select Project Directory"
+
+      # Close it
+      view |> element("button", "✕") |> render_click()
+      refute render(view) =~ "Select Project Directory"
+    end
+
+    test "browse_to event navigates to directory", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Open browser
+      view |> element("button", "Browse...") |> render_click()
+
+      # Use browse_to event directly to navigate to /tmp
+      render_click(view, "browse_to", %{"path" => "/tmp"})
+
+      # Should show /tmp in path
+      assert render(view) =~ "/tmp"
+    end
+
+    test "browse_up event navigates to parent", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Open browser
+      view |> element("button", "Browse...") |> render_click()
+
+      # Navigate to a nested directory
+      render_click(view, "browse_to", %{"path" => "/tmp"})
+      assert render(view) =~ "/tmp"
+
+      # Go up
+      view |> element("button", "↑ Up") |> render_click()
+
+      # Should be at root
+      assert render(view) =~ "<code class=\"text-gray-400 text-sm truncate flex-1\">/</code>"
+    end
+
+    test "select_directory navigates to project", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Open browser
+      view |> element("button", "Browse...") |> render_click()
+
+      # Select a directory using event
+      assert {:error, {:live_redirect, %{to: "/projects/tmp"}}} =
+        render_click(view, "select_directory", %{"path" => "/tmp"})
+    end
+  end
 end

@@ -3,6 +3,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   alias OrchestratorWebWeb.Components.DAGEditor
   alias OrchestratorWebWeb.Components.ChatPanel
+  alias Orchestrator.Store
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
@@ -15,6 +16,9 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> put_flash(:error, "Project directory not found: #{project_path}")
        |> redirect(to: "/")}
     else
+      # Add to recent projects (also covers direct URI access)
+      OrchestratorWeb.RecentProjects.add(project_path)
+
       # Seed if needed
       unless OrchestratorWeb.Seeder.seeded?(project_path) do
         OrchestratorWeb.Seeder.seed(project_path)
@@ -24,6 +28,16 @@ defmodule OrchestratorWebWeb.DashboardLive do
       if connected?(socket) do
         Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
       end
+
+      # Load persisted containers from store
+      persisted_containers = Store.load_containers(project_path)
+
+      # Find the most recent lead container (for potential revival)
+      lead_container =
+        persisted_containers
+        |> Enum.filter(&(&1.type == :lead))
+        |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
+        |> List.first()
 
       {:ok,
        socket
@@ -35,6 +49,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:chat_open, false)
        |> assign(:dag_editor_open, false)
        |> assign(:lead_container_id, nil)
+       |> assign(:lead_container, lead_container)
        |> assign(:chat_messages, [])}
     end
   end
@@ -99,6 +114,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
         module={ChatPanel}
         id="chat-panel"
         project_name={@project_name}
+        lead_container={@lead_container}
+        lead_active={@lead_container_id != nil}
       />
 
       <%!-- DAG Editor Modal --%>
@@ -184,6 +201,28 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_info(:close_chat, socket) do
     {:noreply, assign(socket, :chat_open, false)}
+  end
+
+  @impl true
+  def handle_info({:revive_lead, session_id}, socket) do
+    project_name = socket.assigns.project_name
+    project_path = socket.assigns.project_path
+
+    # Spawn lead with resume_session to continue previous conversation
+    case Orchestrator.SandboxSupervisor.spawn_lead(
+           Orchestrator.SandboxSupervisor,
+           project_id: project_name,
+           codebase_path: project_path,
+           initial_message: "Continue from where we left off.",
+           resume_session: session_id,
+           env: []
+         ) do
+      {:ok, container} ->
+        {:noreply, assign(socket, :lead_container_id, container.id)}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to revive lead agent")}
+    end
   end
 
   # PubSub handlers

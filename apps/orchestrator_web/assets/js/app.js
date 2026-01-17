@@ -24,49 +24,56 @@ Hooks.Sortable = {
 
 Hooks.ResizablePanel = {
   mounted() {
-    const panel = this.el
-    const handle = panel.querySelector('[data-resize-handle]')
-    const storageKey = panel.dataset.storageKey || 'panel-width'
-    const minWidth = parseInt(panel.dataset.minWidth) || 300
-    const maxWidth = parseInt(panel.dataset.maxWidth) || 800
+    this.storageKey = this.el.dataset.storageKey || 'panel-width'
+    this.minWidth = parseInt(this.el.dataset.minWidth) || 300
+    this.maxWidth = parseInt(this.el.dataset.maxWidth) || 800
+    this.isResizing = false
+    this.startX = 0
+    this.startWidth = 0
 
-    // Restore saved width
-    const savedWidth = localStorage.getItem(storageKey)
-    if (savedWidth) {
-      panel.style.width = savedWidth + 'px'
-    }
+    // Apply saved width
+    this.applyStoredWidth()
 
-    let isResizing = false
-    let startX = 0
-    let startWidth = 0
+    // Use event delegation on panel to survive LiveView patches
+    this.el.addEventListener('mousedown', (e) => {
+      if (!e.target.hasAttribute('data-resize-handle')) return
 
-    handle.addEventListener('mousedown', (e) => {
-      isResizing = true
-      startX = e.clientX
-      startWidth = panel.offsetWidth
+      this.isResizing = true
+      this.startX = e.clientX
+      this.startWidth = this.el.offsetWidth
       document.body.style.cursor = 'ew-resize'
       document.body.style.userSelect = 'none'
       e.preventDefault()
     })
 
     document.addEventListener('mousemove', (e) => {
-      if (!isResizing) return
+      if (!this.isResizing) return
 
-      // Panel is on the right, so dragging left increases width
-      const delta = startX - e.clientX
-      let newWidth = Math.min(maxWidth, Math.max(minWidth, startWidth + delta))
-      panel.style.width = newWidth + 'px'
+      const delta = this.startX - e.clientX
+      let newWidth = Math.min(this.maxWidth, Math.max(this.minWidth, this.startWidth + delta))
+      this.el.style.width = newWidth + 'px'
     })
 
     document.addEventListener('mouseup', () => {
-      if (isResizing) {
-        isResizing = false
+      if (this.isResizing) {
+        this.isResizing = false
         document.body.style.cursor = ''
         document.body.style.userSelect = ''
-        // Save width to localStorage
-        localStorage.setItem(storageKey, panel.offsetWidth)
+        localStorage.setItem(this.storageKey, this.el.offsetWidth)
       }
     })
+  },
+
+  updated() {
+    // Re-apply width after LiveView re-renders
+    this.applyStoredWidth()
+  },
+
+  applyStoredWidth() {
+    const savedWidth = localStorage.getItem(this.storageKey)
+    if (savedWidth) {
+      this.el.style.width = savedWidth + 'px'
+    }
   }
 }
 

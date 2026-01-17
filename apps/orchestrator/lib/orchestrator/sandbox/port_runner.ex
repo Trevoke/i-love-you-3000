@@ -131,12 +131,14 @@ defmodule Orchestrator.Sandbox.PortRunner do
     end
   end
 
+  @default_template "orchestrator-agent"
+
   @doc """
   Builds the docker sandbox command and arguments.
 
   The correct flag order is:
   - docker sandbox run [sandbox-options] claude [claude-options]
-  - Sandbox options: --credentials, -w, -e (before "claude")
+  - Sandbox options: --template, --credentials, -w, -e (before "claude")
   - Claude options: --output-format, --verbose, --resume, -p (after "claude")
   - --verbose is REQUIRED with --output-format stream-json
   """
@@ -144,9 +146,13 @@ defmodule Orchestrator.Sandbox.PortRunner do
   def build_command(opts) do
     # Sandbox options (before "claude")
     # Uses "sandbox" credentials - user must run `/login` once per project first
+    template = opts[:image] || @default_template
+
     sandbox_args = [
       "sandbox",
       "run",
+      "--template",
+      template,
       "--credentials",
       "sandbox",
       "-w",

@@ -7,7 +7,9 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
      socket
      |> assign(:messages, [])
      |> assign(:input, "")
-     |> assign(:lead_container_id, nil)}
+     |> assign(:lead_container, nil)
+     |> assign(:lead_active, false)
+     |> assign(:history_loaded, false)}
   end
 
   @impl true
@@ -19,7 +21,30 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
 
   @impl true
   def update(assigns, socket) do
-    {:ok, assign(socket, assigns)}
+    socket = assign(socket, assigns)
+
+    # Load conversation history from container on first update (if not already loaded)
+    socket =
+      if not socket.assigns.history_loaded and socket.assigns[:lead_container] do
+        container = socket.assigns.lead_container
+        history_messages =
+          (container.messages || [])
+          |> Enum.map(fn msg ->
+            %{
+              role: msg.role,
+              content: msg.content,
+              time: format_datetime(msg.at)
+            }
+          end)
+
+        socket
+        |> assign(:messages, history_messages)
+        |> assign(:history_loaded, true)
+      else
+        socket
+      end
+
+    {:ok, socket}
   end
 
   @impl true
@@ -54,6 +79,18 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
     {:noreply, socket}
   end
 
+  @impl true
+  def handle_event("resume_session", _params, socket) do
+    case socket.assigns.lead_container do
+      %{session_id: session_id} when is_binary(session_id) ->
+        send(self(), {:revive_lead, session_id})
+        {:noreply, socket}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def add_message(socket, role, content) do
     msg = %{role: role, content: content, time: format_time()}
     assign(socket, :messages, socket.assigns.messages ++ [msg])
@@ -61,6 +98,18 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
 
   defp format_time do
     Time.utc_now() |> Time.truncate(:second) |> Time.to_string()
+  end
+
+  defp format_datetime(nil), do: ""
+  defp format_datetime(%DateTime{} = dt) do
+    dt |> DateTime.truncate(:second) |> DateTime.to_time() |> Time.to_string()
+  end
+
+  defp can_resume?(assigns) do
+    container = assigns[:lead_container]
+    not assigns.lead_active and
+      container != nil and
+      is_binary(container.session_id)
   end
 
   @impl true
@@ -88,19 +137,31 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
       </div>
 
       <div class="flex-1 p-4 overflow-y-auto space-y-3" id="chat-messages">
-        <div :if={@messages == []} class="text-gray-400 italic text-center py-8">
+        <div :if={@messages == [] and not can_resume?(assigns)} class="text-gray-400 italic text-center py-8">
           Start a conversation with the lead agent
+        </div>
+
+        <%!-- Resume banner when there's a previous session --%>
+        <div :if={can_resume?(assigns)} class="bg-gray-700 rounded-lg p-4 text-center space-y-2">
+          <p class="text-gray-300">Previous conversation found</p>
+          <button
+            phx-click="resume_session"
+            phx-target={@myself}
+            class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg"
+          >
+            Resume Session
+          </button>
+          <p class="text-gray-500 text-xs">or start a new conversation below</p>
         </div>
 
         <div :for={msg <- @messages} class={[
           "rounded-lg p-3 max-w-[85%]",
           msg.role == :user && "bg-blue-600 ml-auto",
-          msg.role == :lead && "bg-gray-700",
+          msg.role in [:lead, :assistant] && "bg-gray-700",
           msg.role == :system && "bg-gray-900 text-gray-400 text-sm text-center mx-auto"
         ]}>
           <div class="text-sm text-gray-400 mb-1">
-            {if msg.role == :user, do: "You", else: "Lead"} · {msg.time}
-          </div>
+            {if msg.role == :user, do: "You", else: "Lead"} · {msg.time}</div>
           <div class="text-gray-100 whitespace-pre-wrap">{msg.content}</div>
         </div>
       </div>

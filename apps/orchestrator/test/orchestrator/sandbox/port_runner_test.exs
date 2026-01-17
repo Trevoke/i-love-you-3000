@@ -21,6 +21,8 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert args == [
                "sandbox",
                "run",
+               "--template",
+               "orchestrator-agent",
                "--credentials",
                "sandbox",
                "-w",
@@ -51,6 +53,8 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert args == [
                "sandbox",
                "run",
+               "--template",
+               "orchestrator-agent",
                "--credentials",
                "sandbox",
                "-w",
@@ -83,6 +87,8 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert args == [
                "sandbox",
                "run",
+               "--template",
+               "orchestrator-agent",
                "--credentials",
                "sandbox",
                "-w",
@@ -118,6 +124,8 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert args == [
                "sandbox",
                "run",
+               "--template",
+               "orchestrator-agent",
                "--credentials",
                "sandbox",
                "-w",

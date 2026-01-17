@@ -6,12 +6,16 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
   @impl true
   def mount(_params, _session, socket) do
     projects = RecentProjects.list()
+    home_dir = System.user_home!()
 
     {:ok,
      socket
      |> assign(:projects, projects)
      |> assign(:project_input, "")
-     |> assign(:pending_create, nil)}
+     |> assign(:pending_create, nil)
+     |> assign(:browser_open, false)
+     |> assign(:browser_path, home_dir)
+     |> assign(:browser_entries, [])}
   end
 
   @impl true
@@ -61,6 +65,70 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
   @impl true
   def handle_event("cancel_create", _params, socket) do
     {:noreply, assign(socket, :pending_create, nil)}
+  end
+
+  # Directory browser events
+  @impl true
+  def handle_event("open_browser", _params, socket) do
+    path = socket.assigns.browser_path
+    entries = list_directories(path)
+
+    {:noreply,
+     socket
+     |> assign(:browser_open, true)
+     |> assign(:browser_entries, entries)}
+  end
+
+  @impl true
+  def handle_event("close_browser", _params, socket) do
+    {:noreply, assign(socket, :browser_open, false)}
+  end
+
+  @impl true
+  def handle_event("browse_to", %{"path" => path}, socket) do
+    entries = list_directories(path)
+
+    {:noreply,
+     socket
+     |> assign(:browser_path, path)
+     |> assign(:browser_entries, entries)}
+  end
+
+  @impl true
+  def handle_event("browse_up", _params, socket) do
+    parent = Path.dirname(socket.assigns.browser_path)
+    entries = list_directories(parent)
+
+    {:noreply,
+     socket
+     |> assign(:browser_path, parent)
+     |> assign(:browser_entries, entries)}
+  end
+
+  @impl true
+  def handle_event("select_directory", %{"path" => path}, socket) do
+    RecentProjects.add(path)
+    name = Path.basename(path)
+
+    {:noreply,
+     socket
+     |> assign(:browser_open, false)
+     |> push_navigate(to: ~p"/projects/#{name}")}
+  end
+
+  defp list_directories(path) do
+    case File.ls(path) do
+      {:ok, entries} ->
+        entries
+        |> Enum.map(fn name -> Path.join(path, name) end)
+        |> Enum.filter(&File.dir?/1)
+        |> Enum.reject(fn p -> String.starts_with?(Path.basename(p), ".") end)
+        |> Enum.sort()
+        |> Enum.map(fn p -> %{name: Path.basename(p), path: p} end)
+
+      {:error, _} ->
+        []
+    end
   end
 
   defp get_project_path(name) do
@@ -126,9 +194,17 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
             />
             <.button type="submit">Open</.button>
           </form>
-          <p class="mt-2 text-sm text-gray-500">
-            Projects are loaded from ~/src/projects/
-          </p>
+          <div class="mt-3 flex items-center gap-3">
+            <button
+              phx-click="open_browser"
+              class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg text-sm"
+            >
+              Browse...
+            </button>
+            <span class="text-sm text-gray-500">
+              or type a name from ~/src/projects/
+            </span>
+          </div>
 
           <%= if @pending_create do %>
             <div class="mt-4 p-4 bg-gray-700 rounded-lg border border-yellow-600">
@@ -154,6 +230,66 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
           <% end %>
         </.panel>
       </div>
+
+      <%!-- Directory Browser Modal --%>
+      <%= if @browser_open do %>
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div class="bg-gray-800 rounded-lg shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col">
+            <div class="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
+              <h3 class="font-semibold text-gray-100">Select Project Directory</h3>
+              <button phx-click="close_browser" class="text-gray-400 hover:text-gray-200">
+                ✕
+              </button>
+            </div>
+
+            <div class="px-4 py-2 border-b border-gray-700 flex items-center gap-2">
+              <button
+                phx-click="browse_up"
+                class="px-3 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+              >
+                ↑ Up
+              </button>
+              <code class="text-gray-400 text-sm truncate flex-1">{@browser_path}</code>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-2">
+              <div :if={@browser_entries == []} class="text-gray-400 italic p-4 text-center">
+                No subdirectories
+              </div>
+              <div :if={@browser_entries != []} class="space-y-1">
+                <div :for={entry <- @browser_entries} class="flex items-center gap-2">
+                  <button
+                    phx-click="browse_to"
+                    phx-value-path={entry.path}
+                    class="flex-1 text-left px-3 py-2 rounded hover:bg-gray-700 text-gray-300 flex items-center gap-2"
+                  >
+                    <span class="text-gray-500">📁</span>
+                    <span>{entry.name}</span>
+                  </button>
+                  <button
+                    phx-click="select_directory"
+                    phx-value-path={entry.path}
+                    class="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm"
+                  >
+                    Select
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="px-4 py-3 border-t border-gray-700 flex justify-between items-center">
+              <span class="text-gray-500 text-sm">Click folder to browse, Select to open project</span>
+              <button
+                phx-click="select_directory"
+                phx-value-path={@browser_path}
+                class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm"
+              >
+                Use Current Directory
+              </button>
+            </div>
+          </div>
+        </div>
+      <% end %>
     </div>
     """
   end
