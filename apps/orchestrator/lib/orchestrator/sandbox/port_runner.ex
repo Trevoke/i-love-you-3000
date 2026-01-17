@@ -160,6 +160,12 @@ defmodule Orchestrator.Sandbox.PortRunner do
       opts.codebase_path
     ]
 
+    # Add volume mounts as sandbox options
+    sandbox_args =
+      Enum.reduce(opts[:volumes] || [], sandbox_args, fn {host_path, container_path}, acc ->
+        acc ++ ["-v", "#{host_path}:#{container_path}"]
+      end)
+
     # Add environment variables as sandbox options
     sandbox_args =
       Enum.reduce(opts[:env] || [], sandbox_args, fn {key, value}, acc ->

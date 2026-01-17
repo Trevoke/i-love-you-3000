@@ -182,6 +182,23 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
 
       refute "--append-system-prompt" in args
     end
+
+    test "includes volume mounts as -v flags" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: nil,
+        volumes: [{"/host/skills", "/container/.claude/skills"}],
+        env: [],
+        system_prompt: nil
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      assert "-v" in args
+      assert "/host/skills:/container/.claude/skills" in args
+    end
   end
 
   describe "format_input_message/2" do
