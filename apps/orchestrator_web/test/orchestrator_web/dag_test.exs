@@ -36,7 +36,7 @@ defmodule OrchestratorWeb.DAGTest do
   describe "save/2" do
     test "writes DAG to dag.json" do
       dag = %DAG{
-        nodes: [%DAG.Node{id: "test", skill: "test.md", name: "Test", description: "A test"}],
+        nodes: [%DAG.Node{id: "test", name: "Test", description: "A test"}],
         edges: [%DAG.Edge{from: "test", to: nil, fan_out: false, fan_in: false}]
       }
 
@@ -54,8 +54,8 @@ defmodule OrchestratorWeb.DAGTest do
     test "returns flat list with fan markers" do
       dag = %DAG{
         nodes: [
-          %DAG.Node{id: "a", skill: "a.md", name: "A", description: "First"},
-          %DAG.Node{id: "b", skill: "b.md", name: "B", description: "Second"}
+          %DAG.Node{id: "a", name: "A", description: "First"},
+          %DAG.Node{id: "b", name: "B", description: "Second"}
         ],
         edges: [
           %DAG.Edge{from: "a", to: "b", fan_out: true},

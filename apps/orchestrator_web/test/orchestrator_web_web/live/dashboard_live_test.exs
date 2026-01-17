@@ -151,14 +151,14 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
     test "clicking Edit Pipeline button opens DAG editor", %{conn: conn} do
       {:ok, view, html} = live(conn, "/projects/test-project")
 
-      # DAG editor not visible initially - check for Add Skill button which only exists in editor
-      refute html =~ "+ Add Skill"
+      # DAG editor not visible initially - check for Add Node button which only exists in editor
+      refute html =~ "+ Add Node"
 
       # Click Edit Pipeline button
       view |> element("button", "Edit Pipeline") |> render_click()
 
       # DAG editor modal now visible
-      assert render(view) =~ "+ Add Skill"
+      assert render(view) =~ "+ Add Node"
     end
 
     test "clicking Edit Pipeline button again closes DAG editor", %{conn: conn} do
@@ -166,11 +166,11 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
       # Open editor
       view |> element("button", "Edit Pipeline") |> render_click()
-      assert render(view) =~ "+ Add Skill"
+      assert render(view) =~ "+ Add Node"
 
       # Close editor
       view |> element("button", "Edit Pipeline") |> render_click()
-      refute render(view) =~ "+ Add Skill"
+      refute render(view) =~ "+ Add Node"
     end
   end
 

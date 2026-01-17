@@ -21,21 +21,21 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
   end
 
   describe "DAG editor" do
-    test "clicking Add Skill creates a new skill", %{conn: conn, project_name: project_name} do
+    test "clicking Add Node creates a new node", %{conn: conn, project_name: project_name} do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
       # Open DAG editor
       view |> element("button", "Edit Pipeline") |> render_click()
 
-      # Initially no skills
-      assert render(view) =~ "No skills yet"
+      # Initially no nodes
+      assert render(view) =~ "No nodes yet"
 
-      # Add a skill
-      view |> element("button", "+ Add Skill") |> render_click()
+      # Add a node
+      view |> element("button", "+ Add Node") |> render_click()
 
-      # New skill appears
-      assert render(view) =~ "New Skill"
-      refute render(view) =~ "No skills yet"
+      # New node appears
+      assert render(view) =~ "New Node"
+      refute render(view) =~ "No nodes yet"
     end
 
     test "clicking close button closes DAG editor", %{conn: conn, project_name: project_name} do
@@ -43,89 +43,90 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
 
       # Open DAG editor
       view |> element("button", "Edit Pipeline") |> render_click()
-      assert render(view) =~ "+ Add Skill"
+      assert render(view) =~ "+ Add Node"
 
       # Close it - use the close button with phx-click=close
       view |> element("button[phx-click=close]") |> render_click()
 
       # Modal gone
-      refute render(view) =~ "+ Add Skill"
+      refute render(view) =~ "+ Add Node"
     end
 
-    test "clicking edit skill opens skill editor", %{conn: conn, project_name: project_name} do
+    test "clicking edit node opens node editor", %{conn: conn, project_name: project_name} do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
-      # Open DAG editor and add a skill
+      # Open DAG editor and add a node
       view |> element("button", "Edit Pipeline") |> render_click()
-      view |> element("button", "+ Add Skill") |> render_click()
+      view |> element("button", "+ Add Node") |> render_click()
 
       # Click edit button
       view |> element("button", "✎") |> render_click()
 
-      # Skill editor opens
-      assert render(view) =~ "Edit:"
+      # Node editor opens
+      assert render(view) =~ "Edit Node"
       assert render(view) =~ "Save"
       assert render(view) =~ "Cancel"
     end
 
-    test "typing in skill editor textarea updates content", %{conn: conn, project_name: project_name} do
+    test "node editor shows name and description fields", %{conn: conn, project_name: project_name} do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
-      # Open DAG editor, add skill, edit it
+      # Open DAG editor, add node, edit it
       view |> element("button", "Edit Pipeline") |> render_click()
-      view |> element("button", "+ Add Skill") |> render_click()
+      view |> element("button", "+ Add Node") |> render_click()
       view |> element("button", "✎") |> render_click()
 
-      # Type in textarea
-      view |> element("textarea[name=content]") |> render_change(%{"content" => "# My Skill\n\nDo the thing."})
-
-      # Content shows in textarea
-      assert render(view) =~ "My Skill"
+      # Verify form fields exist
+      html = render(view)
+      assert html =~ "Name"
+      assert html =~ "Description"
+      assert html =~ "Agent Config"
+      assert html =~ "Prompt"
     end
 
-    test "clicking Save closes skill editor", %{conn: conn, project_name: project_name} do
+    test "clicking Save closes node editor", %{conn: conn, project_name: project_name} do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
-      # Open DAG editor, add skill, edit it
+      # Open DAG editor, add node, edit it
       view |> element("button", "Edit Pipeline") |> render_click()
-      view |> element("button", "+ Add Skill") |> render_click()
+      view |> element("button", "+ Add Node") |> render_click()
       view |> element("button", "✎") |> render_click()
 
-      # Save
-      view |> element("button", "Save") |> render_click()
+      # Save via form submission
+      view |> element("form[phx-submit=save_node]") |> render_submit()
 
       # Editor closed
-      refute render(view) =~ "Edit:"
+      refute render(view) =~ "Edit Node"
     end
 
-    test "clicking Cancel closes skill editor without saving", %{conn: conn, project_name: project_name} do
+    test "clicking Cancel closes node editor without saving", %{conn: conn, project_name: project_name} do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
-      # Open DAG editor, add skill, edit it
+      # Open DAG editor, add node, edit it
       view |> element("button", "Edit Pipeline") |> render_click()
-      view |> element("button", "+ Add Skill") |> render_click()
+      view |> element("button", "+ Add Node") |> render_click()
       view |> element("button", "✎") |> render_click()
 
       # Cancel
       view |> element("button", "Cancel") |> render_click()
 
       # Editor closed
-      refute render(view) =~ "Edit:"
+      refute render(view) =~ "Edit Node"
     end
 
-    test "clicking delete removes skill", %{conn: conn, project_name: project_name} do
+    test "clicking delete removes node", %{conn: conn, project_name: project_name} do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
-      # Open DAG editor and add a skill
+      # Open DAG editor and add a node
       view |> element("button", "Edit Pipeline") |> render_click()
-      view |> element("button", "+ Add Skill") |> render_click()
-      assert render(view) =~ "New Skill"
+      view |> element("button", "+ Add Node") |> render_click()
+      assert render(view) =~ "New Node"
 
       # Delete it
       view |> element("button", "🗑") |> render_click()
 
-      # Skill gone
-      assert render(view) =~ "No skills yet"
+      # Node gone
+      assert render(view) =~ "No nodes yet"
     end
   end
 end

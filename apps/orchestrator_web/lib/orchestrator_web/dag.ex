@@ -6,9 +6,7 @@ defmodule OrchestratorWeb.DAG do
   defstruct nodes: [], edges: []
 
   defmodule Node do
-    # DEPRECATED: :skill is kept temporarily for backwards compatibility with dag_editor.ex
-    # It will be removed once Tasks 2-5 update dag_editor.ex to use agent_config/prompt
-    defstruct [:id, :name, :description, :skill, :agent_config, :prompt]
+    defstruct [:id, :name, :description, :agent_config, :prompt]
   end
 
   defmodule Edge do
@@ -102,7 +100,6 @@ defmodule OrchestratorWeb.DAG do
       id: id,
       name: Map.get(map, "name", id),
       description: Map.get(map, "description", ""),
-      skill: Map.get(map, "skill"),
       agent_config: Map.get(map, "agent_config"),
       prompt: Map.get(map, "prompt")
     }
@@ -129,7 +126,6 @@ defmodule OrchestratorWeb.DAG do
       "id" => n.id,
       "name" => n.name,
       "description" => n.description,
-      "skill" => n.skill,
       "agent_config" => n.agent_config,
       "prompt" => n.prompt
     }
