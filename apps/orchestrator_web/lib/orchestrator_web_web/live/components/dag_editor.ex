@@ -28,9 +28,24 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
   end
 
   @impl true
-  def handle_event("add_skill", _params, socket) do
-    # TODO: Replace with new node creation UI in Task 3
-    {:noreply, socket}
+  def handle_event("add_node", _params, socket) do
+    id = "node-#{:rand.uniform(100000)}"
+
+    node = %DAG.Node{
+      id: id,
+      name: "New Node",
+      description: "Description here",
+      agent_config: nil,
+      prompt: nil
+    }
+
+    dag = %{socket.assigns.dag | nodes: socket.assigns.dag.nodes ++ [node]}
+    dag = add_edge_to_end(dag, id)
+
+    DAG.save(socket.assigns.project_path, dag)
+    items = DAG.list_items(dag)
+
+    {:noreply, assign(socket, dag: dag, items: items)}
   end
 
   @impl true
@@ -68,27 +83,53 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
   end
 
   @impl true
-  def handle_event("edit_skill", %{"id" => _id}, socket) do
-    # TODO: Replace with new node editing UI in Task 3
-    {:noreply, socket}
+  def handle_event("edit_node", %{"id" => id}, socket) do
+    node = Enum.find(socket.assigns.dag.nodes, &(&1.id == id))
+
+    if node do
+      {:noreply, assign(socket, editing_node: node)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
-  def handle_event("update_skill_content", %{"content" => _content}, socket) do
-    # TODO: Remove in Task 5 - replaced by node form
-    {:noreply, socket}
-  end
+  def handle_event("save_node", params, socket) do
+    node = socket.assigns.editing_node
 
-  @impl true
-  def handle_event("save_skill", _params, socket) do
-    # TODO: Remove in Task 5 - replaced by save_node
-    {:noreply, socket}
+    if node do
+      updated_node = %{node |
+        name: params["name"] || node.name,
+        description: params["description"] || node.description,
+        agent_config: case params["agent_config"] do
+          "" -> nil
+          val -> val
+        end,
+        prompt: case params["prompt"] do
+          "" -> nil
+          val -> val
+        end
+      }
+
+      nodes = Enum.map(socket.assigns.dag.nodes, fn n ->
+        if n.id == node.id, do: updated_node, else: n
+      end)
+
+      dag = %{socket.assigns.dag | nodes: nodes}
+      DAG.save(socket.assigns.project_path, dag)
+      items = DAG.list_items(dag)
+
+      {:noreply,
+       socket
+       |> assign(dag: dag, items: items, editing_node: nil)}
+    else
+      {:noreply, assign(socket, editing_node: nil)}
+    end
   end
 
   @impl true
   def handle_event("cancel_edit", _params, socket) do
-    # TODO: Remove in Task 5 - replaced by cancel_node_edit
-    {:noreply, socket}
+    {:noreply, assign(socket, editing_node: nil)}
   end
 
   @impl true
@@ -170,11 +211,11 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
 
         <div class="px-6 py-4 border-b border-gray-700 flex gap-2">
           <button
-            phx-click="add_skill"
+            phx-click="add_node"
             phx-target={@myself}
             class="px-3 py-1.5 text-sm rounded bg-blue-600 hover:bg-blue-700 text-white"
           >
-            + Add Skill
+            + Add Node
           </button>
           <button
             phx-click="add_fan_out"
@@ -206,7 +247,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
                   <div class="text-sm text-gray-400">{item.node.description}</div>
                 </div>
                 <button
-                  phx-click="edit_skill"
+                  phx-click="edit_node"
                   phx-value-id={item.id}
                   phx-target={@myself}
                   class="p-2 text-gray-400 hover:text-gray-200"
