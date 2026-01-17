@@ -1,6 +1,8 @@
 defmodule OrchestratorWebWeb.Components.ChatPanel do
   use OrchestratorWebWeb, :live_component
 
+  alias OrchestratorWebWeb.Helpers.Markdown
+
   @impl true
   def mount(socket) do
     {:ok,
@@ -162,7 +164,7 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
         ]}>
           <div class="text-sm text-gray-400 mb-1">
             {if msg.role == :user, do: "You", else: "Lead"} · {msg.time}</div>
-          <div class="text-gray-100 whitespace-pre-wrap">{msg.content}</div>
+          <div class="text-gray-100 prose-chat">{Markdown.render(msg.content)}</div>
         </div>
       </div>
 
