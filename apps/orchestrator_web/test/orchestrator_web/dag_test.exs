@@ -1,9 +1,10 @@
+# apps/orchestrator_web/test/orchestrator_web/dag_test.exs
 defmodule OrchestratorWeb.DAGTest do
   use ExUnit.Case, async: true
 
   alias OrchestratorWeb.DAG
 
-  @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_dag_test_#{:rand.uniform(100000)}")
+  @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_dag_test_#{:rand.uniform(100_000)}")
 
   setup do
     File.mkdir_p!(Path.join(@test_project_dir, ".i-love-you-3000/skills"))
@@ -68,6 +69,44 @@ defmodule OrchestratorWeb.DAGTest do
       assert Enum.at(items, 1).type == :fan_out
       assert Enum.at(items, 2).type == :skill
       assert Enum.at(items, 3).type == :fan_in
+    end
+  end
+
+  describe "from_map/1" do
+    test "parses node with agent_config and prompt" do
+      json = ~s|{
+        "nodes": [{
+          "id": "intake",
+          "name": "Intake",
+          "description": "Gather requirements",
+          "agent_config": "lead-default",
+          "prompt": "Read the user request"
+        }],
+        "edges": []
+      }|
+
+      {:ok, data} = Jason.decode(json)
+      dag = DAG.from_map(data)
+
+      [node] = dag.nodes
+      assert node.id == "intake"
+      assert node.agent_config == "lead-default"
+      assert node.prompt == "Read the user request"
+    end
+
+    test "handles missing agent_config and prompt gracefully" do
+      json = ~s|{
+        "nodes": [{"id": "old", "name": "Old", "skill": "old.md"}],
+        "edges": []
+      }|
+
+      {:ok, data} = Jason.decode(json)
+      dag = DAG.from_map(data)
+
+      [node] = dag.nodes
+      assert node.id == "old"
+      assert node.agent_config == nil
+      assert node.prompt == nil
     end
   end
 end

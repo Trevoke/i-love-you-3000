@@ -6,7 +6,9 @@ defmodule OrchestratorWeb.DAG do
   defstruct nodes: [], edges: []
 
   defmodule Node do
-    defstruct [:id, :skill, :name, :description]
+    # DEPRECATED: :skill is kept temporarily for backwards compatibility with dag_editor.ex
+    # It will be removed once Tasks 2-5 update dag_editor.ex to use agent_config/prompt
+    defstruct [:id, :name, :description, :skill, :agent_config, :prompt]
   end
 
   defmodule Edge do
@@ -86,21 +88,23 @@ defmodule OrchestratorWeb.DAG do
     build_list(next_id, node_map, edge_map, acc)
   end
 
-  defp from_map(%{"nodes" => nodes, "edges" => edges}) do
+  def from_map(%{"nodes" => nodes, "edges" => edges}) do
     %__MODULE__{
       nodes: Enum.map(nodes, &node_from_map/1),
       edges: Enum.map(edges, &edge_from_map/1)
     }
   end
 
-  defp from_map(_), do: %__MODULE__{}
+  def from_map(_), do: %__MODULE__{}
 
-  defp node_from_map(%{"id" => id, "skill" => skill} = map) do
+  defp node_from_map(%{"id" => id} = map) do
     %Node{
       id: id,
-      skill: skill,
       name: Map.get(map, "name", id),
-      description: Map.get(map, "description", "")
+      description: Map.get(map, "description", ""),
+      skill: Map.get(map, "skill"),
+      agent_config: Map.get(map, "agent_config"),
+      prompt: Map.get(map, "prompt")
     }
   end
 
@@ -121,7 +125,16 @@ defmodule OrchestratorWeb.DAG do
   end
 
   defp node_to_map(%Node{} = n) do
-    %{"id" => n.id, "skill" => n.skill, "name" => n.name, "description" => n.description}
+    %{
+      "id" => n.id,
+      "name" => n.name,
+      "description" => n.description,
+      "skill" => n.skill,
+      "agent_config" => n.agent_config,
+      "prompt" => n.prompt
+    }
+    |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+    |> Map.new()
   end
 
   defp edge_to_map(%Edge{} = e) do
