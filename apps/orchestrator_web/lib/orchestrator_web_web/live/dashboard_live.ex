@@ -251,28 +251,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
     {:noreply, assign(socket, :activity, [event | socket.assigns.activity] |> Enum.take(100))}
   end
 
-  # Update thinking indicator based on sandbox output
-  defp update_thinking_status(%{"type" => "assistant", "message" => %{"content" => content}})
-       when is_list(content) do
-    # Check for tool use
-    tool_use = Enum.find(content, &(&1["type"] == "tool_use"))
-
-    if tool_use do
-      tool_name = tool_use["name"] || "tool"
-      send_update(ChatPanel, id: "chat-panel", thinking: "Using #{tool_name}...")
-    else
-      # Has text content - response is coming, clear thinking
-      :ok
-    end
-  end
-
-  defp update_thinking_status(%{"type" => "result"}) do
-    # Processing complete - clear thinking
-    send_update(ChatPanel, id: "chat-panel", thinking: nil)
-  end
-
-  defp update_thinking_status(_output), do: :ok
-
   @impl true
   def handle_info({:agent_spawned, container}, socket) do
     agent = %{id: container.id, type: to_string(container.type), status: "running"}
@@ -313,6 +291,28 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   @impl true
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  # Update thinking indicator based on sandbox output
+  defp update_thinking_status(%{"type" => "assistant", "message" => %{"content" => content}})
+       when is_list(content) do
+    # Check for tool use
+    tool_use = Enum.find(content, &(&1["type"] == "tool_use"))
+
+    if tool_use do
+      tool_name = tool_use["name"] || "tool"
+      send_update(ChatPanel, id: "chat-panel", thinking: "Using #{tool_name}...")
+    else
+      # Has text content - response is coming, clear thinking
+      :ok
+    end
+  end
+
+  defp update_thinking_status(%{"type" => "result"}) do
+    # Processing complete - clear thinking
+    send_update(ChatPanel, id: "chat-panel", thinking: nil)
+  end
+
+  defp update_thinking_status(_output), do: :ok
 
   defp format_time do
     Time.utc_now() |> Time.truncate(:second) |> Time.to_string()

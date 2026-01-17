@@ -39,7 +39,6 @@ defmodule OrchestratorTui.App do
   @dashboard_header_lines 2      # Header + divider
   @dashboard_footer_lines 3      # Blank + divider + footer
   @dashboard_left_width_pct 40   # Left column percentage (agents + beads)
-  @dashboard_right_width_pct 60  # Right column percentage (detail)
   @dashboard_divider_width 2     # "  " between columns
   @panel_border_overhead 2       # Top + bottom border lines
   @panel_min_width 20            # Minimum panel width
@@ -449,15 +448,6 @@ defmodule OrchestratorTui.App do
     {%{state | beads: beads, agents: normalized_agents}, []}
   end
 
-  defp normalize_agent(agent) when is_map(agent) do
-    %{
-      id: agent["id"] || agent[:id],
-      type: agent["type"] || agent[:type],
-      status: agent["status"] || agent[:status] || "running",
-      name: agent["name"] || agent[:name] || "#{agent["type"]} #{agent["id"]}"
-    }
-  end
-
   def update({:chat_response, content}, state) do
     new_conversation = state.conversation ++ [%{role: :lead, content: content}]
     {%{state | conversation: new_conversation}, []}
@@ -496,55 +486,6 @@ defmodule OrchestratorTui.App do
       conversation_scroll: new_conv_scroll
     }, []}
   end
-
-  defp format_claude_output(%{"type" => "system", "subtype" => subtype}), do: "System: #{subtype}"
-  defp format_claude_output(%{"type" => "assistant", "message" => msg}) do
-    content = get_in(msg, ["content"]) || []
-    case content do
-      [%{"type" => "text", "text" => text} | _] -> "Assistant: #{String.slice(text, 0, 50)}..."
-      [%{"type" => "tool_use", "name" => name} | _] -> "Tool: #{name}"
-      _ -> "Assistant response"
-    end
-  end
-  defp format_claude_output(%{"type" => "result", "subtype" => subtype}), do: "Result: #{subtype}"
-  defp format_claude_output(%{"type" => type}), do: "#{type}"
-  defp format_claude_output(_), do: "Unknown"
-
-  defp get_output_detail(%{"type" => "assistant", "message" => msg}) do
-    content = get_in(msg, ["content"]) || []
-    case content do
-      [%{"type" => "text", "text" => text} | _] -> text
-      _ -> nil
-    end
-  end
-  defp get_output_detail(_), do: nil
-
-  # Extract text from assistant messages for conversation panel
-  defp extract_assistant_text(%{"type" => "assistant", "message" => msg}) do
-    content = get_in(msg, ["content"]) || []
-    # Collect all text blocks from the message
-    texts = for %{"type" => "text", "text" => text} <- content, do: text
-    case texts do
-      [] -> nil
-      _ -> Enum.join(texts, "\n")
-    end
-  end
-
-  # Also extract final result text
-  defp extract_assistant_text(%{"type" => "result", "result" => result_text}) when is_binary(result_text) do
-    result_text
-  end
-
-  defp extract_assistant_text(_), do: nil
-
-  defp truncate(text, max_length) when is_binary(text) do
-    if String.length(text) > max_length do
-      String.slice(text, 0, max_length) <> "..."
-    else
-      text
-    end
-  end
-  defp truncate(nil, _), do: ""
 
   def update({:agent_spawned, payload}, state) do
     agent = %{
@@ -637,6 +578,55 @@ defmodule OrchestratorTui.App do
   def update(_msg, state) do
     {state, []}
   end
+
+  defp normalize_agent(agent) when is_map(agent) do
+    %{
+      id: agent["id"] || agent[:id],
+      type: agent["type"] || agent[:type],
+      status: agent["status"] || agent[:status] || "running",
+      name: agent["name"] || agent[:name] || "#{agent["type"]} #{agent["id"]}"
+    }
+  end
+
+  defp format_claude_output(%{"type" => "system", "subtype" => subtype}), do: "System: #{subtype}"
+  defp format_claude_output(%{"type" => "assistant", "message" => msg}) do
+    content = get_in(msg, ["content"]) || []
+    case content do
+      [%{"type" => "text", "text" => text} | _] -> "Assistant: #{String.slice(text, 0, 50)}..."
+      [%{"type" => "tool_use", "name" => name} | _] -> "Tool: #{name}"
+      _ -> "Assistant response"
+    end
+  end
+  defp format_claude_output(%{"type" => "result", "subtype" => subtype}), do: "Result: #{subtype}"
+  defp format_claude_output(%{"type" => type}), do: "#{type}"
+  defp format_claude_output(_), do: "Unknown"
+
+  defp get_output_detail(%{"type" => "assistant", "message" => msg}) do
+    content = get_in(msg, ["content"]) || []
+    case content do
+      [%{"type" => "text", "text" => text} | _] -> text
+      _ -> nil
+    end
+  end
+  defp get_output_detail(_), do: nil
+
+  # Extract text from assistant messages for conversation panel
+  defp extract_assistant_text(%{"type" => "assistant", "message" => msg}) do
+    content = get_in(msg, ["content"]) || []
+    # Collect all text blocks from the message
+    texts = for %{"type" => "text", "text" => text} <- content, do: text
+    case texts do
+      [] -> nil
+      _ -> Enum.join(texts, "\n")
+    end
+  end
+
+  # Also extract final result text
+  defp extract_assistant_text(%{"type" => "result", "result" => result_text}) when is_binary(result_text) do
+    result_text
+  end
+
+  defp extract_assistant_text(_), do: nil
 
   # Handle info messages forwarded from Runtime (for Connection messages)
   def handle_info(msg, state) do

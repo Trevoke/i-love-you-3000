@@ -167,40 +167,6 @@ defmodule Orchestrator.SandboxSupervisor do
     end
   end
 
-  # Resume a conversation by spawning a new sandbox with --resume
-  defp resume_and_reply(state, container, message) do
-    # Stop existing sandbox if running
-    case Map.fetch(state.sandbox_refs, container.id) do
-      {:ok, ref} -> state.runner.stop(ref)
-      :error -> :ok
-    end
-
-    run_opts = %{
-      prompt: message,
-      codebase_path: container.codebase_path,
-      image: nil,
-      resume_session: container.session_id,
-      env: []
-    }
-
-    case state.runner.start(run_opts) do
-      {:ok, new_ref} ->
-        # Update container with new ref, keep same session_id
-        updated = Container.add_message(container, :user, message)
-        Store.save_container(container.codebase_path, updated)
-
-        new_state = %{state |
-          containers: Map.put(state.containers, container.id, updated),
-          sandbox_refs: Map.put(state.sandbox_refs, container.id, new_ref)
-        }
-
-        {:reply, :ok, new_state}
-
-      {:error, reason} ->
-        {:reply, {:error, reason}, state}
-    end
-  end
-
   @impl true
   def handle_call({:stop_container, container_id}, _from, state) do
     case Map.fetch(state.sandbox_refs, container_id) do
@@ -233,6 +199,40 @@ defmodule Orchestrator.SandboxSupervisor do
     case Map.fetch(state.containers, container_id) do
       {:ok, container} -> {:reply, {:ok, container}, state}
       :error -> {:reply, {:error, :not_found}, state}
+    end
+  end
+
+  # Resume a conversation by spawning a new sandbox with --resume
+  defp resume_and_reply(state, container, message) do
+    # Stop existing sandbox if running
+    case Map.fetch(state.sandbox_refs, container.id) do
+      {:ok, ref} -> state.runner.stop(ref)
+      :error -> :ok
+    end
+
+    run_opts = %{
+      prompt: message,
+      codebase_path: container.codebase_path,
+      image: nil,
+      resume_session: container.session_id,
+      env: []
+    }
+
+    case state.runner.start(run_opts) do
+      {:ok, new_ref} ->
+        # Update container with new ref, keep same session_id
+        updated = Container.add_message(container, :user, message)
+        Store.save_container(container.codebase_path, updated)
+
+        new_state = %{state |
+          containers: Map.put(state.containers, container.id, updated),
+          sandbox_refs: Map.put(state.sandbox_refs, container.id, new_ref)
+        }
+
+        {:reply, :ok, new_state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
     end
   end
 
