@@ -1,54 +1,36 @@
 defmodule OrchestratorWebWeb.Components.DAGEditor do
   use OrchestratorWebWeb, :live_component
 
-  alias OrchestratorWeb.{DAG, Skills}
+  alias OrchestratorWeb.DAG
+  alias Orchestrator.AgentConfig
 
   @impl true
   def mount(socket) do
     {:ok,
      socket
      |> assign(:items, [])
-     |> assign(:editing_skill, nil)
-     |> assign(:skill_content, "")}
+     |> assign(:editing_node, nil)
+     |> assign(:available_configs, [])}
   end
 
   @impl true
   def update(%{project_path: project_path} = assigns, socket) do
     dag = DAG.load(project_path)
     items = DAG.list_items(dag)
+    configs = AgentConfig.list()
 
     {:ok,
      socket
      |> assign(assigns)
      |> assign(:dag, dag)
-     |> assign(:items, items)}
+     |> assign(:items, items)
+     |> assign(:available_configs, configs)}
   end
 
   @impl true
   def handle_event("add_skill", _params, socket) do
-    # Generate unique skill filename
-    id = "skill-#{:rand.uniform(100000)}"
-    filename = "#{id}.md"
-
-    skill = %Skills.Skill{
-      filename: filename,
-      name: "New Skill",
-      description: "Description here",
-      content: "# New Skill\n\nContent here."
-    }
-
-    Skills.save(socket.assigns.project_path, filename, skill)
-
-    node = %DAG.Node{id: id, skill: filename, name: "New Skill", description: "Description here"}
-    dag = %{socket.assigns.dag | nodes: socket.assigns.dag.nodes ++ [node]}
-
-    # Add edge from last node to new node
-    dag = add_edge_to_end(dag, id)
-
-    DAG.save(socket.assigns.project_path, dag)
-    items = DAG.list_items(dag)
-
-    {:noreply, assign(socket, dag: dag, items: items)}
+    # TODO: Replace with new node creation UI in Task 3
+    {:noreply, socket}
   end
 
   @impl true
@@ -86,39 +68,27 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
   end
 
   @impl true
-  def handle_event("edit_skill", %{"id" => id}, socket) do
-    node = Enum.find(socket.assigns.dag.nodes, &(&1.id == id))
-
-    if node do
-      skill = Skills.load(socket.assigns.project_path, node.skill)
-      content = if skill, do: skill.content, else: ""
-      {:noreply, assign(socket, editing_skill: node, skill_content: content)}
-    else
-      {:noreply, socket}
-    end
+  def handle_event("edit_skill", %{"id" => _id}, socket) do
+    # TODO: Replace with new node editing UI in Task 3
+    {:noreply, socket}
   end
 
   @impl true
-  def handle_event("update_skill_content", %{"content" => content}, socket) do
-    {:noreply, assign(socket, skill_content: content)}
+  def handle_event("update_skill_content", %{"content" => _content}, socket) do
+    # TODO: Remove in Task 5 - replaced by node form
+    {:noreply, socket}
   end
 
   @impl true
   def handle_event("save_skill", _params, socket) do
-    node = socket.assigns.editing_skill
-
-    if node do
-      skill = Skills.load(socket.assigns.project_path, node.skill) || %Skills.Skill{}
-      skill = %{skill | content: socket.assigns.skill_content, filename: node.skill}
-      Skills.save(socket.assigns.project_path, node.skill, skill)
-    end
-
-    {:noreply, assign(socket, editing_skill: nil, skill_content: "")}
+    # TODO: Remove in Task 5 - replaced by save_node
+    {:noreply, socket}
   end
 
   @impl true
   def handle_event("cancel_edit", _params, socket) do
-    {:noreply, assign(socket, editing_skill: nil, skill_content: "")}
+    # TODO: Remove in Task 5 - replaced by cancel_node_edit
+    {:noreply, socket}
   end
 
   @impl true
@@ -268,19 +238,13 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
           </div>
         </div>
 
-        <%!-- Skill Editor Modal --%>
-        <div :if={@editing_skill} class="absolute inset-0 bg-gray-900/90 flex items-center justify-center">
+        <%!-- Node Editor Modal - TODO: Replace with new form UI in Task 3 --%>
+        <div :if={@editing_node} class="absolute inset-0 bg-gray-900/90 flex items-center justify-center">
           <div class="bg-gray-800 rounded-lg border border-gray-700 w-full max-w-xl p-6">
             <h3 class="text-lg font-semibold text-gray-100 mb-4">
-              Edit: {@editing_skill.name}
+              Edit Node
             </h3>
-            <textarea
-              phx-change="update_skill_content"
-              phx-target={@myself}
-              name="content"
-              rows="15"
-              class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 font-mono text-sm focus:outline-none focus:border-blue-500"
-            >{@skill_content}</textarea>
+            <p class="text-gray-400">Node editing UI will be implemented in Task 3</p>
             <div class="flex justify-end gap-2 mt-4">
               <button
                 phx-click="cancel_edit"
@@ -288,13 +252,6 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
                 class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-gray-300"
               >
                 Cancel
-              </button>
-              <button
-                phx-click="save_skill"
-                phx-target={@myself}
-                class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                Save
               </button>
             </div>
           </div>
