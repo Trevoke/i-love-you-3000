@@ -262,7 +262,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
       send_update(ChatPanel, id: "chat-panel", thinking: "Using #{tool_name}...")
     else
       # Has text content - response is coming, clear thinking
-      # (the new_message handler will clear it anyway)
       :ok
     end
   end
