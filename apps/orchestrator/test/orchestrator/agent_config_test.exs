@@ -32,4 +32,41 @@ defmodule Orchestrator.AgentConfigTest do
       assert {:error, :not_found} = AgentConfig.load("nonexistent", base_dir)
     end
   end
+
+  describe "save/2" do
+    test "saves agent config to JSON file", %{base_dir: base_dir} do
+      config = %AgentConfig{
+        name: "new-agent",
+        type: :worker,
+        system_prompt: "Do work",
+        skills: ["testing"]
+      }
+
+      assert :ok = AgentConfig.save(config, base_dir)
+
+      # Verify file was written
+      path = Path.join([base_dir, "agents", "new-agent.json"])
+      assert File.exists?(path)
+
+      {:ok, content} = File.read(path)
+      data = Jason.decode!(content)
+      assert data["name"] == "new-agent"
+      assert data["type"] == "worker"
+    end
+  end
+
+  describe "delete/2" do
+    test "deletes agent config file", %{base_dir: base_dir} do
+      # Create a config first
+      config_path = Path.join([base_dir, "agents", "to-delete.json"])
+      File.write!(config_path, ~s|{"name": "to-delete", "type": "lead"}|)
+
+      assert :ok = AgentConfig.delete("to-delete", base_dir)
+      refute File.exists?(config_path)
+    end
+
+    test "returns error for missing config", %{base_dir: base_dir} do
+      assert {:error, :not_found} = AgentConfig.delete("nonexistent", base_dir)
+    end
+  end
 end

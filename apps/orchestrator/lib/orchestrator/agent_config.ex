@@ -17,6 +17,37 @@ defmodule Orchestrator.AgentConfig do
   @default_base_dir Path.join(System.user_home!(), ".i-love-you-3000")
 
   @doc """
+  Saves an agent config to disk.
+  """
+  @spec save(t(), String.t()) :: :ok | {:error, term()}
+  def save(%__MODULE__{} = config, base_dir \\ @default_base_dir) do
+    dir = Path.join(base_dir, "agents")
+    File.mkdir_p!(dir)
+
+    path = config_path(config.name, base_dir)
+    content = Jason.encode!(to_map(config), pretty: true)
+
+    case File.write(path, content) do
+      :ok -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  Deletes an agent config by name.
+  """
+  @spec delete(String.t(), String.t()) :: :ok | {:error, :not_found | term()}
+  def delete(name, base_dir \\ @default_base_dir) do
+    path = config_path(name, base_dir)
+
+    case File.rm(path) do
+      :ok -> :ok
+      {:error, :enoent} -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
   Loads an agent config by name.
   """
   @spec load(String.t(), String.t()) :: {:ok, t()} | {:error, :not_found | term()}
@@ -48,6 +79,15 @@ defmodule Orchestrator.AgentConfig do
       type: String.to_existing_atom(data["type"]),
       system_prompt: data["system_prompt"],
       skills: data["skills"] || []
+    }
+  end
+
+  defp to_map(%__MODULE__{} = config) do
+    %{
+      "name" => config.name,
+      "type" => Atom.to_string(config.type),
+      "system_prompt" => config.system_prompt,
+      "skills" => config.skills
     }
   end
 end
