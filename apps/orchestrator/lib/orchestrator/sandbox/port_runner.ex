@@ -176,6 +176,14 @@ defmodule Orchestrator.Sandbox.PortRunner do
       "--verbose"
     ]
 
+    # Add system prompt if provided
+    claude_args =
+      if opts[:system_prompt] && opts[:system_prompt] != "" do
+        claude_args ++ ["--append-system-prompt", opts.system_prompt]
+      else
+        claude_args
+      end
+
     # Add resume session if provided
     claude_args =
       if opts[:resume_session] do

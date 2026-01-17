@@ -144,6 +144,44 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
                "Continue"
              ]
     end
+
+    test "includes append-system-prompt when system_prompt provided" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        env: [],
+        system_prompt: "You are a helpful lead agent"
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      assert "--append-system-prompt" in args
+      assert "You are a helpful lead agent" in args
+
+      # Verify order: system prompt should be before -p
+      system_prompt_idx = Enum.find_index(args, &(&1 == "--append-system-prompt"))
+      prompt_idx = Enum.find_index(args, &(&1 == "-p"))
+      assert system_prompt_idx < prompt_idx
+    end
+
+    test "omits append-system-prompt when system_prompt is nil" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        env: [],
+        system_prompt: nil
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      refute "--append-system-prompt" in args
+    end
   end
 
   describe "format_input_message/2" do
