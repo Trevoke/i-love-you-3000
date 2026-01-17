@@ -3,9 +3,10 @@ defmodule OrchestratorWebWeb.CoreComponents do
   Core UI components.
   """
   use Phoenix.Component
+  alias Phoenix.LiveView.JS
 
   @doc """
-  Renders flash messages.
+  Renders flash messages with auto-dismiss and close button.
   """
   attr :flash, :map, required: true
   attr :kind, :atom, values: [:info, :error], required: true
@@ -14,13 +15,24 @@ defmodule OrchestratorWebWeb.CoreComponents do
     ~H"""
     <div
       :if={msg = Phoenix.Flash.get(@flash, @kind)}
+      id={"flash-#{@kind}"}
+      phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> JS.hide(to: "#flash-#{@kind}")}
+      phx-hook="AutoDismissFlash"
+      data-kind={@kind}
       class={[
-        "fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg",
+        "fixed top-4 right-4 z-50 p-4 pr-10 rounded-lg shadow-lg cursor-pointer",
         @kind == :info && "bg-blue-600 text-white",
         @kind == :error && "bg-red-600 text-white"
       ]}
     >
       {msg}
+      <button
+        type="button"
+        class="absolute top-2 right-2 text-white/80 hover:text-white"
+        aria-label="Close"
+      >
+        ✕
+      </button>
     </div>
     """
   end

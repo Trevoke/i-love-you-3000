@@ -22,6 +22,25 @@ Hooks.Sortable = {
   }
 }
 
+Hooks.AutoDismissFlash = {
+  mounted() {
+    // Auto-dismiss after 5 seconds
+    this.timer = setTimeout(() => {
+      this.dismiss()
+    }, 5000)
+  },
+
+  destroyed() {
+    if (this.timer) clearTimeout(this.timer)
+  },
+
+  dismiss() {
+    const kind = this.el.dataset.kind
+    this.pushEvent("lv:clear-flash", {key: kind})
+    this.el.style.display = 'none'
+  }
+}
+
 Hooks.ResizablePanel = {
   mounted() {
     this.storageKey = this.el.dataset.storageKey || 'panel-width'
