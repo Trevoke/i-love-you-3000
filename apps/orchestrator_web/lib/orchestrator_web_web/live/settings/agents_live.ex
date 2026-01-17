@@ -22,6 +22,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
     ~H"""
     <div class="min-h-screen bg-gray-900 text-white p-8">
       <div class="max-w-4xl mx-auto">
+        <div class="mb-4">
+          <a href="/" class="text-gray-400 hover:text-white text-sm">← Back to Dashboard</a>
+        </div>
         <div class="flex justify-between items-center mb-8">
           <h1 class="text-2xl font-bold">Agent Configurations</h1>
           <button

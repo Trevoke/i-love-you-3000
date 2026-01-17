@@ -71,6 +71,12 @@ defmodule OrchestratorWebWeb.DashboardLive do
           <span class="text-gray-100">{@project_name}</span>
         </div>
         <div class="flex items-center gap-4">
+          <a
+            href="/settings/agents"
+            class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
+          >
+            Settings
+          </a>
           <button
             phx-click="toggle_dag_editor"
             class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
