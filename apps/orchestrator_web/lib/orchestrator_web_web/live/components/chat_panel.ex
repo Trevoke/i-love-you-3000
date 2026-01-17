@@ -33,6 +33,19 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
   end
 
   @impl true
+  def update(%{reset: true}, socket) do
+    # Reset chat panel state - clear messages and history
+    {:ok,
+     socket
+     |> assign(:messages, [])
+     |> assign(:input, "")
+     |> assign(:lead_container, nil)
+     |> assign(:lead_active, false)
+     |> assign(:history_loaded, false)
+     |> assign(:thinking, nil)}
+  end
+
+  @impl true
   def update(assigns, socket) do
     socket = assign(socket, assigns)
 

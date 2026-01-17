@@ -78,6 +78,14 @@ defmodule OrchestratorWebWeb.DashboardLive do
             Edit Pipeline
           </button>
           <button
+            :if={@lead_container_id != nil or @lead_container != nil}
+            phx-click="reset_lead"
+            data-confirm="Reset the lead agent? This will stop the current session and clear conversation history."
+            class="px-4 py-2 text-sm rounded-lg bg-red-600 hover:bg-red-700 text-white"
+          >
+            Reset Lead
+          </button>
+          <button
             phx-click="toggle_chat"
             class="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
           >
@@ -137,6 +145,37 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_event("toggle_dag_editor", _params, socket) do
     {:noreply, assign(socket, :dag_editor_open, !socket.assigns.dag_editor_open)}
+  end
+
+  @impl true
+  def handle_event("reset_lead", _params, socket) do
+    project_path = socket.assigns.project_path
+
+    # Stop running container if any
+    if socket.assigns.lead_container_id do
+      Orchestrator.SandboxSupervisor.stop_container(
+        Orchestrator.SandboxSupervisor,
+        socket.assigns.lead_container_id
+      )
+    end
+
+    # Delete persisted container data
+    if socket.assigns.lead_container do
+      Store.delete_container(project_path, socket.assigns.lead_container.id)
+    end
+
+    # Clear state and notify chat panel
+    socket =
+      socket
+      |> assign(:lead_container_id, nil)
+      |> assign(:lead_container, nil)
+
+    # Reset chat panel if open
+    if socket.assigns.chat_open do
+      send_update(ChatPanel, id: "chat-panel", reset: true)
+    end
+
+    {:noreply, put_flash(socket, :info, "Lead agent reset successfully")}
   end
 
   @impl true
