@@ -60,8 +60,10 @@ defmodule Orchestrator.SandboxSupervisorTest do
       opts = get_runner_opts_for_container(sup, container.id)
 
       assert opts != nil
-      # With no agent_config, volumes should be empty (default_volumes returns [])
-      assert opts[:volumes] == []
+      # With no agent_config, volumes should include default volumes (~/.claude mount)
+      home = System.user_home!()
+      claude_dir = Path.join(home, ".claude")
+      assert opts[:volumes] == [{claude_dir, claude_dir}]
     end
   end
 

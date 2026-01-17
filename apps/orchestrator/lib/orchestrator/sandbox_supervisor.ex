@@ -284,11 +284,6 @@ defmodule Orchestrator.SandboxSupervisor do
 
   # Private functions
 
-  # Default volumes to mount in all containers
-  defp default_volumes do
-    []
-  end
-
   # Build volume mounts for skills from global skills directory
   defp build_skill_volumes(skills) do
     home = System.user_home!()
