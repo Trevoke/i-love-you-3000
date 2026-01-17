@@ -56,7 +56,8 @@ defmodule OrchestratorWeb.MixProject do
       {:tailwind, "~> 0.2", runtime: Mix.env() == :dev},
       {:esbuild, "~> 0.8", runtime: Mix.env() == :dev},
       {:earmark, "~> 1.4"},
-      {:lazy_html, ">= 0.1.0", only: :test}
+      {:lazy_html, ">= 0.1.0", only: :test},
+      {:tidewave, "~> 0.5", only: :dev}
     ]
   end
 

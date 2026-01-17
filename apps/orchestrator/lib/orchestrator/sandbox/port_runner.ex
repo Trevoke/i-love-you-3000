@@ -139,7 +139,7 @@ defmodule Orchestrator.Sandbox.PortRunner do
 
   The correct flag order is:
   - docker sandbox run [sandbox-options] claude [claude-options]
-  - Sandbox options: --template, --credentials, -w, -e (before "claude")
+  - Sandbox options: --template, --credentials, -w, -v, -e (before "claude")
   - Claude options: --output-format, --verbose, --resume, -p (after "claude")
   - --verbose is REQUIRED with --output-format stream-json
   """
@@ -159,6 +159,12 @@ defmodule Orchestrator.Sandbox.PortRunner do
       "-w",
       opts.codebase_path
     ]
+
+    # Add volume mounts as sandbox options
+    sandbox_args =
+      Enum.reduce(opts[:volumes] || [], sandbox_args, fn {host_path, container_path}, acc ->
+        acc ++ ["-v", "#{host_path}:#{container_path}"]
+      end)
 
     # Add environment variables as sandbox options
     sandbox_args =

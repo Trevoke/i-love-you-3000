@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tidewave": {
+      "command": "/home/stag/.asdf/shims/mcp-proxy",
+      "args": ["http://localhost:4002/tidewave/mcp"]
+    }
+  }
+}

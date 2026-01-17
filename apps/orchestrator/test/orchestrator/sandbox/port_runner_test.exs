@@ -144,6 +144,63 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
                "Continue"
              ]
     end
+
+    test "includes volume mounts as sandbox options before environment variables" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/home/user/project",
+        image: nil,
+        resume_session: nil,
+        volumes: [{"/home/user/.claude", "/home/user/.claude"}],
+        env: [{"FOO", "bar"}]
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      # Volume mounts should come after -w but before -e
+      assert args == [
+               "sandbox",
+               "run",
+               "--template",
+               "orchestrator-agent",
+               "--credentials",
+               "sandbox",
+               "-w",
+               "/home/user/project",
+               "-v",
+               "/home/user/.claude:/home/user/.claude",
+               "-e",
+               "FOO=bar",
+               "claude",
+               "--input-format",
+               "stream-json",
+               "--output-format",
+               "stream-json",
+               "--verbose",
+               "-p",
+               "Hello"
+             ]
+    end
+
+    test "includes multiple volume mounts" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: nil,
+        volumes: [
+          {"/home/user/.claude", "/home/user/.claude"},
+          {"/home/user/.config", "/home/user/.config"}
+        ],
+        env: []
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      assert "-v" in args
+      assert "/home/user/.claude:/home/user/.claude" in args
+      assert "/home/user/.config:/home/user/.config" in args
+    end
   end
 
   describe "format_input_message/2" do

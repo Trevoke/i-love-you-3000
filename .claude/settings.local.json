@@ -59,7 +59,13 @@
       "Bash(mix help:*)",
       "Skill(superpowers:test-driven-development)",
       "Bash(npm install)",
-      "Bash(docker version:*)"
+      "Bash(docker version:*)",
+      "Skill(brainstorming)",
+      "Bash(git -C /home/stag/src/projects/i-love-you-3000/.worktrees/agent-configurations show --stat HEAD)",
+      "Bash(git show:*)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "tidewave"
+  ]
 }

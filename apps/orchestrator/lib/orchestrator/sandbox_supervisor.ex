@@ -88,6 +88,7 @@ defmodule Orchestrator.SandboxSupervisor do
       codebase_path: container.codebase_path,
       image: nil,
       resume_session: Keyword.get(opts, :resume_session),
+      volumes: default_volumes(),
       env: Keyword.get(opts, :env, [])
     }
 
@@ -215,6 +216,7 @@ defmodule Orchestrator.SandboxSupervisor do
       codebase_path: container.codebase_path,
       image: nil,
       resume_session: container.session_id,
+      volumes: default_volumes(),
       env: []
     }
 
@@ -446,4 +448,12 @@ defmodule Orchestrator.SandboxSupervisor do
   end
 
   defp handle_parsed_message(state, _container_id, _parsed), do: state
+
+  # Returns default volume mounts for sandbox containers.
+  # Mounts ~/.claude to give containers access to user-level skills and settings.
+  defp default_volumes do
+    home = System.user_home!()
+    claude_dir = Path.join(home, ".claude")
+    [{claude_dir, claude_dir}]
+  end
 end

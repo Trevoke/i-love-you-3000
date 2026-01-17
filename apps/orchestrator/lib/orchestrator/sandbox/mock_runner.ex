@@ -28,6 +28,7 @@ defmodule Orchestrator.Sandbox.MockRunner do
     ref = make_ref()
 
     state = %{
+      opts: opts,
       prompt: opts.prompt,
       codebase_path: opts.codebase_path,
       messages: generate_mock_messages(opts),
@@ -37,6 +38,18 @@ defmodule Orchestrator.Sandbox.MockRunner do
     ensure_started()
     Agent.update(__MODULE__, &Map.put(&1, ref, state))
     {:ok, ref}
+  end
+
+  @doc """
+  Test helper: get the opts that were passed to start() for a sandbox.
+  """
+  @spec get_opts(sandbox_ref()) :: map() | nil
+  def get_opts(ref) do
+    ensure_started()
+
+    Agent.get(__MODULE__, fn state ->
+      get_in(state, [ref, :opts])
+    end)
   end
 
   @impl true

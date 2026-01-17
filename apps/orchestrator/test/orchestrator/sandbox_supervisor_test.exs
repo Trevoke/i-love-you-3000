@@ -43,6 +43,36 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert container.type == :lead
       assert container.status == :running
     end
+
+    test "mounts ~/.claude for user-level skills", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello"
+      )
+
+      # Get the sandbox ref from container ID to check opts
+      # The sandbox_refs map stores {container_id => ref}
+      # We need to get the opts that were passed to the runner
+      # The MockRunner stores opts, so we can query it
+      opts = get_runner_opts_for_container(sup, container.id)
+
+      assert opts != nil
+      assert is_list(opts[:volumes])
+
+      home = System.user_home!()
+      claude_mount = {Path.join(home, ".claude"), Path.join(home, ".claude")}
+      assert claude_mount in opts[:volumes]
+    end
+  end
+
+  # Helper to get runner opts for a container
+  defp get_runner_opts_for_container(sup, container_id) do
+    # Get the internal state to find the sandbox ref
+    state = :sys.get_state(sup)
+    ref = Map.get(state.sandbox_refs, container_id)
+    if ref, do: MockRunner.get_opts(ref), else: nil
   end
 
   describe "send_to_lead/3" do
