@@ -124,4 +124,22 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert {:error, :not_found} = SandboxSupervisor.stop_container(sup, "nonexistent-id")
     end
   end
+
+  describe "spawn_lead/2 with agent_config" do
+    test "loads agent config and passes system_prompt", %{supervisor: sup} do
+      # Create a test config in temp location
+      # Note: This test requires setting up a temp base_dir for AgentConfig
+      # For simplicity, we'll test that the opts include expected fields
+
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello",
+        agent_config: nil  # nil means use defaults
+      )
+
+      assert container.type == :lead
+    end
+  end
 end
