@@ -1,0 +1,255 @@
+defmodule OrchestratorWebWeb.Settings.AgentsLive do
+  use OrchestratorWebWeb, :live_view
+
+  alias Orchestrator.AgentConfig
+  alias Orchestrator.GlobalSkills
+
+  @impl true
+  def mount(_params, _session, socket) do
+    configs = AgentConfig.list()
+    available_skills = GlobalSkills.list()
+
+    {:ok,
+     socket
+     |> assign(:configs, configs)
+     |> assign(:available_skills, available_skills)
+     |> assign(:editing, nil)
+     |> assign(:form, nil)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div class="min-h-screen bg-gray-900 text-white p-8">
+      <div class="max-w-4xl mx-auto">
+        <div class="flex justify-between items-center mb-8">
+          <h1 class="text-2xl font-bold">Agent Configurations</h1>
+          <button
+            phx-click="new"
+            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg"
+          >
+            New Agent
+          </button>
+        </div>
+
+        <%= if @editing do %>
+          <.form_panel
+            form={@form}
+            available_skills={@available_skills}
+            editing={@editing}
+          />
+        <% else %>
+          <.configs_list configs={@configs} />
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
+  defp configs_list(assigns) do
+    ~H"""
+    <div class="space-y-4">
+      <%= if @configs == [] do %>
+        <p class="text-gray-400 italic">No agent configurations yet. Create one to get started.</p>
+      <% else %>
+        <%= for config <- @configs do %>
+          <div class="bg-gray-800 rounded-lg p-4 flex justify-between items-center">
+            <div>
+              <h3 class="font-semibold text-lg"><%= config.name %></h3>
+              <p class="text-gray-400 text-sm">
+                Type: <%= config.type %> |
+                Skills: <%= length(config.skills) %>
+              </p>
+            </div>
+            <div class="flex gap-2">
+              <button
+                phx-click="edit"
+                phx-value-name={config.name}
+                class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded"
+              >
+                Edit
+              </button>
+              <button
+                phx-click="delete"
+                phx-value-name={config.name}
+                data-confirm={"Delete #{config.name}?"}
+                class="px-3 py-1 bg-red-600 hover:bg-red-700 rounded"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        <% end %>
+      <% end %>
+    </div>
+    """
+  end
+
+  defp form_panel(assigns) do
+    ~H"""
+    <div class="bg-gray-800 rounded-lg p-6">
+      <h2 class="text-xl font-semibold mb-4">
+        <%= if @editing == :new, do: "New Agent", else: "Edit #{@editing}" %>
+      </h2>
+
+      <.form for={@form} phx-submit="save" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-1">Name</label>
+          <input
+            type="text"
+            name="name"
+            value={@form[:name]}
+            class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+            placeholder="my-agent"
+            required
+            disabled={@editing != :new}
+          />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium mb-1">Type</label>
+          <select
+            name="type"
+            class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+          >
+            <option value="lead" selected={@form[:type] == "lead"}>Lead</option>
+            <option value="worker" selected={@form[:type] == "worker"}>Worker</option>
+            <option value="image_builder" selected={@form[:type] == "image_builder"}>Image Builder</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium mb-1">System Prompt</label>
+          <textarea
+            name="system_prompt"
+            rows="4"
+            class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+            placeholder="Custom instructions for this agent..."
+          ><%= @form[:system_prompt] %></textarea>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium mb-1">Skills</label>
+          <div class="space-y-2">
+            <%= for skill <- @available_skills do %>
+              <label class="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  name="skills[]"
+                  value={skill}
+                  checked={skill in (@form[:skills] || [])}
+                  class="rounded bg-gray-700 border-gray-600"
+                />
+                <span><%= skill %></span>
+              </label>
+            <% end %>
+            <%= if @available_skills == [] do %>
+              <p class="text-gray-400 text-sm italic">
+                No skills available. Add skills to ~/.i-love-you-3000/skills/
+              </p>
+            <% end %>
+          </div>
+        </div>
+
+        <div class="flex gap-2 pt-4">
+          <button
+            type="submit"
+            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg"
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            phx-click="cancel"
+            class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg"
+          >
+            Cancel
+          </button>
+        </div>
+      </.form>
+    </div>
+    """
+  end
+
+  @impl true
+  def handle_event("new", _params, socket) do
+    form = %{name: "", type: "lead", system_prompt: "", skills: []}
+    {:noreply, assign(socket, editing: :new, form: form)}
+  end
+
+  @impl true
+  def handle_event("edit", %{"name" => name}, socket) do
+    case AgentConfig.load(name) do
+      {:ok, config} ->
+        form = %{
+          name: config.name,
+          type: Atom.to_string(config.type),
+          system_prompt: config.system_prompt || "",
+          skills: config.skills
+        }
+        {:noreply, assign(socket, editing: name, form: form)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Config not found")}
+    end
+  end
+
+  @impl true
+  def handle_event("cancel", _params, socket) do
+    {:noreply, assign(socket, editing: nil, form: nil)}
+  end
+
+  @impl true
+  def handle_event("save", params, socket) do
+    name = String.trim(params["name"] || "")
+
+    if name == "" do
+      {:noreply, put_flash(socket, :error, "Name is required")}
+    else
+      type =
+        case params["type"] do
+          "lead" -> :lead
+          "worker" -> :worker
+          "image_builder" -> :image_builder
+          _ -> :lead
+        end
+
+      config = %AgentConfig{
+        name: name,
+        type: type,
+        system_prompt: params["system_prompt"],
+        skills: params["skills"] || []
+      }
+
+      case AgentConfig.save(config) do
+        :ok ->
+          configs = AgentConfig.list()
+
+          {:noreply,
+           socket
+           |> assign(:configs, configs)
+           |> assign(:editing, nil)
+           |> assign(:form, nil)
+           |> put_flash(:info, "Agent config saved")}
+
+        {:error, reason} ->
+          {:noreply, put_flash(socket, :error, "Failed to save: #{inspect(reason)}")}
+      end
+    end
+  end
+
+  @impl true
+  def handle_event("delete", %{"name" => name}, socket) do
+    case AgentConfig.delete(name) do
+      :ok ->
+        configs = AgentConfig.list()
+        {:noreply,
+         socket
+         |> assign(:configs, configs)
+         |> put_flash(:info, "Agent config deleted")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to delete: #{inspect(reason)}")}
+    end
+  end
+end

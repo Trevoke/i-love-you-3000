@@ -7,6 +7,7 @@ defmodule Orchestrator.SandboxSupervisor do
   use GenServer
   require Logger
 
+  alias Orchestrator.AgentConfig
   alias Orchestrator.Container
   alias Orchestrator.Store
 
@@ -83,12 +84,30 @@ defmodule Orchestrator.SandboxSupervisor do
       type: :lead
     )
 
+    # Load agent config if specified
+    {system_prompt, skill_volumes} =
+      case Keyword.get(opts, :agent_config) do
+        nil ->
+          {nil, []}
+
+        config_name ->
+          case AgentConfig.load(config_name) do
+            {:ok, config} ->
+              volumes = build_skill_volumes(config.skills)
+              {config.system_prompt, volumes}
+
+            {:error, _} ->
+              {nil, []}
+          end
+      end
+
     run_opts = %{
       prompt: Keyword.fetch!(opts, :initial_message),
       codebase_path: container.codebase_path,
       image: nil,
       resume_session: Keyword.get(opts, :resume_session),
-      volumes: default_volumes(),
+      volumes: default_volumes() ++ skill_volumes,
+      system_prompt: system_prompt,
       env: Keyword.get(opts, :env, [])
     }
 
@@ -264,6 +283,23 @@ defmodule Orchestrator.SandboxSupervisor do
   end
 
   # Private functions
+
+  # Default volumes to mount in all containers
+  defp default_volumes do
+    []
+  end
+
+  # Build volume mounts for skills from global skills directory
+  defp build_skill_volumes(skills) do
+    home = System.user_home!()
+    base_dir = Path.join(home, ".i-love-you-3000")
+
+    Enum.map(skills, fn skill_name ->
+      source = Path.join([base_dir, "skills", skill_name])
+      target = Path.join([home, ".claude", "skills", skill_name])
+      {source, target}
+    end)
+  end
 
   defp build_worker_prompt(opts) do
     bead_id = Keyword.fetch!(opts, :bead_id)

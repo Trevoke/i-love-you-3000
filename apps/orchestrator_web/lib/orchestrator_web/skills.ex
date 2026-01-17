@@ -7,7 +7,7 @@ defmodule OrchestratorWeb.Skills do
     defstruct [:filename, :name, :description, :content]
   end
 
-  @skills_dir ".orchestrator/skills"
+  @skills_dir ".i-love-you-3000/skills"
 
   def load(project_path, filename) do
     path = Path.join([project_path, @skills_dir, filename])

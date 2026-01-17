@@ -17,7 +17,7 @@ defmodule OrchestratorWeb.DAG do
     defstruct [:type, :id, :node]
   end
 
-  @orchestrator_dir ".orchestrator"
+  @orchestrator_dir ".i-love-you-3000"
   @dag_file "dag.json"
 
   def load(project_path) do

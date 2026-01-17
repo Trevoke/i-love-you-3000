@@ -6,7 +6,7 @@ defmodule OrchestratorWeb.DAGTest do
   @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_dag_test_#{:rand.uniform(100000)}")
 
   setup do
-    File.mkdir_p!(Path.join(@test_project_dir, ".orchestrator/skills"))
+    File.mkdir_p!(Path.join(@test_project_dir, ".i-love-you-3000/skills"))
     on_exit(fn -> File.rm_rf!(@test_project_dir) end)
     :ok
   end
@@ -23,7 +23,7 @@ defmodule OrchestratorWeb.DAGTest do
         "nodes" => [%{"id" => "test", "skill" => "test.md"}],
         "edges" => [%{"from" => "test", "to" => nil}]
       }
-      dag_path = Path.join(@test_project_dir, ".orchestrator/dag.json")
+      dag_path = Path.join(@test_project_dir, ".i-love-you-3000/dag.json")
       File.write!(dag_path, Jason.encode!(dag_content))
 
       dag = DAG.load(@test_project_dir)
@@ -41,7 +41,7 @@ defmodule OrchestratorWeb.DAGTest do
 
       :ok = DAG.save(@test_project_dir, dag)
 
-      dag_path = Path.join(@test_project_dir, ".orchestrator/dag.json")
+      dag_path = Path.join(@test_project_dir, ".i-love-you-3000/dag.json")
       assert File.exists?(dag_path)
 
       loaded = DAG.load(@test_project_dir)

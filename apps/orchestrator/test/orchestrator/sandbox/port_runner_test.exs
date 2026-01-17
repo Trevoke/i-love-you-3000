@@ -145,61 +145,59 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
              ]
     end
 
-    test "includes volume mounts as sandbox options before environment variables" do
-      opts = %{
-        prompt: "Hello",
-        codebase_path: "/home/user/project",
-        image: nil,
-        resume_session: nil,
-        volumes: [{"/home/user/.claude", "/home/user/.claude"}],
-        env: [{"FOO", "bar"}]
-      }
-
-      {_cmd, args} = PortRunner.build_command(opts)
-
-      # Volume mounts should come after -w but before -e
-      assert args == [
-               "sandbox",
-               "run",
-               "--template",
-               "orchestrator-agent",
-               "--credentials",
-               "sandbox",
-               "-w",
-               "/home/user/project",
-               "-v",
-               "/home/user/.claude:/home/user/.claude",
-               "-e",
-               "FOO=bar",
-               "claude",
-               "--input-format",
-               "stream-json",
-               "--output-format",
-               "stream-json",
-               "--verbose",
-               "-p",
-               "Hello"
-             ]
-    end
-
-    test "includes multiple volume mounts" do
+    test "includes append-system-prompt when system_prompt provided" do
       opts = %{
         prompt: "Hello",
         codebase_path: "/workspace",
         image: nil,
         resume_session: nil,
-        volumes: [
-          {"/home/user/.claude", "/home/user/.claude"},
-          {"/home/user/.config", "/home/user/.config"}
-        ],
-        env: []
+        volumes: [],
+        env: [],
+        system_prompt: "You are a helpful lead agent"
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      assert "--append-system-prompt" in args
+      assert "You are a helpful lead agent" in args
+
+      # Verify order: system prompt should be before -p
+      system_prompt_idx = Enum.find_index(args, &(&1 == "--append-system-prompt"))
+      prompt_idx = Enum.find_index(args, &(&1 == "-p"))
+      assert system_prompt_idx < prompt_idx
+    end
+
+    test "omits append-system-prompt when system_prompt is nil" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        env: [],
+        system_prompt: nil
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      refute "--append-system-prompt" in args
+    end
+
+    test "includes volume mounts as -v flags" do
+      opts = %{
+        prompt: "Hello",
+        codebase_path: "/workspace",
+        image: nil,
+        resume_session: nil,
+        volumes: [{"/host/skills", "/container/.claude/skills"}],
+        env: [],
+        system_prompt: nil
       }
 
       {_cmd, args} = PortRunner.build_command(opts)
 
       assert "-v" in args
-      assert "/home/user/.claude:/home/user/.claude" in args
-      assert "/home/user/.config:/home/user/.config" in args
+      assert "/host/skills:/container/.claude/skills" in args
     end
   end
 

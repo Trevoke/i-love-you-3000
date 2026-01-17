@@ -4,7 +4,7 @@ defmodule OrchestratorWeb.SkillsTest do
   alias OrchestratorWeb.Skills
 
   @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_skills_test_#{:rand.uniform(100000)}")
-  @skills_dir Path.join(@test_project_dir, ".orchestrator/skills")
+  @skills_dir Path.join(@test_project_dir, ".i-love-you-3000/skills")
 
   setup do
     File.mkdir_p!(@skills_dir)

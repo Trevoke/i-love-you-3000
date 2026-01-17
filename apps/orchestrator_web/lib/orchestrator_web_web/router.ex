@@ -19,6 +19,7 @@ defmodule OrchestratorWebWeb.Router do
 
     live "/", ProjectPickerLive, :index
     live "/projects/:project_name", DashboardLive, :index
+    live "/settings/agents", Settings.AgentsLive, :index
   end
 
   scope "/api", OrchestratorWebWeb do
