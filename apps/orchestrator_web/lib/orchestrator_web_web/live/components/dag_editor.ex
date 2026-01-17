@@ -29,7 +29,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
 
   @impl true
   def handle_event("add_node", _params, socket) do
-    id = "node-#{:rand.uniform(100000)}"
+    id = "node-#{:rand.uniform(100_000)}"
 
     node = %DAG.Node{
       id: id,
@@ -53,10 +53,11 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
     dag = socket.assigns.dag
 
     # Find last edge and mark it as fan_out
-    edges = case List.last(dag.edges) do
-      nil -> []
-      edge -> List.replace_at(dag.edges, -1, %{edge | fan_out: true})
-    end
+    edges =
+      case List.last(dag.edges) do
+        nil -> []
+        edge -> List.replace_at(dag.edges, -1, %{edge | fan_out: true})
+      end
 
     dag = %{dag | edges: edges}
     DAG.save(socket.assigns.project_path, dag)
@@ -70,10 +71,11 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
     dag = socket.assigns.dag
 
     # Find last edge and mark it as fan_in
-    edges = case List.last(dag.edges) do
-      nil -> []
-      edge -> List.replace_at(dag.edges, -1, %{edge | fan_in: true})
-    end
+    edges =
+      case List.last(dag.edges) do
+        nil -> []
+        edge -> List.replace_at(dag.edges, -1, %{edge | fan_in: true})
+      end
 
     dag = %{dag | edges: edges}
     DAG.save(socket.assigns.project_path, dag)
@@ -98,22 +100,26 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
     node = socket.assigns.editing_node
 
     if node do
-      updated_node = %{node |
-        name: params["name"] || node.name,
-        description: params["description"] || node.description,
-        agent_config: case params["agent_config"] do
-          "" -> nil
-          val -> val
-        end,
-        prompt: case params["prompt"] do
-          "" -> nil
-          val -> val
-        end
+      updated_node = %{
+        node
+        | name: params["name"] || node.name,
+          description: params["description"] || node.description,
+          agent_config:
+            case params["agent_config"] do
+              "" -> nil
+              val -> val
+            end,
+          prompt:
+            case params["prompt"] do
+              "" -> nil
+              val -> val
+            end
       }
 
-      nodes = Enum.map(socket.assigns.dag.nodes, fn n ->
-        if n.id == node.id, do: updated_node, else: n
-      end)
+      nodes =
+        Enum.map(socket.assigns.dag.nodes, fn n ->
+          if n.id == node.id, do: updated_node, else: n
+        end)
 
       dag = %{socket.assigns.dag | nodes: nodes}
       DAG.save(socket.assigns.project_path, dag)
@@ -235,7 +241,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
 
         <div class="flex-1 overflow-y-auto p-4" id="dag-items" phx-hook="Sortable">
           <div :if={@items == []} class="text-gray-400 italic text-center py-8">
-            No skills yet. Add your first skill to get started.
+            No nodes yet. Add your first node to get started.
           </div>
 
           <div :for={item <- @items} class="mb-2" data-id={item.id}>
@@ -279,22 +285,71 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
           </div>
         </div>
 
-        <%!-- Node Editor Modal - TODO: Replace with new form UI in Task 3 --%>
+        <%!-- Node Editor Modal --%>
         <div :if={@editing_node} class="absolute inset-0 bg-gray-900/90 flex items-center justify-center">
           <div class="bg-gray-800 rounded-lg border border-gray-700 w-full max-w-xl p-6">
             <h3 class="text-lg font-semibold text-gray-100 mb-4">
               Edit Node
             </h3>
-            <p class="text-gray-400">Node editing UI will be implemented in Task 3</p>
-            <div class="flex justify-end gap-2 mt-4">
-              <button
-                phx-click="cancel_edit"
-                phx-target={@myself}
-                class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-gray-300"
-              >
-                Cancel
-              </button>
-            </div>
+            <form phx-submit="save_node" phx-target={@myself} class="space-y-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Name</label>
+                <input
+                  type="text"
+                  name="name"
+                  value={@editing_node.name}
+                  class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Description</label>
+                <input
+                  type="text"
+                  name="description"
+                  value={@editing_node.description}
+                  class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Agent Config</label>
+                <select
+                  name="agent_config"
+                  class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">None (use defaults)</option>
+                  <%= for config <- @available_configs do %>
+                    <option value={config.name} selected={@editing_node.agent_config == config.name}>
+                      {config.name}
+                    </option>
+                  <% end %>
+                </select>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Prompt</label>
+                <textarea
+                  name="prompt"
+                  rows="4"
+                  placeholder="Task instruction for this node..."
+                  class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100 focus:outline-none focus:border-blue-500"
+                >{@editing_node.prompt}</textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  phx-click="cancel_edit"
+                  phx-target={@myself}
+                  class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-gray-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       </div>
