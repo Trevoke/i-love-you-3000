@@ -211,6 +211,45 @@ defmodule Orchestrator.SandboxSupervisorTest do
     end
   end
 
+  describe "spawn_worker with project image" do
+    test "uses explicitly provided image option", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_worker(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        bead_id: "bd-123",
+        bead_title: "Test task",
+        image: "custom-image"
+      )
+
+      assert container.type == :worker
+
+      # Verify the image was passed through to the runner
+      opts = get_runner_opts_for_container(sup, container.id)
+      assert opts[:image] == "custom-image"
+    end
+
+    test "auto-selects project image via image_for_project when no explicit image", %{supervisor: sup} do
+      # This test verifies that when no image is explicitly provided,
+      # spawn_worker calls ImageManager.image_for_project to auto-select
+      {:ok, container} = SandboxSupervisor.spawn_worker(
+        sup,
+        project_id: "no-custom-image-project",
+        codebase_path: "/tmp/code",
+        bead_id: "bd-456",
+        bead_title: "Another task"
+      )
+
+      assert container.type == :worker
+
+      # Verify the runner received an image (either project-specific or default)
+      # image_for_project returns either the project image or default image
+      opts = get_runner_opts_for_container(sup, container.id)
+      # Should not be nil - image_for_project always returns a valid image name
+      assert opts[:image] != nil
+    end
+  end
+
   describe "spawn_lead/2 with agent_config" do
     test "loads agent config and passes system_prompt", %{supervisor: sup} do
       # Create a test config in temp location

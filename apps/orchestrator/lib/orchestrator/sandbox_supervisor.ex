@@ -61,18 +61,23 @@ defmodule Orchestrator.SandboxSupervisor do
 
   @impl true
   def handle_call({:spawn_worker, opts}, _from, state) do
+    project_id = Keyword.fetch!(opts, :project_id)
+
     container = Container.new(
-      project_id: Keyword.fetch!(opts, :project_id),
+      project_id: project_id,
       codebase_path: Keyword.fetch!(opts, :codebase_path),
       type: :worker,
       bead_id: Keyword.fetch!(opts, :bead_id)
     )
 
+    # Select image: use explicit image if provided, otherwise auto-detect via ImageManager
+    image = Keyword.get(opts, :image) || ImageManager.image_for_project(project_id)
+
     prompt = build_worker_prompt(opts)
     run_opts = %{
       prompt: prompt,
       codebase_path: container.codebase_path,
-      image: Keyword.get(opts, :image),
+      image: image,
       resume_session: nil,
       env: Keyword.get(opts, :env, [])
     }
