@@ -78,22 +78,24 @@ defmodule Orchestrator.SandboxSupervisor do
 
   @impl true
   def handle_call({:spawn_lead, opts}, _from, state) do
+    codebase_path = Keyword.fetch!(opts, :codebase_path)
+
     container = Container.new(
       project_id: Keyword.fetch!(opts, :project_id),
-      codebase_path: Keyword.fetch!(opts, :codebase_path),
+      codebase_path: codebase_path,
       type: :lead
     )
 
-    # Load agent config if specified
+    # Load agent config if specified, looking in project's .i-love-you-3000/agents/
     {system_prompt, skill_volumes} =
       case Keyword.get(opts, :agent_config) do
         nil ->
           {nil, []}
 
         config_name ->
-          case AgentConfig.load(config_name) do
+          case AgentConfig.load(config_name, codebase_path) do
             {:ok, config} ->
-              volumes = build_skill_volumes(config.skills)
+              volumes = build_skill_volumes(config.skills, codebase_path)
               {config.system_prompt, volumes}
 
             {:error, _} ->
@@ -284,14 +286,15 @@ defmodule Orchestrator.SandboxSupervisor do
 
   # Private functions
 
-  # Build volume mounts for skills from global skills directory
-  defp build_skill_volumes(skills) do
+  # Build volume mounts for skills from project's skills directory
+  defp build_skill_volumes(skills, project_path) do
     home = System.user_home!()
-    base_dir = Path.join(home, ".i-love-you-3000")
+    base_dir = AgentConfig.orchestrator_dir(project_path)
 
     Enum.map(skills, fn skill_name ->
-      source = Path.join([base_dir, "skills", skill_name])
-      target = Path.join([home, ".claude", "skills", skill_name])
+      # Skills are .md files, mount them to ~/.claude/skills/<name>.md
+      source = Path.join([base_dir, "skills", "#{skill_name}.md"])
+      target = Path.join([home, ".claude", "skills", "#{skill_name}.md"])
       {source, target}
     end)
   end

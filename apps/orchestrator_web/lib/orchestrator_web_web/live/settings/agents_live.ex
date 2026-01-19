@@ -2,19 +2,30 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
   use OrchestratorWebWeb, :live_view
 
   alias Orchestrator.AgentConfig
-  alias Orchestrator.GlobalSkills
+  alias OrchestratorWeb.Skills
 
   @impl true
-  def mount(_params, _session, socket) do
-    configs = AgentConfig.list()
-    available_skills = GlobalSkills.list()
+  def mount(%{"project_name" => project_name}, _session, socket) do
+    project_path = get_project_path(project_name)
+    configs = AgentConfig.list(project_path)
+    # Get skill names (filename without .md extension)
+    available_skills = Skills.list(project_path)
+                       |> Enum.map(& &1.filename)
+                       |> Enum.map(&String.replace_suffix(&1, ".md", ""))
 
     {:ok,
      socket
+     |> assign(:project_name, project_name)
+     |> assign(:project_path, project_path)
      |> assign(:configs, configs)
      |> assign(:available_skills, available_skills)
      |> assign(:editing, nil)
      |> assign(:form, nil)}
+  end
+
+  defp get_project_path(project_name) do
+    base = Application.get_env(:orchestrator_web, :projects_base_path, "~/src/projects")
+    Path.expand("#{base}/#{project_name}")
   end
 
   @impl true
@@ -182,7 +193,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
 
   @impl true
   def handle_event("edit", %{"name" => name}, socket) do
-    case AgentConfig.load(name) do
+    case AgentConfig.load(name, socket.assigns.project_path) do
       {:ok, config} ->
         form = %{
           name: config.name,
@@ -224,9 +235,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
         skills: params["skills"] || []
       }
 
-      case AgentConfig.save(config) do
+      case AgentConfig.save(config, socket.assigns.project_path) do
         :ok ->
-          configs = AgentConfig.list()
+          configs = AgentConfig.list(socket.assigns.project_path)
 
           {:noreply,
            socket
@@ -243,9 +254,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
 
   @impl true
   def handle_event("delete", %{"name" => name}, socket) do
-    case AgentConfig.delete(name) do
+    case AgentConfig.delete(name, socket.assigns.project_path) do
       :ok ->
-        configs = AgentConfig.list()
+        configs = AgentConfig.list(socket.assigns.project_path)
         {:noreply,
          socket
          |> assign(:configs, configs)

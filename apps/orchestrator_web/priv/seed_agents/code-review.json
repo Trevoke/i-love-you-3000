@@ -1,0 +1,6 @@
+{
+  "name": "code-review",
+  "type": "lead",
+  "skills": ["code-review"],
+  "system_prompt": "You are a code review agent. Your job is to review implementations against specs and quality standards. Use the code-review skill to structure your review."
+}

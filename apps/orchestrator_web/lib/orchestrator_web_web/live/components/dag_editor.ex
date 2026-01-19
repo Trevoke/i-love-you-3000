@@ -17,7 +17,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
   def update(%{project_path: project_path} = assigns, socket) do
     dag = DAG.load(project_path)
     items = DAG.list_items(dag)
-    configs = AgentConfig.list()
+    configs = AgentConfig.list(project_path)
 
     {:ok,
      socket

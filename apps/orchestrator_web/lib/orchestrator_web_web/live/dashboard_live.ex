@@ -72,7 +72,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
         </div>
         <div class="flex items-center gap-4">
           <a
-            href="/settings/agents"
+            href={"/projects/#{@project_name}/settings/agents"}
             class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
           >
             Settings
@@ -203,6 +203,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
                  project_id: project_name,
                  codebase_path: project_path,
                  initial_message: message,
+                 agent_config: "lead-default",
                  env: []
                ) do
             {:ok, container} ->
@@ -229,6 +230,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
                      project_id: project_name,
                      codebase_path: project_path,
                      initial_message: message,
+                     agent_config: "lead-default",
                      env: []
                    ) do
                 {:ok, container} ->
@@ -260,6 +262,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
            codebase_path: project_path,
            initial_message: "Continue from where we left off.",
            resume_session: session_id,
+           agent_config: "lead-default",
            env: []
          ) do
       {:ok, container} ->

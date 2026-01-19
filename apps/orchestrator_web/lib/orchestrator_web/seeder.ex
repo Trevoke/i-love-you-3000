@@ -1,9 +1,10 @@
 defmodule OrchestratorWeb.Seeder do
   @moduledoc """
-  Seeds a project with default DAG and skills.
+  Seeds a project with default DAG, skills, and agent configs.
   """
 
-  @seed_dir "priv/seed_skills"
+  @seed_skills_dir "priv/seed_skills"
+  @seed_agents_dir "priv/seed_agents"
   @seed_dag "priv/seed_dag.json"
 
   def seed(project_path) do
@@ -18,23 +19,18 @@ defmodule OrchestratorWeb.Seeder do
   defp do_seed(project_path) do
     orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
     skills_dir = Path.join(orchestrator_dir, "skills")
+    agents_dir = Path.join(orchestrator_dir, "agents")
 
     File.mkdir_p!(skills_dir)
+    File.mkdir_p!(agents_dir)
 
     # Copy seed skills
-    seed_skills_path = Application.app_dir(:orchestrator_web, @seed_dir)
+    seed_skills_path = Application.app_dir(:orchestrator_web, @seed_skills_dir)
+    copy_seed_files(seed_skills_path, skills_dir)
 
-    if File.dir?(seed_skills_path) do
-      File.ls!(seed_skills_path)
-      |> Enum.each(fn file ->
-        src = Path.join(seed_skills_path, file)
-        dst = Path.join(skills_dir, file)
-
-        unless File.exists?(dst) do
-          File.cp!(src, dst)
-        end
-      end)
-    end
+    # Copy seed agent configs
+    seed_agents_path = Application.app_dir(:orchestrator_web, @seed_agents_dir)
+    copy_seed_files(seed_agents_path, agents_dir)
 
     # Copy seed DAG if none exists
     dag_path = Path.join(orchestrator_dir, "dag.json")
@@ -48,6 +44,20 @@ defmodule OrchestratorWeb.Seeder do
     end
 
     :ok
+  end
+
+  defp copy_seed_files(src_dir, dst_dir) do
+    if File.dir?(src_dir) do
+      File.ls!(src_dir)
+      |> Enum.each(fn file ->
+        src = Path.join(src_dir, file)
+        dst = Path.join(dst_dir, file)
+
+        unless File.exists?(dst) do
+          File.cp!(src, dst)
+        end
+      end)
+    end
   end
 
   def seeded?(project_path) do

@@ -1,11 +1,11 @@
 {
   "nodes": [
-    {"id": "brainstorming", "agent_config": "brainstorming.md", "name": "Brainstorming", "description": "Write design document from idea"},
-    {"id": "write-plan", "agent_config": "write-plan.md", "name": "Write Implementation Plan", "description": "Create detailed implementation plan from design"},
-    {"id": "create-beads", "agent_config": "create-beads.md", "name": "Create Beads", "description": "Break plan into parallelizable bead units"},
-    {"id": "subagent-dev", "agent_config": "subagent-dev.md", "name": "Subagent Development", "description": "Execute bead with TDD approach"},
-    {"id": "code-review", "agent_config": "code-review.md", "name": "Code Review", "description": "Review implementation for quality"},
-    {"id": "finish-dev", "agent_config": "finish-dev.md", "name": "Finish Development", "description": "Complete development branch"}
+    {"id": "brainstorming", "agent_config": "brainstorming", "name": "Brainstorming", "description": "Write design document from idea"},
+    {"id": "write-plan", "agent_config": "write-plan", "name": "Write Implementation Plan", "description": "Create detailed implementation plan from design"},
+    {"id": "create-beads", "agent_config": "create-beads", "name": "Create Beads", "description": "Break plan into parallelizable bead units"},
+    {"id": "subagent-dev", "agent_config": "subagent-dev", "name": "Subagent Development", "description": "Execute bead with TDD approach"},
+    {"id": "code-review", "agent_config": "code-review", "name": "Code Review", "description": "Review implementation for quality"},
+    {"id": "finish-dev", "agent_config": "finish-dev", "name": "Finish Development", "description": "Complete development branch"}
   ],
   "edges": [
     {"from": "brainstorming", "to": "write-plan"},

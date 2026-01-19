@@ -2,7 +2,7 @@ defmodule Orchestrator.AgentConfig do
   @moduledoc """
   Manages agent configuration files.
 
-  Configs stored as JSON in ~/.i-love-you-3000/agents/<name>.json
+  Configs stored as JSON in <project>/.i-love-you-3000/agents/<name>.json
   """
 
   @type t :: %__MODULE__{
@@ -14,17 +14,24 @@ defmodule Orchestrator.AgentConfig do
 
   defstruct [:name, :type, :system_prompt, skills: []]
 
-  @default_base_dir Path.join(System.user_home!(), ".i-love-you-3000")
+  @doc """
+  Returns the orchestrator directory for a project.
+  """
+  def orchestrator_dir(project_path) do
+    Path.join(project_path, ".i-love-you-3000")
+  end
 
   @doc """
   Saves an agent config to disk.
+
+  project_path is the root of the project (e.g., ~/src/projects/my-project)
   """
   @spec save(t(), String.t()) :: :ok | {:error, term()}
-  def save(%__MODULE__{} = config, base_dir \\ @default_base_dir) do
-    dir = Path.join(base_dir, "agents")
+  def save(%__MODULE__{} = config, project_path) do
+    dir = Path.join(orchestrator_dir(project_path), "agents")
     File.mkdir_p!(dir)
 
-    path = config_path(config.name, base_dir)
+    path = config_path(config.name, project_path)
     content = Jason.encode!(to_map(config), pretty: true)
 
     case File.write(path, content) do
@@ -37,8 +44,8 @@ defmodule Orchestrator.AgentConfig do
   Deletes an agent config by name.
   """
   @spec delete(String.t(), String.t()) :: :ok | {:error, :not_found | term()}
-  def delete(name, base_dir \\ @default_base_dir) do
-    path = config_path(name, base_dir)
+  def delete(name, project_path) do
+    path = config_path(name, project_path)
 
     case File.rm(path) do
       :ok -> :ok
@@ -48,18 +55,18 @@ defmodule Orchestrator.AgentConfig do
   end
 
   @doc """
-  Lists all agent configs.
+  Lists all agent configs for a project.
   """
   @spec list(String.t()) :: [t()]
-  def list(base_dir \\ @default_base_dir) do
-    dir = Path.join(base_dir, "agents")
+  def list(project_path) do
+    dir = Path.join(orchestrator_dir(project_path), "agents")
 
     case File.ls(dir) do
       {:ok, files} ->
         files
         |> Enum.filter(&String.ends_with?(&1, ".json"))
         |> Enum.map(&String.replace_suffix(&1, ".json", ""))
-        |> Enum.map(&load(&1, base_dir))
+        |> Enum.map(&load(&1, project_path))
         |> Enum.filter(&match?({:ok, _}, &1))
         |> Enum.map(fn {:ok, config} -> config end)
 
@@ -69,11 +76,11 @@ defmodule Orchestrator.AgentConfig do
   end
 
   @doc """
-  Loads an agent config by name.
+  Loads an agent config by name from a project.
   """
   @spec load(String.t(), String.t()) :: {:ok, t()} | {:error, :not_found | term()}
-  def load(name, base_dir \\ @default_base_dir) do
-    path = config_path(name, base_dir)
+  def load(name, project_path) do
+    path = config_path(name, project_path)
 
     case File.read(path) do
       {:ok, content} ->
@@ -90,8 +97,8 @@ defmodule Orchestrator.AgentConfig do
     end
   end
 
-  defp config_path(name, base_dir) do
-    Path.join([base_dir, "agents", "#{name}.json"])
+  defp config_path(name, project_path) do
+    Path.join([orchestrator_dir(project_path), "agents", "#{name}.json"])
   end
 
   defp from_map(data) do

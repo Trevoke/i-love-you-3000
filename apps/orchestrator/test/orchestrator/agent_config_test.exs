@@ -3,17 +3,20 @@ defmodule Orchestrator.AgentConfigTest do
 
   alias Orchestrator.AgentConfig
 
-  @test_dir System.tmp_dir!() |> Path.join("agent_config_test_#{:rand.uniform(10000)}")
+  # Test dir simulates a project root - AgentConfig will create .i-love-you-3000/agents/ inside it
+  @test_project System.tmp_dir!() |> Path.join("agent_config_test_#{:rand.uniform(10000)}")
 
   setup do
-    File.mkdir_p!(Path.join(@test_dir, "agents"))
-    on_exit(fn -> File.rm_rf!(@test_dir) end)
-    %{base_dir: @test_dir}
+    # Create the full structure: project/.i-love-you-3000/agents/
+    agents_dir = Path.join([@test_project, ".i-love-you-3000", "agents"])
+    File.mkdir_p!(agents_dir)
+    on_exit(fn -> File.rm_rf!(@test_project) end)
+    %{project_path: @test_project}
   end
 
   describe "load/2" do
-    test "loads agent config from JSON file", %{base_dir: base_dir} do
-      config_path = Path.join([base_dir, "agents", "test-lead.json"])
+    test "loads agent config from JSON file", %{project_path: project_path} do
+      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "test-lead.json"])
       File.write!(config_path, ~s|{
         "name": "test-lead",
         "type": "lead",
@@ -21,20 +24,20 @@ defmodule Orchestrator.AgentConfigTest do
         "skills": ["brainstorming", "writing-plans"]
       }|)
 
-      assert {:ok, config} = AgentConfig.load("test-lead", base_dir)
+      assert {:ok, config} = AgentConfig.load("test-lead", project_path)
       assert config.name == "test-lead"
       assert config.type == :lead
       assert config.system_prompt == "You are a test agent"
       assert config.skills == ["brainstorming", "writing-plans"]
     end
 
-    test "returns error for missing config", %{base_dir: base_dir} do
-      assert {:error, :not_found} = AgentConfig.load("nonexistent", base_dir)
+    test "returns error for missing config", %{project_path: project_path} do
+      assert {:error, :not_found} = AgentConfig.load("nonexistent", project_path)
     end
   end
 
   describe "save/2" do
-    test "saves agent config to JSON file", %{base_dir: base_dir} do
+    test "saves agent config to JSON file", %{project_path: project_path} do
       config = %AgentConfig{
         name: "new-agent",
         type: :worker,
@@ -42,10 +45,10 @@ defmodule Orchestrator.AgentConfigTest do
         skills: ["testing"]
       }
 
-      assert :ok = AgentConfig.save(config, base_dir)
+      assert :ok = AgentConfig.save(config, project_path)
 
       # Verify file was written
-      path = Path.join([base_dir, "agents", "new-agent.json"])
+      path = Path.join([project_path, ".i-love-you-3000", "agents", "new-agent.json"])
       assert File.exists?(path)
 
       {:ok, content} = File.read(path)
@@ -56,45 +59,46 @@ defmodule Orchestrator.AgentConfigTest do
   end
 
   describe "delete/2" do
-    test "deletes agent config file", %{base_dir: base_dir} do
+    test "deletes agent config file", %{project_path: project_path} do
       # Create a config first
-      config_path = Path.join([base_dir, "agents", "to-delete.json"])
+      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "to-delete.json"])
       File.write!(config_path, ~s|{"name": "to-delete", "type": "lead"}|)
 
-      assert :ok = AgentConfig.delete("to-delete", base_dir)
+      assert :ok = AgentConfig.delete("to-delete", project_path)
       refute File.exists?(config_path)
     end
 
-    test "returns error for missing config", %{base_dir: base_dir} do
-      assert {:error, :not_found} = AgentConfig.delete("nonexistent", base_dir)
+    test "returns error for missing config", %{project_path: project_path} do
+      assert {:error, :not_found} = AgentConfig.delete("nonexistent", project_path)
     end
   end
 
   describe "list/1" do
-    test "returns all agent configs", %{base_dir: base_dir} do
+    test "returns all agent configs", %{project_path: project_path} do
       # Create two configs
+      agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
       File.write!(
-        Path.join([base_dir, "agents", "alpha.json"]),
+        Path.join(agents_dir, "alpha.json"),
         ~s|{"name": "alpha", "type": "lead", "skills": []}|
       )
       File.write!(
-        Path.join([base_dir, "agents", "beta.json"]),
+        Path.join(agents_dir, "beta.json"),
         ~s|{"name": "beta", "type": "worker", "skills": []}|
       )
 
-      configs = AgentConfig.list(base_dir)
+      configs = AgentConfig.list(project_path)
 
       assert length(configs) == 2
       names = Enum.map(configs, & &1.name) |> Enum.sort()
       assert names == ["alpha", "beta"]
     end
 
-    test "returns empty list when no configs exist", %{base_dir: base_dir} do
+    test "returns empty list when no configs exist", %{project_path: project_path} do
       # Ensure agents dir is empty
-      agents_dir = Path.join(base_dir, "agents")
+      agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
       File.ls!(agents_dir) |> Enum.each(&File.rm!(Path.join(agents_dir, &1)))
 
-      assert AgentConfig.list(base_dir) == []
+      assert AgentConfig.list(project_path) == []
     end
   end
 end

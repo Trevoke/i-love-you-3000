@@ -216,6 +216,7 @@ defmodule OrchestratorWebWeb.ProjectChannel do
       project_id: project_id,
       codebase_path: get_codebase_path(project_id),
       initial_message: initial_message,
+      agent_config: "lead-default",
       env: []
     )
   end
