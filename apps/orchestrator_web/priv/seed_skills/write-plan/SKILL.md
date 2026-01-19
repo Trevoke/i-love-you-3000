@@ -1,5 +1,5 @@
 ---
-name: Write Implementation Plan
+name: write-plan
 description: Use when a design document exists and needs to be broken into detailed implementation tasks
 ---
 

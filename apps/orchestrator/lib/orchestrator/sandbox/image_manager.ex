@@ -1,0 +1,101 @@
+defmodule Orchestrator.Sandbox.ImageManager do
+  @moduledoc """
+  Manages Docker images for sandbox containers.
+
+  Ensures required images exist before spawning agents, building them
+  automatically if missing.
+  """
+
+  require Logger
+
+  @default_image "orchestrator-agent"
+  @dockerfile_dir "docker/orchestrator"
+
+  @doc """
+  Returns the default image name for orchestrator agents.
+  """
+  def default_image, do: @default_image
+
+  @doc """
+  Ensures the orchestrator-agent image exists, building it if necessary.
+
+  Returns :ok if the image exists or was built successfully.
+  Returns {:error, reason} if the image couldn't be built.
+  """
+  @spec ensure_image(String.t()) :: :ok | {:error, term()}
+  def ensure_image(image_name \\ @default_image) do
+    if image_exists?(image_name) do
+      :ok
+    else
+      Logger.info("Docker image '#{image_name}' not found, building...")
+      build_image(image_name)
+    end
+  end
+
+  @doc """
+  Checks if a Docker image exists locally.
+  """
+  @spec image_exists?(String.t()) :: boolean()
+  def image_exists?(image_name) do
+    case System.cmd("docker", ["images", "-q", image_name], stderr_to_stdout: true) do
+      {output, 0} ->
+        String.trim(output) != ""
+
+      _ ->
+        false
+    end
+  end
+
+  @doc """
+  Builds the orchestrator-agent Docker image.
+  """
+  @spec build_image(String.t()) :: :ok | {:error, term()}
+  def build_image(image_name \\ @default_image) do
+    dockerfile_path = find_dockerfile_dir()
+
+    case dockerfile_path do
+      nil ->
+        {:error, :dockerfile_not_found}
+
+      path ->
+        Logger.info("Building Docker image '#{image_name}' from #{path}")
+
+        case System.cmd("docker", ["build", "-t", image_name, path],
+               stderr_to_stdout: true,
+               into: IO.stream(:stdio, :line)
+             ) do
+          {_, 0} ->
+            Logger.info("Docker image '#{image_name}' built successfully")
+            :ok
+
+          {output, exit_code} ->
+            Logger.error("Failed to build Docker image '#{image_name}': exit code #{exit_code}")
+            {:error, {:build_failed, exit_code, output}}
+        end
+    end
+  end
+
+  # Find the Dockerfile directory by searching common locations
+  defp find_dockerfile_dir do
+    # Try relative to the orchestrator app
+    app_dir = Application.app_dir(:orchestrator, "")
+
+    candidates = [
+      # From _build directory, go up to project root
+      Path.join([app_dir, "..", "..", "..", "..", @dockerfile_dir]),
+      # Direct path for development
+      @dockerfile_dir,
+      # From current working directory
+      Path.join(File.cwd!(), @dockerfile_dir)
+    ]
+
+    Enum.find(candidates, fn path ->
+      expanded = Path.expand(path)
+      File.exists?(Path.join(expanded, "Dockerfile"))
+    end)
+    |> case do
+      nil -> nil
+      path -> Path.expand(path)
+    end
+  end
+end

@@ -1,5 +1,5 @@
 ---
-name: Subagent Development
+name: subagent-dev
 description: Use when executing a single bead/task with test-driven development approach
 ---
 

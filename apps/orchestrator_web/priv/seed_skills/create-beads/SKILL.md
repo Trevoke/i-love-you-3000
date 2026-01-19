@@ -1,5 +1,5 @@
 ---
-name: Create Beads
+name: create-beads
 description: Use when an implementation plan exists and needs to be broken into parallelizable work units with dependencies
 ---
 

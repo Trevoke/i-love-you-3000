@@ -1,5 +1,5 @@
 ---
-name: Code Review
+name: code-review
 description: Use after implementation to review code against spec and quality standards
 ---
 

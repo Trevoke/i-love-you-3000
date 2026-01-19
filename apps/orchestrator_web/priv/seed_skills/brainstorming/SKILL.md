@@ -1,5 +1,5 @@
 ---
-name: Brainstorming
+name: brainstorming
 description: Use when starting new feature work to turn ideas into fully formed designs through collaborative dialogue
 ---
 

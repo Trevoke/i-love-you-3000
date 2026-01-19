@@ -1,5 +1,5 @@
 ---
-name: Finish Development
+name: finish-dev
 description: Use when bead implementation is complete and ready for integration
 ---
 

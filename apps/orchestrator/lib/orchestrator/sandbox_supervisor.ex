@@ -9,6 +9,7 @@ defmodule Orchestrator.SandboxSupervisor do
 
   alias Orchestrator.AgentConfig
   alias Orchestrator.Container
+  alias Orchestrator.Sandbox.ImageManager
   alias Orchestrator.Store
 
   defstruct [:runner, :pubsub, containers: %{}, sandbox_refs: %{}, output_buffers: %{}]
@@ -40,7 +41,22 @@ defmodule Orchestrator.SandboxSupervisor do
       containers: %{},
       sandbox_refs: %{}
     }
-    {:ok, state}
+
+    {:ok, state, {:continue, :ensure_image}}
+  end
+
+  @impl true
+  def handle_continue(:ensure_image, state) do
+    # Ensure the orchestrator-agent Docker image exists, building if needed.
+    # This runs after init completes, so it doesn't block supervisor startup.
+    case ImageManager.ensure_image() do
+      :ok ->
+        {:noreply, state}
+
+      {:error, reason} ->
+        Logger.error("Failed to build orchestrator-agent image: #{inspect(reason)}")
+        {:stop, {:image_build_failed, reason}, state}
+    end
   end
 
   @impl true
@@ -287,14 +303,15 @@ defmodule Orchestrator.SandboxSupervisor do
   # Private functions
 
   # Build volume mounts for skills from project's skills directory
+  # Claude Code loads project-specific skills from <project>/.claude/skills/<name>/
   defp build_skill_volumes(skills, project_path) do
-    home = System.user_home!()
     base_dir = AgentConfig.orchestrator_dir(project_path)
 
     Enum.map(skills, fn skill_name ->
-      # Skills are directories containing SKILL.md, mount to ~/.claude/skills/<name>/
+      # Skills are directories containing SKILL.md
+      # Mount from .i-love-you-3000/skills/ to .claude/skills/ (project-local)
       source = Path.join([base_dir, "skills", skill_name])
-      target = Path.join([home, ".claude", "skills", skill_name])
+      target = Path.join([project_path, ".claude", "skills", skill_name])
       {source, target}
     end)
   end
