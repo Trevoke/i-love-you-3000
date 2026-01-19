@@ -17,6 +17,21 @@ defmodule Orchestrator.Sandbox.ImageManager do
   def default_image, do: @default_image
 
   @doc """
+  Returns the image name for a project-specific image.
+  """
+  @spec project_image_name(String.t()) :: String.t()
+  def project_image_name(project_name) do
+    sanitized =
+      project_name
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9-]/, "-")
+      |> String.replace(~r/-+/, "-")
+      |> String.trim("-")
+
+    "orchestrator-agent-#{sanitized}"
+  end
+
+  @doc """
   Ensures the orchestrator-agent image exists, building it if necessary.
 
   Returns :ok if the image exists or was built successfully.

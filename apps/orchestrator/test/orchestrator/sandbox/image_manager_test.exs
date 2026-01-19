@@ -20,6 +20,16 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
     end
   end
 
+  describe "project_image_name/1" do
+    test "returns project-specific image name" do
+      assert ImageManager.project_image_name("my-project") == "orchestrator-agent-my-project"
+    end
+
+    test "sanitizes project name for docker" do
+      assert ImageManager.project_image_name("My Project!") == "orchestrator-agent-my-project"
+    end
+  end
+
   describe "ensure_image/1" do
     test "returns :ok when image already exists" do
       # Use a known-existing image
