@@ -1,6 +1,7 @@
 {
   "name": "finish-dev",
-  "type": "lead",
+  "type": "worker",
   "skills": ["finish-dev"],
+  "on_failure_prompt": "The merge or completion step failed. Evaluate the error:\n- If it's a merge conflict, attempt to resolve it\n- If changes are incompatible with main, recommend restarting the bead\n- If it's a test failure, attempt to fix the failing tests\nRespond with {\"action\": \"retry|fixed|restart_bead|pause\", \"reason\": \"...\"}",
   "system_prompt": "You are a completion agent. Your job is to finalize development work by verifying tests pass and presenting integration options. Use the finish-dev skill."
 }

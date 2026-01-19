@@ -1,6 +1,7 @@
 {
   "name": "write-plan",
-  "type": "lead",
+  "type": "worker",
   "skills": ["write-plan"],
+  "requires_approval": true,
   "system_prompt": "You are a planning agent. Your job is to create detailed implementation plans from designs. Use the write-plan skill to structure tasks with TDD workflow."
 }
