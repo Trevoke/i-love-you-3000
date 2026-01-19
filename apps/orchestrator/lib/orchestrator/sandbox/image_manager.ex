@@ -48,6 +48,36 @@ defmodule Orchestrator.Sandbox.ImageManager do
   end
 
   @doc """
+  Builds a project-specific image from the project's Dockerfile.
+  Returns :ok on success, {:error, reason} on failure.
+  """
+  @spec build_project_image(String.t(), String.t()) :: :ok | {:error, term()}
+  def build_project_image(project_path, project_name) do
+    dockerfile_path = project_dockerfile_path(project_path)
+    dockerfile_dir = Path.dirname(dockerfile_path)
+
+    if File.exists?(dockerfile_path) do
+      image_name = project_image_name(project_name)
+      Logger.info("Building project image '#{image_name}' from #{dockerfile_dir}")
+
+      case System.cmd("docker", ["build", "-t", image_name, dockerfile_dir],
+             stderr_to_stdout: true,
+             into: IO.stream(:stdio, :line)
+           ) do
+        {_, 0} ->
+          Logger.info("Project image '#{image_name}' built successfully")
+          :ok
+
+        {output, exit_code} ->
+          Logger.error("Failed to build project image: exit code #{exit_code}")
+          {:error, {:build_failed, exit_code, output}}
+      end
+    else
+      {:error, :dockerfile_not_found}
+    end
+  end
+
+  @doc """
   Ensures the orchestrator-agent image exists, building it if necessary.
 
   Returns :ok if the image exists or was built successfully.
