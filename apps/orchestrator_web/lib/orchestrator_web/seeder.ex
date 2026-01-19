@@ -54,7 +54,13 @@ defmodule OrchestratorWeb.Seeder do
         dst = Path.join(dst_dir, file)
 
         unless File.exists?(dst) do
-          File.cp!(src, dst)
+          if File.dir?(src) do
+            # Copy directories recursively (for skills)
+            File.cp_r!(src, dst)
+          else
+            # Copy files (for agent configs)
+            File.cp!(src, dst)
+          end
         end
       end)
     end

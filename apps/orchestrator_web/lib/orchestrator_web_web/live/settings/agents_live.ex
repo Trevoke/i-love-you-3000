@@ -8,10 +8,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
   def mount(%{"project_name" => project_name}, _session, socket) do
     project_path = get_project_path(project_name)
     configs = AgentConfig.list(project_path)
-    # Get skill names (filename without .md extension)
+    # Get skill names (directory names)
     available_skills = Skills.list(project_path)
                        |> Enum.map(& &1.filename)
-                       |> Enum.map(&String.replace_suffix(&1, ".md", ""))
 
     {:ok,
      socket

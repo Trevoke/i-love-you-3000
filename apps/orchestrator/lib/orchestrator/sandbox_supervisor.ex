@@ -292,9 +292,9 @@ defmodule Orchestrator.SandboxSupervisor do
     base_dir = AgentConfig.orchestrator_dir(project_path)
 
     Enum.map(skills, fn skill_name ->
-      # Skills are .md files, mount them to ~/.claude/skills/<name>.md
-      source = Path.join([base_dir, "skills", "#{skill_name}.md"])
-      target = Path.join([home, ".claude", "skills", "#{skill_name}.md"])
+      # Skills are directories containing SKILL.md, mount to ~/.claude/skills/<name>/
+      source = Path.join([base_dir, "skills", skill_name])
+      target = Path.join([home, ".claude", "skills", skill_name])
       {source, target}
     end)
   end

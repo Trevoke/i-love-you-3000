@@ -1,28 +1,37 @@
 defmodule OrchestratorWeb.Skills do
   @moduledoc """
-  Manages skill markdown files.
+  Manages skill directories.
+
+  Skills are stored as directories containing SKILL.md:
+    .i-love-you-3000/skills/
+      brainstorming/
+        SKILL.md
+      write-plan/
+        SKILL.md
   """
 
   defmodule Skill do
+    @moduledoc "Represents a skill with its metadata and content."
     defstruct [:filename, :name, :description, :content]
   end
 
   @skills_dir ".i-love-you-3000/skills"
 
-  def load(project_path, filename) do
-    path = Path.join([project_path, @skills_dir, filename])
+  def load(project_path, skill_name) do
+    # skill_name is the directory name (e.g., "brainstorming")
+    skill_file = Path.join([project_path, @skills_dir, skill_name, "SKILL.md"])
 
-    case File.read(path) do
-      {:ok, content} -> parse_skill(filename, content)
+    case File.read(skill_file) do
+      {:ok, content} -> parse_skill(skill_name, content)
       _ -> nil
     end
   end
 
-  def save(project_path, filename, %Skill{} = skill) do
-    dir = Path.join(project_path, @skills_dir)
-    File.mkdir_p!(dir)
+  def save(project_path, skill_name, %Skill{} = skill) do
+    skill_dir = Path.join([project_path, @skills_dir, skill_name])
+    File.mkdir_p!(skill_dir)
 
-    path = Path.join(dir, filename)
+    path = Path.join(skill_dir, "SKILL.md")
     content = format_skill(skill)
     File.write!(path, content)
   end
@@ -31,9 +40,13 @@ defmodule OrchestratorWeb.Skills do
     dir = Path.join(project_path, @skills_dir)
 
     case File.ls(dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".md"))
+      {:ok, entries} ->
+        entries
+        |> Enum.filter(fn entry ->
+          # Only include directories that contain SKILL.md
+          skill_path = Path.join([dir, entry, "SKILL.md"])
+          File.exists?(skill_path)
+        end)
         |> Enum.map(&load(project_path, &1))
         |> Enum.reject(&is_nil/1)
 
@@ -42,9 +55,9 @@ defmodule OrchestratorWeb.Skills do
     end
   end
 
-  def delete(project_path, filename) do
-    path = Path.join([project_path, @skills_dir, filename])
-    File.rm(path)
+  def delete(project_path, skill_name) do
+    skill_dir = Path.join([project_path, @skills_dir, skill_name])
+    File.rm_rf(skill_dir)
   end
 
   defp parse_skill(filename, content) do
