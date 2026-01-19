@@ -111,7 +111,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
           <input
             type="text"
             name="name"
-            value={@form[:name]}
+            value={@form["name"]}
             class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
             placeholder="my-agent"
             required
@@ -125,9 +125,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
             name="type"
             class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
           >
-            <option value="lead" selected={@form[:type] == "lead"}>Lead</option>
-            <option value="worker" selected={@form[:type] == "worker"}>Worker</option>
-            <option value="image_builder" selected={@form[:type] == "image_builder"}>Image Builder</option>
+            <option value="lead" selected={@form["type"] == "lead"}>Lead</option>
+            <option value="worker" selected={@form["type"] == "worker"}>Worker</option>
+            <option value="image_builder" selected={@form["type"] == "image_builder"}>Image Builder</option>
           </select>
         </div>
 
@@ -138,7 +138,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
             rows="4"
             class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
             placeholder="Custom instructions for this agent..."
-          ><%= @form[:system_prompt] %></textarea>
+          ><%= @form["system_prompt"] %></textarea>
         </div>
 
         <div>
@@ -150,7 +150,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
                   type="checkbox"
                   name="skills[]"
                   value={skill}
-                  checked={skill in (@form[:skills] || [])}
+                  checked={skill in (@form["skills"] || [])}
                   class="rounded bg-gray-700 border-gray-600"
                 />
                 <span><%= skill %></span>
@@ -162,6 +162,35 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
               </p>
             <% end %>
           </div>
+        </div>
+
+        <div>
+          <label class="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="requires_approval"
+              value="true"
+              checked={@form["requires_approval"]}
+              class="rounded bg-gray-700 border-gray-600"
+            />
+            <span class="text-sm font-medium">Requires Approval</span>
+          </label>
+          <p class="text-sm text-gray-400 mt-1 ml-6">
+            Pause pipeline at checkpoints for human approval before continuing
+          </p>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium mb-1">On Failure Prompt</label>
+          <textarea
+            name="on_failure_prompt"
+            rows="3"
+            class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+            placeholder="Instructions for the agent if it fails (optional)..."
+          ><%= @form["on_failure_prompt"] %></textarea>
+          <p class="text-sm text-gray-400 mt-1">
+            If set, agent will retry with this prompt instead of failing immediately
+          </p>
         </div>
 
         <div class="flex gap-2 pt-4">
@@ -186,7 +215,14 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
 
   @impl true
   def handle_event("new", _params, socket) do
-    form = %{name: "", type: "lead", system_prompt: "", skills: []}
+    form = %{
+      "name" => "",
+      "type" => "lead",
+      "system_prompt" => "",
+      "skills" => [],
+      "requires_approval" => false,
+      "on_failure_prompt" => ""
+    }
     {:noreply, assign(socket, editing: :new, form: form)}
   end
 
@@ -195,10 +231,12 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
     case AgentConfig.load(name, socket.assigns.project_path) do
       {:ok, config} ->
         form = %{
-          name: config.name,
-          type: Atom.to_string(config.type),
-          system_prompt: config.system_prompt || "",
-          skills: config.skills
+          "name" => config.name,
+          "type" => Atom.to_string(config.type),
+          "system_prompt" => config.system_prompt || "",
+          "skills" => config.skills,
+          "requires_approval" => config.requires_approval,
+          "on_failure_prompt" => config.on_failure_prompt || ""
         }
         {:noreply, assign(socket, editing: name, form: form)}
 
@@ -214,7 +252,12 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
 
   @impl true
   def handle_event("save", params, socket) do
-    name = String.trim(params["name"] || "")
+    # When editing, name field is disabled so use the editing name
+    name =
+      case socket.assigns.editing do
+        :new -> String.trim(params["name"] || "")
+        existing_name -> existing_name
+      end
 
     if name == "" do
       {:noreply, put_flash(socket, :error, "Name is required")}
@@ -227,11 +270,23 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
           _ -> :lead
         end
 
+      # Checkbox only sends value when checked
+      requires_approval = params["requires_approval"] == "true"
+
+      # Empty string means no prompt
+      on_failure_prompt =
+        case String.trim(params["on_failure_prompt"] || "") do
+          "" -> nil
+          prompt -> prompt
+        end
+
       config = %AgentConfig{
         name: name,
         type: type,
         system_prompt: params["system_prompt"],
-        skills: params["skills"] || []
+        skills: params["skills"] || [],
+        requires_approval: requires_approval,
+        on_failure_prompt: on_failure_prompt
       }
 
       case AgentConfig.save(config, socket.assigns.project_path) do
