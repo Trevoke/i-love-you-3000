@@ -1,8 +1,8 @@
-# apps/orchestrator_web/test/orchestrator_web/dag_test.exs
-defmodule OrchestratorWeb.DAGTest do
+# apps/orchestrator/test/orchestrator/dag_test.exs
+defmodule Orchestrator.DAGTest do
   use ExUnit.Case, async: true
 
-  alias OrchestratorWeb.DAG
+  alias Orchestrator.DAG
 
   @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_dag_test_#{:rand.uniform(100_000)}")
 

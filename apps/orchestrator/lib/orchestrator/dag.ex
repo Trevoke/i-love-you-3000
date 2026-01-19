@@ -1,4 +1,4 @@
-defmodule OrchestratorWeb.DAG do
+defmodule Orchestrator.DAG do
   @moduledoc """
   Manages DAG configuration for node pipelines.
   """

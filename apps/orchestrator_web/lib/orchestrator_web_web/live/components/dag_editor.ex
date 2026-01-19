@@ -1,7 +1,7 @@
 defmodule OrchestratorWebWeb.Components.DAGEditor do
   use OrchestratorWebWeb, :live_component
 
-  alias OrchestratorWeb.DAG
+  alias Orchestrator.DAG
   alias Orchestrator.AgentConfig
 
   @impl true

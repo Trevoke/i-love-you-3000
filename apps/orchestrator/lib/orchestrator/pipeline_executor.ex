@@ -53,7 +53,7 @@ defmodule Orchestrator.PipelineExecutor do
     pubsub = Keyword.get(opts, :pubsub)
 
     # Load DAG
-    dag = OrchestratorWeb.DAG.load(project_path)
+    dag = Orchestrator.DAG.load(project_path)
 
     # Create pipeline run record
     {:ok, run} = PipelineRuns.create(project_path, design_doc, max_workers: max_workers)

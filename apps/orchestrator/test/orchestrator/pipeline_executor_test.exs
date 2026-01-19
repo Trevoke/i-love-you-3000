@@ -3,7 +3,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   alias Orchestrator.PipelineExecutor
   alias Orchestrator.PipelineRuns
-  alias OrchestratorWeb.DAG
+  alias Orchestrator.DAG
 
   setup do
     # Generate unique path at runtime for test isolation

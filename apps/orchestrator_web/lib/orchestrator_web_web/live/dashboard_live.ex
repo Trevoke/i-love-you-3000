@@ -67,8 +67,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
   end
 
   defp dag_items(project_path) do
-    dag = OrchestratorWeb.DAG.load(project_path)
-    OrchestratorWeb.DAG.list_items(dag)
+    dag = Orchestrator.DAG.load(project_path)
+    Orchestrator.DAG.list_items(dag)
   end
 
   @impl true
