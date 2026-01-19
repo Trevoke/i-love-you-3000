@@ -1,7 +1,9 @@
 {
+  "_comment": "Recommended pipeline DAG order: brainstorming -> write-plan -> prep-image -> create-beads -> (fan-out) workers -> code-review -> finish-dev",
   "nodes": [
     {"id": "brainstorming", "agent_config": "brainstorming", "name": "Brainstorming", "description": "Write design document from idea"},
     {"id": "write-plan", "agent_config": "write-plan", "name": "Write Implementation Plan", "description": "Create detailed implementation plan from design"},
+    {"id": "prep-image", "agent_config": "prep-image", "name": "Prepare Project Image", "description": "Analyze plan and create project-specific Dockerfile"},
     {"id": "create-beads", "agent_config": "create-beads", "name": "Create Beads", "description": "Break plan into parallelizable bead units"},
     {"id": "subagent-dev", "agent_config": "subagent-dev", "name": "Subagent Development", "description": "Execute bead with TDD approach"},
     {"id": "code-review", "agent_config": "code-review", "name": "Code Review", "description": "Review implementation for quality"},
@@ -9,7 +11,8 @@
   ],
   "edges": [
     {"from": "brainstorming", "to": "write-plan"},
-    {"from": "write-plan", "to": "create-beads"},
+    {"from": "write-plan", "to": "prep-image"},
+    {"from": "prep-image", "to": "create-beads"},
     {"from": "create-beads", "to": "subagent-dev", "fan_out": true},
     {"from": "subagent-dev", "to": "code-review"},
     {"from": "code-review", "to": "finish-dev"},

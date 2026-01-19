@@ -740,9 +740,22 @@ After completing all tasks, the system will:
 4. **prep-image agent** analyzes plans and writes Dockerfiles
 5. **Integration tested** end-to-end flow
 
-The flow becomes:
+### Pipeline DAG Integration
+
+The recommended pipeline order places `prep-image` between plan creation and bead execution:
+
+```
+brainstorming → write-plan → prep-image → create-beads → [workers] → code-review → finish-dev
+```
+
+This ensures the project-specific Docker image is built before workers need it.
+
+### Build-Fix Loop Flow
+
 ```
 Plan Written → prep-image agent → Dockerfile written → docker build →
   (if fail) → prep-image agent with error → fix → rebuild →
   (if success) → continue pipeline with project image
 ```
+
+The retry loop (max 3 attempts) handles common Dockerfile issues by re-invoking the agent with the build error output.
