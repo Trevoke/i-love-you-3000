@@ -9,10 +9,12 @@ defmodule Orchestrator.AgentConfig do
           name: String.t(),
           type: :lead | :worker | :image_builder,
           system_prompt: String.t() | nil,
-          skills: [String.t()]
+          skills: [String.t()],
+          requires_approval: boolean(),
+          on_failure_prompt: String.t() | nil
         }
 
-  defstruct [:name, :type, :system_prompt, skills: []]
+  defstruct [:name, :type, :system_prompt, :on_failure_prompt, skills: [], requires_approval: false]
 
   @doc """
   Returns the orchestrator directory for a project.
@@ -106,16 +108,22 @@ defmodule Orchestrator.AgentConfig do
       name: data["name"],
       type: String.to_existing_atom(data["type"]),
       system_prompt: data["system_prompt"],
-      skills: data["skills"] || []
+      skills: data["skills"] || [],
+      requires_approval: data["requires_approval"] || false,
+      on_failure_prompt: data["on_failure_prompt"]
     }
   end
 
   defp to_map(%__MODULE__{} = config) do
-    %{
+    map = %{
       "name" => config.name,
       "type" => Atom.to_string(config.type),
       "system_prompt" => config.system_prompt,
       "skills" => config.skills
     }
+
+    map = if config.requires_approval, do: Map.put(map, "requires_approval", true), else: map
+    map = if config.on_failure_prompt, do: Map.put(map, "on_failure_prompt", config.on_failure_prompt), else: map
+    map
   end
 end

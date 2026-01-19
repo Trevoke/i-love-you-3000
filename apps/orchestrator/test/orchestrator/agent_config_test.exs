@@ -34,6 +34,32 @@ defmodule Orchestrator.AgentConfigTest do
     test "returns error for missing config", %{project_path: project_path} do
       assert {:error, :not_found} = AgentConfig.load("nonexistent", project_path)
     end
+
+    test "loads agent config with requires_approval field", %{project_path: project_path} do
+      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "checkpoint-agent.json"])
+      File.write!(config_path, ~s|{
+        "name": "checkpoint-agent",
+        "type": "worker",
+        "skills": [],
+        "requires_approval": true
+      }|)
+
+      assert {:ok, config} = AgentConfig.load("checkpoint-agent", project_path)
+      assert config.requires_approval == true
+    end
+
+    test "loads agent config with on_failure_prompt field", %{project_path: project_path} do
+      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "retry-agent.json"])
+      File.write!(config_path, ~s|{
+        "name": "retry-agent",
+        "type": "worker",
+        "skills": [],
+        "on_failure_prompt": "Evaluate the error and decide: retry or pause"
+      }|)
+
+      assert {:ok, config} = AgentConfig.load("retry-agent", project_path)
+      assert config.on_failure_prompt == "Evaluate the error and decide: retry or pause"
+    end
   end
 
   describe "save/2" do
