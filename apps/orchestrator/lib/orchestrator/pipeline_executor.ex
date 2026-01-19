@@ -134,6 +134,8 @@ defmodule Orchestrator.PipelineExecutor do
 
       {:error, reason} ->
         Logger.error("Failed to start node #{state.current_node}: #{inspect(reason)}")
+        PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+        broadcast_state_change(state, {:node_failed, state.current_node, reason})
         {:noreply, %{state | status: :failed}}
     end
   end
@@ -234,8 +236,6 @@ defmodule Orchestrator.PipelineExecutor do
   defp start_node(state, node_id) do
     node = find_node(state.dag, node_id)
 
-    _prompt = build_node_prompt(state, node)
-
     case SandboxSupervisor.spawn_worker(
            state.supervisor,
            project_id: Path.basename(state.project_path),
@@ -251,16 +251,6 @@ defmodule Orchestrator.PipelineExecutor do
 
       {:error, reason} ->
         {:error, reason}
-    end
-  end
-
-  defp build_node_prompt(state, node) do
-    base = "Execute this pipeline step: #{node.name}\n\nDesign doc: #{state.design_doc}"
-
-    if node.prompt do
-      "#{base}\n\nInstructions: #{node.prompt}"
-    else
-      base
     end
   end
 

@@ -5,12 +5,13 @@ defmodule Orchestrator.PipelineExecutorTest do
   alias Orchestrator.PipelineRuns
   alias OrchestratorWeb.DAG
 
-  @test_project System.tmp_dir!() |> Path.join("pipeline_executor_test_#{:rand.uniform(10000)}")
-
   setup do
+    # Generate unique path at runtime for test isolation
+    test_project = Path.join(System.tmp_dir!(), "pipeline_executor_test_#{System.unique_integer([:positive])}")
+
     # Create project structure
-    File.mkdir_p!(Path.join([@test_project, ".i-love-you-3000", "agents"]))
-    File.mkdir_p!(Path.join(@test_project, "docs/plans"))
+    File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "agents"]))
+    File.mkdir_p!(Path.join(test_project, "docs/plans"))
 
     # Create a simple DAG
     dag = %DAG{
@@ -23,22 +24,22 @@ defmodule Orchestrator.PipelineExecutorTest do
         %DAG.Edge{from: "step-2", to: nil}
       ]
     }
-    DAG.save(@test_project, dag)
+    DAG.save(test_project, dag)
 
     # Create agent config
     File.write!(
-      Path.join([@test_project, ".i-love-you-3000", "agents", "test-agent.json"]),
+      Path.join([test_project, ".i-love-you-3000", "agents", "test-agent.json"]),
       ~s|{"name": "test-agent", "type": "worker", "skills": []}|
     )
 
     # Create design doc
     File.write!(
-      Path.join(@test_project, "docs/plans/2026-01-19-test-design.md"),
+      Path.join(test_project, "docs/plans/2026-01-19-test-design.md"),
       "# Test Design\n\nThis is a test."
     )
 
-    on_exit(fn -> File.rm_rf!(@test_project) end)
-    %{project_path: @test_project}
+    on_exit(fn -> File.rm_rf!(test_project) end)
+    %{project_path: test_project}
   end
 
   describe "start_link/1" do
