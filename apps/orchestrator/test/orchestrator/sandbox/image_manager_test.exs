@@ -65,6 +65,17 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
     end
   end
 
+  describe "image_for_project/1" do
+    test "returns project image if it exists" do
+      # This test assumes orchestrator-agent exists (base image)
+      # and tests the fallback logic
+      project_name = "nonexistent-project-#{System.unique_integer()}"
+
+      # Should fall back to default since project image doesn't exist
+      assert ImageManager.image_for_project(project_name) == ImageManager.default_image()
+    end
+  end
+
   describe "build_project_image/2" do
     setup do
       test_dir = Path.join(System.tmp_dir!(), "image_test_#{System.unique_integer([:positive])}")

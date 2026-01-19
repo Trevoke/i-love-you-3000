@@ -48,6 +48,19 @@ defmodule Orchestrator.Sandbox.ImageManager do
   end
 
   @doc """
+  Returns the appropriate image name for a project.
+  Uses project-specific image if it exists, otherwise falls back to default.
+  """
+  @spec image_for_project(String.t()) :: String.t()
+  def image_for_project(project_name) do
+    if project_image_exists?(project_name) do
+      project_image_name(project_name)
+    else
+      default_image()
+    end
+  end
+
+  @doc """
   Builds a project-specific image from the project's Dockerfile.
   Returns :ok on success, {:error, reason} on failure.
   """
