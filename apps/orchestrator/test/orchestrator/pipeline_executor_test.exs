@@ -86,4 +86,27 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert state.node_outputs == %{}
     end
   end
+
+  describe "read_node_output/2" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "pipeline_test_#{System.unique_integer([:positive])}")
+      output_dir = Path.join(test_dir, ".i-love-you-3000/pipeline-outputs")
+      File.mkdir_p!(output_dir)
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+
+      %{project_path: test_dir, output_dir: output_dir}
+    end
+
+    test "reads and parses node output JSON", %{project_path: project_path, output_dir: output_dir} do
+      File.write!(Path.join(output_dir, "write-plan.json"), ~s({"output_file": "docs/plan.md"}))
+
+      assert {:ok, %{"output_file" => "docs/plan.md"}} =
+        PipelineExecutor.read_node_output(project_path, "write-plan")
+    end
+
+    test "returns error when file doesn't exist", %{project_path: project_path} do
+      assert {:error, :not_found} = PipelineExecutor.read_node_output(project_path, "nonexistent")
+    end
+  end
 end

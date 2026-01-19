@@ -43,6 +43,26 @@ defmodule Orchestrator.PipelineExecutor do
     GenServer.cast(pid, :abort)
   end
 
+  @doc """
+  Reads the output file for a completed node.
+  """
+  @spec read_node_output(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def read_node_output(project_path, node_id) do
+    path = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs", "#{node_id}.json"])
+
+    case File.read(path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, data} -> {:ok, data}
+          {:error, reason} -> {:error, {:invalid_json, reason}}
+        end
+      {:error, :enoent} ->
+        {:error, :not_found}
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   # Server callbacks
 
   @impl true
