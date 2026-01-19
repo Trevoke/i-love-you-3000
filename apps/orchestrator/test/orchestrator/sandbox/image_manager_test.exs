@@ -30,6 +30,19 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
     end
   end
 
+  describe "project_dockerfile_path/1" do
+    test "returns path to project Dockerfile" do
+      assert ImageManager.project_dockerfile_path("/path/to/project") ==
+               "/path/to/project/.i-love-you-3000/Dockerfile"
+    end
+  end
+
+  describe "project_image_exists?/1" do
+    test "returns false when project has no custom image" do
+      refute ImageManager.project_image_exists?("nonexistent-project-#{System.unique_integer()}")
+    end
+  end
+
   describe "ensure_image/1" do
     test "returns :ok when image already exists" do
       # Use a known-existing image

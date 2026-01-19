@@ -32,6 +32,22 @@ defmodule Orchestrator.Sandbox.ImageManager do
   end
 
   @doc """
+  Returns the path where a project's Dockerfile should be located.
+  """
+  @spec project_dockerfile_path(String.t()) :: String.t()
+  def project_dockerfile_path(project_path) do
+    Path.join([project_path, ".i-love-you-3000", "Dockerfile"])
+  end
+
+  @doc """
+  Checks if a project-specific image exists.
+  """
+  @spec project_image_exists?(String.t()) :: boolean()
+  def project_image_exists?(project_name) do
+    image_exists?(project_image_name(project_name))
+  end
+
+  @doc """
   Ensures the orchestrator-agent image exists, building it if necessary.
 
   Returns :ok if the image exists or was built successfully.
