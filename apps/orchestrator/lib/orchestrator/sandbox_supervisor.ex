@@ -95,9 +95,15 @@ defmodule Orchestrator.SandboxSupervisor do
   @impl true
   def handle_call({:spawn_lead, opts}, _from, state) do
     codebase_path = Keyword.fetch!(opts, :codebase_path)
+    project_id = Keyword.fetch!(opts, :project_id)
+    initial_message = Keyword.fetch!(opts, :initial_message)
+
+    # Check for existing lead with session_id to resume
+    existing_session = find_existing_lead_session(state, project_id)
+    resume_session = Keyword.get(opts, :resume_session) || existing_session
 
     container = Container.new(
-      project_id: Keyword.fetch!(opts, :project_id),
+      project_id: project_id,
       codebase_path: codebase_path,
       type: :lead
     )
@@ -120,10 +126,10 @@ defmodule Orchestrator.SandboxSupervisor do
       end
 
     run_opts = %{
-      prompt: Keyword.fetch!(opts, :initial_message),
+      prompt: initial_message,
       codebase_path: container.codebase_path,
       image: nil,
-      resume_session: Keyword.get(opts, :resume_session),
+      resume_session: resume_session,
       volumes: default_volumes() ++ skill_volumes,
       system_prompt: system_prompt,
       env: Keyword.get(opts, :env, [])
@@ -132,15 +138,30 @@ defmodule Orchestrator.SandboxSupervisor do
     case state.runner.start(run_opts) do
       {:ok, ref} ->
         {:ok, started} = Container.start(container, ref_to_id(ref))
+        # Record the initial message
+        with_message = Container.add_message(started, :user, initial_message)
         new_state = %{state |
-          containers: Map.put(state.containers, container.id, started),
+          containers: Map.put(state.containers, container.id, with_message),
           sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
-        broadcast_event(state.pubsub, started.project_id, {:agent_spawned, started})
-        {:reply, {:ok, started}, new_state}
+        broadcast_event(state.pubsub, with_message.project_id, {:agent_spawned, with_message})
+        {:reply, {:ok, with_message}, new_state}
 
       {:error, reason} ->
         {:reply, {:error, reason}, state}
+    end
+  end
+
+  # Find the most recent lead container with a session_id for the given project
+  defp find_existing_lead_session(state, project_id) do
+    state.containers
+    |> Map.values()
+    |> Enum.filter(fn c -> c.type == :lead and c.project_id == project_id and c.session_id != nil end)
+    |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
+    |> List.first()
+    |> case do
+      nil -> nil
+      container -> container.session_id
     end
   end
 
@@ -501,10 +522,11 @@ defmodule Orchestrator.SandboxSupervisor do
   defp handle_parsed_message(state, _container_id, _parsed), do: state
 
   # Returns default volume mounts for sandbox containers.
-  # Mounts ~/.claude to give containers access to user-level skills and settings.
+  # Mounts host's ~/.claude to /root/.claude inside the container.
+  # The container runs as root, so Claude Code looks for sessions in /root/.claude/
   defp default_volumes do
     home = System.user_home!()
     claude_dir = Path.join(home, ".claude")
-    [{claude_dir, claude_dir}]
+    [{claude_dir, "/root/.claude"}]
   end
 end

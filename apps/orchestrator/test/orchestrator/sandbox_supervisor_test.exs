@@ -60,10 +60,66 @@ defmodule Orchestrator.SandboxSupervisorTest do
       opts = get_runner_opts_for_container(sup, container.id)
 
       assert opts != nil
-      # With no agent_config, volumes should include default volumes (~/.claude mount)
+      # Default volumes mount host's ~/.claude to /root/.claude inside container
+      # (container runs as root, so Claude Code looks in /root/.claude)
       home = System.user_home!()
       claude_dir = Path.join(home, ".claude")
-      assert opts[:volumes] == [{claude_dir, claude_dir}]
+      assert opts[:volumes] == [{claude_dir, "/root/.claude"}]
+    end
+
+    test "records initial message in container", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello, let's plan a feature"
+      )
+
+      {:ok, retrieved} = SandboxSupervisor.get_container(sup, container.id)
+      assert length(retrieved.messages) == 1
+      assert hd(retrieved.messages).role == :user
+      assert hd(retrieved.messages).content == "Hello, let's plan a feature"
+    end
+
+    test "resumes most recent session for same project if exists", %{supervisor: sup} do
+      # Spawn first lead, get its session_id
+      {:ok, first_container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "First message"
+      )
+
+      # Simulate that the first container received a session_id and was saved
+      # We need to set session_id on the container
+      state = :sys.get_state(sup)
+      first_with_session = %{Map.fetch!(state.containers, first_container.id) | session_id: "existing-session-123"}
+      updated_containers = Map.put(state.containers, first_container.id, first_with_session)
+      :sys.replace_state(sup, fn s -> %{s | containers: updated_containers} end)
+
+      # Spawn second lead for same project - should resume existing session
+      {:ok, second_container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Second message"
+      )
+
+      # Second container should have the same session_id (resumed)
+      opts = get_runner_opts_for_container(sup, second_container.id)
+      assert opts[:resume_session] == "existing-session-123"
+    end
+
+    test "starts fresh session when no previous lead exists", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "brand-new-project",
+        codebase_path: "/tmp/code",
+        initial_message: "Hello"
+      )
+
+      opts = get_runner_opts_for_container(sup, container.id)
+      assert opts[:resume_session] == nil
     end
   end
 

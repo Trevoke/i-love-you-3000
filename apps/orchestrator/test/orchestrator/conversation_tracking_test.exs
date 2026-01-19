@@ -26,8 +26,7 @@ defmodule Orchestrator.ConversationTrackingTest do
   end
 
   describe "user message tracking" do
-    test "send_to_lead records user message on container", %{supervisor: sup} do
-      # Spawn a lead
+    test "spawn_lead records initial message on container", %{supervisor: sup} do
       {:ok, container} = SandboxSupervisor.spawn_lead(
         sup,
         project_id: "test-project",
@@ -35,22 +34,30 @@ defmodule Orchestrator.ConversationTrackingTest do
         initial_message: "Hello"
       )
 
-      # Container should start with no messages
-      {:ok, before} = SandboxSupervisor.get_container(sup, container.id)
-      assert before.messages == []
+      # Container should have the initial message recorded
+      {:ok, spawned} = SandboxSupervisor.get_container(sup, container.id)
+      assert length(spawned.messages) == 1
+      [msg] = spawned.messages
+      assert msg.role == :user
+      assert msg.content == "Hello"
+    end
+
+    test "send_to_lead adds to existing messages", %{supervisor: sup} do
+      {:ok, container} = SandboxSupervisor.spawn_lead(
+        sup,
+        project_id: "test-project",
+        codebase_path: @test_project_path,
+        initial_message: "Hello"
+      )
 
       # Send a follow-up message
       :ok = SandboxSupervisor.send_to_lead(sup, container.id, "What's the weather?")
 
-      # Check if the message was recorded
       {:ok, after_send} = SandboxSupervisor.get_container(sup, container.id)
 
-      IO.puts("Messages after send_to_lead: #{inspect(after_send.messages)}")
-
-      assert length(after_send.messages) == 1
-      [msg] = after_send.messages
-      assert msg.role == :user
-      assert msg.content == "What's the weather?"
+      # Should have initial + follow-up
+      assert length(after_send.messages) == 2
+      assert Enum.map(after_send.messages, & &1.content) == ["Hello", "What's the weather?"]
     end
 
     test "multiple messages are tracked in order", %{supervisor: sup} do
@@ -67,8 +74,10 @@ defmodule Orchestrator.ConversationTrackingTest do
 
       {:ok, updated} = SandboxSupervisor.get_container(sup, container.id)
 
-      assert length(updated.messages) == 3
+      # Initial + 3 follow-ups = 4 messages
+      assert length(updated.messages) == 4
       assert Enum.map(updated.messages, & &1.content) == [
+        "Start",
         "First message",
         "Second message",
         "Third message"
@@ -189,9 +198,12 @@ defmodule Orchestrator.ConversationTrackingTest do
 
       IO.puts("Full conversation: #{inspect(updated.messages)}")
 
-      assert length(updated.messages) == 2
+      # Initial "Hello" + "How do I write tests?" + assistant response = 3 messages
+      assert length(updated.messages) == 3
 
-      [user_msg, assistant_msg] = updated.messages
+      [initial_msg, user_msg, assistant_msg] = updated.messages
+      assert initial_msg.role == :user
+      assert initial_msg.content == "Hello"
       assert user_msg.role == :user
       assert user_msg.content == "How do I write tests?"
       assert assistant_msg.role == :assistant
