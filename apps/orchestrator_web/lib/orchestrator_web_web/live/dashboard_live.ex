@@ -422,6 +422,15 @@ defmodule OrchestratorWebWeb.DashboardLive do
   end
 
   @impl true
+  def handle_info(:stop_pipeline, socket) do
+    if socket.assigns.pipeline_executor do
+      Orchestrator.PipelineExecutor.abort(socket.assigns.pipeline_executor)
+    end
+
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_info(_msg, socket), do: {:noreply, socket}
 
   # Update thinking indicator based on sandbox output

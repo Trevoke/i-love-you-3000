@@ -3,7 +3,10 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
 
   @impl true
   def mount(socket) do
-    {:ok, assign(socket, :selected_node, nil)}
+    {:ok,
+     socket
+     |> assign(:selected_node, nil)
+     |> assign(:show_stop_confirm, false)}
   end
 
   @impl true
@@ -17,10 +20,44 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
     <div class="bg-gray-800 rounded-lg border border-gray-700 p-4">
       <div class="flex justify-between items-center mb-4">
         <h3 class="text-lg font-semibold text-gray-100">Pipeline Progress</h3>
-        <div :if={@run} class="text-sm">
+        <div :if={@run} class="flex items-center gap-2 text-sm">
           <span class={"px-2 py-1 rounded #{status_color(@run.status)}"}>
             <%= status_label(@run.status) %>
           </span>
+          <button
+            :if={@run.status in [:running, :paused]}
+            phx-click="request_stop_pipeline"
+            phx-target={@myself}
+            class="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs"
+          >
+            Stop
+          </button>
+        </div>
+      </div>
+
+      <%!-- Stop Confirmation Modal --%>
+      <div :if={@show_stop_confirm} class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div class="bg-gray-800 rounded-lg border border-gray-700 p-6 max-w-sm">
+          <h4 class="text-lg font-semibold text-gray-100 mb-2">Stop Pipeline?</h4>
+          <p class="text-gray-400 text-sm mb-4">
+            This will stop the current worker and mark the pipeline as failed.
+          </p>
+          <div class="flex gap-2 justify-end">
+            <button
+              phx-click="cancel_stop_pipeline"
+              phx-target={@myself}
+              class="px-3 py-1 rounded bg-gray-600 hover:bg-gray-700 text-white text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              phx-click="confirm_stop_pipeline"
+              phx-target={@myself}
+              class="px-3 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-sm"
+            >
+              Confirm
+            </button>
+          </div>
         </div>
       </div>
 
@@ -138,5 +175,21 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   def handle_event("approve_checkpoint", _params, socket) do
     send(self(), :approve_pipeline_checkpoint)
     {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("request_stop_pipeline", _params, socket) do
+    {:noreply, assign(socket, :show_stop_confirm, true)}
+  end
+
+  @impl true
+  def handle_event("cancel_stop_pipeline", _params, socket) do
+    {:noreply, assign(socket, :show_stop_confirm, false)}
+  end
+
+  @impl true
+  def handle_event("confirm_stop_pipeline", _params, socket) do
+    send(self(), :stop_pipeline)
+    {:noreply, assign(socket, :show_stop_confirm, false)}
   end
 end
