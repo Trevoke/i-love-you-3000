@@ -109,4 +109,34 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert {:error, :not_found} = PipelineExecutor.read_node_output(project_path, "nonexistent")
     end
   end
+
+  describe "build_context_prompt/1" do
+    test "builds context with design_doc for first node" do
+      state = %{
+        design_doc: "docs/designs/feature.md",
+        node_outputs: %{},
+        current_node: "write-plan"
+      }
+
+      context = PipelineExecutor.build_context_prompt(state)
+
+      assert context =~ "Design document: docs/designs/feature.md"
+    end
+
+    test "builds context with previous outputs for subsequent nodes" do
+      state = %{
+        design_doc: "docs/designs/feature.md",
+        node_outputs: %{
+          "write-plan" => %{"output_file" => "docs/plans/impl.md"}
+        },
+        current_node: "prep-image"
+      }
+
+      context = PipelineExecutor.build_context_prompt(state)
+
+      assert context =~ "Previous step outputs:"
+      assert context =~ "write-plan"
+      assert context =~ "output_file"
+    end
+  end
 end

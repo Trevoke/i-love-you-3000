@@ -44,6 +44,37 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @doc """
+  Builds the context prompt to inject into a node's agent prompt.
+  """
+  @spec build_context_prompt(map()) :: String.t()
+  def build_context_prompt(state) do
+    if map_size(state.node_outputs) == 0 do
+      # First node - provide design doc
+      """
+      [Pipeline context]
+      Design document: #{state.design_doc}
+
+      """
+    else
+      # Subsequent node - provide previous outputs
+      outputs_text =
+        state.node_outputs
+        |> Enum.map(fn {node_id, output} ->
+          "- #{node_id}: #{Jason.encode!(output)}"
+        end)
+        |> Enum.join("\n")
+
+      """
+      [Pipeline context]
+      Design document: #{state.design_doc}
+      Previous step outputs:
+      #{outputs_text}
+
+      """
+    end
+  end
+
+  @doc """
   Reads the output file for a completed node.
   """
   @spec read_node_output(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
