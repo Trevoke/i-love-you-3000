@@ -10,11 +10,11 @@
 FROM docker/sandbox-templates:claude-code
 
 # Install beads CLI via go install
-# The base image includes Go, so we just need to install and add to PATH
+# Base image runs as 'agent' user, so Go installs to /home/agent/go/bin
 RUN go install github.com/steveyegge/beads/cmd/bd@latest
 
-# Ensure Go bin is in PATH for the agent
-ENV PATH="${PATH}:/root/go/bin"
+# Add Go bin to PATH for the agent user
+ENV PATH="${PATH}:/home/agent/go/bin"
 
 # Verify installation
 RUN bd --version || echo "beads installed (version check may not be supported)"
