@@ -3,6 +3,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   alias OrchestratorWebWeb.Components.DAGEditor
   alias OrchestratorWebWeb.Components.ChatPanel
+  alias OrchestratorWebWeb.Components.PipelineStarter
+  alias OrchestratorWebWeb.Components.PipelineProgress
   alias OrchestratorWebWeb.ActivityFormatter
   alias Orchestrator.Store
 
@@ -28,6 +30,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
       # Subscribe to project events
       if connected?(socket) do
         Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
+        Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "pipeline:#{project_name}")
       end
 
       # Load persisted containers from store
@@ -49,15 +52,23 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:activity, [])
        |> assign(:chat_open, false)
        |> assign(:dag_editor_open, false)
+       |> assign(:pipeline_starter_open, false)
        |> assign(:lead_container_id, nil)
        |> assign(:lead_container, lead_container)
-       |> assign(:chat_messages, [])}
+       |> assign(:chat_messages, [])
+       |> assign(:pipeline_run, nil)
+       |> assign(:pipeline_executor, nil)}
     end
   end
 
   defp get_project_path(name) do
     base = Application.get_env(:orchestrator_web, :projects_base_path, "~/src/projects")
     Path.expand("#{base}/#{name}")
+  end
+
+  defp dag_items(project_path) do
+    dag = OrchestratorWeb.DAG.load(project_path)
+    OrchestratorWeb.DAG.list_items(dag)
   end
 
   @impl true
@@ -85,6 +96,12 @@ defmodule OrchestratorWebWeb.DashboardLive do
             Edit Pipeline
           </button>
           <button
+            phx-click="toggle_pipeline_starter"
+            class="px-4 py-2 text-sm rounded-lg bg-green-600 hover:bg-green-700 text-white"
+          >
+            Start Pipeline
+          </button>
+          <button
             :if={@lead_container_id != nil or @lead_container != nil}
             phx-click="reset_lead"
             data-confirm="Reset the lead agent? This will stop the current session and clear conversation history."
@@ -103,10 +120,13 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
       <%!-- Main content --%>
       <main class="flex-1 p-6 space-y-6">
-        <%!-- DAG Progress --%>
-        <.panel title="DAG Progress">
-          <div class="text-gray-400 italic">No active pipeline</div>
-        </.panel>
+        <%!-- Pipeline Progress --%>
+        <.live_component
+          module={PipelineProgress}
+          id="pipeline-progress"
+          run={@pipeline_run}
+          items={dag_items(@project_path)}
+        />
 
         <%!-- Activity Feed --%>
         <.panel title="Activity">
@@ -140,6 +160,14 @@ defmodule OrchestratorWebWeb.DashboardLive do
         id="dag-editor"
         project_path={@project_path}
       />
+
+      <%!-- Pipeline Starter Modal --%>
+      <.live_component
+        :if={@pipeline_starter_open}
+        module={PipelineStarter}
+        id="pipeline-starter"
+        project_path={@project_path}
+      />
     </div>
     """
   end
@@ -152,6 +180,11 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_event("toggle_dag_editor", _params, socket) do
     {:noreply, assign(socket, :dag_editor_open, !socket.assigns.dag_editor_open)}
+  end
+
+  @impl true
+  def handle_event("toggle_pipeline_starter", _params, socket) do
+    {:noreply, assign(socket, :pipeline_starter_open, !socket.assigns.pipeline_starter_open)}
   end
 
   @impl true
@@ -188,6 +221,36 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_info(:close_dag_editor, socket) do
     {:noreply, assign(socket, :dag_editor_open, false)}
+  end
+
+  @impl true
+  def handle_info(:close_pipeline_starter, socket) do
+    {:noreply, assign(socket, :pipeline_starter_open, false)}
+  end
+
+  @impl true
+  def handle_info({:start_pipeline, design_doc, max_workers}, socket) do
+    case Orchestrator.PipelineExecutor.start_link(
+           project_path: socket.assigns.project_path,
+           design_doc: design_doc,
+           max_workers: max_workers,
+           supervisor: Orchestrator.SandboxSupervisor,
+           pubsub: OrchestratorWeb.PubSub
+         ) do
+      {:ok, pid} ->
+        state = Orchestrator.PipelineExecutor.get_state(pid)
+        {:ok, run} = Orchestrator.PipelineRuns.get(socket.assigns.project_path, state.run_id)
+
+        {:noreply,
+         socket
+         |> assign(:pipeline_starter_open, false)
+         |> assign(:pipeline_executor, pid)
+         |> assign(:pipeline_run, run)
+         |> put_flash(:info, "Pipeline started: #{Path.basename(design_doc)}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to start pipeline: #{inspect(reason)}")}
+    end
   end
 
   @impl true
@@ -336,6 +399,26 @@ defmodule OrchestratorWebWeb.DashboardLive do
      socket
      |> assign(:agents, Enum.reject(socket.assigns.agents, &(&1.id == container_id)))
      |> assign(:activity, [event | socket.assigns.activity] |> Enum.take(100))}
+  end
+
+  @impl true
+  def handle_info({:pipeline_event, run_id, _event}, socket) do
+    case Orchestrator.PipelineRuns.get(socket.assigns.project_path, run_id) do
+      {:ok, run} ->
+        {:noreply, assign(socket, :pipeline_run, run)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info(:approve_pipeline_checkpoint, socket) do
+    if socket.assigns.pipeline_executor do
+      Orchestrator.PipelineExecutor.approve_checkpoint(socket.assigns.pipeline_executor)
+    end
+
+    {:noreply, socket}
   end
 
   @impl true

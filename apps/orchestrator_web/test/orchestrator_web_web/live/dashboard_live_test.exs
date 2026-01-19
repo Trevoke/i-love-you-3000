@@ -18,9 +18,9 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
   describe "mount" do
     test "renders dashboard with project name", %{conn: conn} do
-      {:ok, view, html} = live(conn, "/projects/test-project")
+      {:ok, _view, html} = live(conn, "/projects/test-project")
       assert html =~ "test-project"
-      assert html =~ "DAG Progress"
+      assert html =~ "Pipeline Progress"
       assert html =~ "Activity"
     end
   end
