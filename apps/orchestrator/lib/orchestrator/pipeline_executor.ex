@@ -194,7 +194,10 @@ defmodule Orchestrator.PipelineExecutor do
   @impl true
   def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}}, state)
       when agent_id == state.current_agent_id do
-    # Agent completed successfully
+    # Agent completed successfully - capture output
+    node_outputs = capture_node_output(state)
+    state = %{state | node_outputs: node_outputs}
+
     node = find_node(state.dag, state.current_node)
     edge = find_edge_from(state.dag, state.current_node)
 
@@ -304,6 +307,17 @@ defmodule Orchestrator.PipelineExecutor do
         PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
         broadcast_state_change(state, {:node_failed, state.current_node, error_subtype})
         {:noreply, %{state | status: :failed}}
+    end
+  end
+
+  defp capture_node_output(state) do
+    case read_node_output(state.project_path, state.current_node) do
+      {:ok, output} ->
+        Map.put(state.node_outputs, state.current_node, output)
+
+      {:error, _} ->
+        # Node didn't write output - that's okay for some nodes
+        state.node_outputs
     end
   end
 
