@@ -84,7 +84,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
         </div>
         <div class="flex items-center gap-4">
           <a
-            href={"/projects/#{@project_name}/settings/agents"}
+            href={"/projects/#{@project_name}/settings"}
             class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
           >
             Settings
