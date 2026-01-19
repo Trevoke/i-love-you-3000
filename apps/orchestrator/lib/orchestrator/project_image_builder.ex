@@ -13,8 +13,10 @@ defmodule Orchestrator.ProjectImageBuilder do
   require Logger
 
   alias Orchestrator.Sandbox.ImageManager
+  alias Orchestrator.SandboxSupervisor
 
   @default_max_retries 3
+  @default_agent_timeout 300_000
 
   @doc """
   Builds a project image with retry loop.
@@ -94,8 +96,64 @@ defmodule Orchestrator.ProjectImageBuilder do
     """
   end
 
-  # TODO: Implement in Task 6
-  defp spawn_and_wait_for_agent(_supervisor, _project_path, _prompt) do
-    :ok
+  @doc """
+  Spawns an image builder agent and waits for it to complete.
+
+  Options:
+  - :timeout - Maximum time to wait for agent completion (default: 300_000ms / 5 minutes)
+
+  Returns:
+  - :ok if agent exits with code 0
+  - {:error, {:spawn_failed, reason}} if spawn fails
+  - {:error, {:agent_failed, reason}} if agent exits with non-zero code
+  - {:error, :timeout} if agent doesn't complete within timeout
+  - {:error, :container_not_found} if container disappears
+  """
+  @spec spawn_and_wait_for_agent(pid(), String.t(), String.t(), keyword()) ::
+          :ok | {:error, term()}
+  def spawn_and_wait_for_agent(supervisor, project_path, prompt, opts \\ []) do
+    project_id = Path.basename(project_path)
+    timeout = Keyword.get(opts, :timeout, @default_agent_timeout)
+
+    case SandboxSupervisor.spawn_image_builder(
+           supervisor,
+           project_id: project_id,
+           codebase_path: project_path,
+           acceptance_criteria: prompt
+         ) do
+      {:ok, container} ->
+        wait_for_agent_completion(supervisor, container.id, timeout)
+
+      {:error, reason} ->
+        {:error, {:spawn_failed, reason}}
+    end
+  end
+
+  defp wait_for_agent_completion(supervisor, container_id, timeout) do
+    start_time = System.monotonic_time(:millisecond)
+    do_wait_for_completion(supervisor, container_id, start_time, timeout)
+  end
+
+  defp do_wait_for_completion(supervisor, container_id, start_time, timeout) do
+    elapsed = System.monotonic_time(:millisecond) - start_time
+
+    if elapsed > timeout do
+      {:error, :timeout}
+    else
+      case SandboxSupervisor.get_container(supervisor, container_id) do
+        {:ok, %{status: :terminated, terminated_reason: {:exit, 0}}} ->
+          :ok
+
+        {:ok, %{status: :terminated, terminated_reason: reason}} ->
+          {:error, {:agent_failed, reason}}
+
+        {:ok, %{status: status}} when status in [:running, :idle, :pending] ->
+          Process.sleep(100)
+          do_wait_for_completion(supervisor, container_id, start_time, timeout)
+
+        {:error, :not_found} ->
+          {:error, :container_not_found}
+      end
+    end
   end
 end
