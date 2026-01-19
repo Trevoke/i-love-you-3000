@@ -3,6 +3,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   alias OrchestratorWebWeb.Components.DAGEditor
   alias OrchestratorWebWeb.Components.ChatPanel
+  alias OrchestratorWebWeb.ActivityFormatter
   alias Orchestrator.Store
 
   @impl true
@@ -279,7 +280,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
     event = %{
       time: format_time(),
       agent: String.slice(container_id, 0..7),
-      message: format_output(output)
+      message: ActivityFormatter.format_output(output)
     }
 
     # If chat is open, update status and/or add messages
@@ -365,21 +366,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
   defp format_time do
     Time.utc_now() |> Time.truncate(:second) |> Time.to_string()
   end
-
-  defp format_output(%{"type" => "assistant", "message" => msg}) do
-    text = get_in(msg, ["content", Access.at(0), "text"]) || ""
-    "Assistant: #{String.slice(text, 0..60)}..."
-  end
-
-  defp format_output(%{"type" => "tool_use", "name" => name}) do
-    "Tool: #{name}"
-  end
-
-  defp format_output(%{"type" => type}) do
-    "#{type}"
-  end
-
-  defp format_output(_), do: "..."
 
   defp extract_chat_message(%{"type" => "assistant", "message" => msg}) do
     # Extract text from all content blocks, not just the first
