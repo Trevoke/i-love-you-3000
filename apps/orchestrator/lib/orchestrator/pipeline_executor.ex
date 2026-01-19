@@ -21,7 +21,8 @@ defmodule Orchestrator.PipelineExecutor do
     :pubsub,
     :max_workers,
     status: :running,
-    completed_nodes: []
+    completed_nodes: [],
+    node_outputs: %{}
   ]
 
   # Client API
@@ -97,7 +98,8 @@ defmodule Orchestrator.PipelineExecutor do
       current_node: state.current_node,
       completed_nodes: state.completed_nodes,
       status: state.status,
-      max_workers: state.max_workers
+      max_workers: state.max_workers,
+      node_outputs: state.node_outputs
     }
     {:reply, public_state, state}
   end

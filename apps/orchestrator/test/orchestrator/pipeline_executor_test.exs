@@ -74,4 +74,16 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert state.status == :running
     end
   end
+
+  describe "node_outputs tracking" do
+    test "initial state has empty node_outputs", %{project_path: project_path} do
+      {:ok, pid} = PipelineExecutor.start_link(
+        project_path: project_path,
+        design_doc: "docs/plans/2026-01-19-test-design.md"
+      )
+
+      state = PipelineExecutor.get_state(pid)
+      assert state.node_outputs == %{}
+    end
+  end
 end
