@@ -72,8 +72,9 @@ defmodule Orchestrator.SandboxSupervisor do
 
     # Select image: use explicit image if provided, otherwise auto-detect via ImageManager
     image = Keyword.get(opts, :image) || ImageManager.image_for_project(project_id)
+    context_prompt = Keyword.get(opts, :context_prompt, "")
 
-    prompt = build_worker_prompt(opts)
+    prompt = build_worker_prompt(opts, context_prompt)
     run_opts = %{
       prompt: prompt,
       codebase_path: container.codebase_path,
@@ -342,12 +343,12 @@ defmodule Orchestrator.SandboxSupervisor do
     end)
   end
 
-  defp build_worker_prompt(opts) do
+  defp build_worker_prompt(opts, context_prompt \\ "") do
     bead_id = Keyword.fetch!(opts, :bead_id)
     bead_title = Keyword.get(opts, :bead_title, "")
 
     """
-    You are a worker agent. Your task is to complete bead #{bead_id}: #{bead_title}
+    #{context_prompt}You are a worker agent. Your task is to complete bead #{bead_id}: #{bead_title}
 
     Use the beads CLI to update your progress and mark the bead complete when done.
     If you encounter missing tools, mark the bead as blocked with reason "need image update: <details>".

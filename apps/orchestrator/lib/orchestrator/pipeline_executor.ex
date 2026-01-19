@@ -291,6 +291,7 @@ defmodule Orchestrator.PipelineExecutor do
 
   defp start_node(state, node_id) do
     node = find_node(state.dag, node_id)
+    context = build_context_prompt(state)
 
     case SandboxSupervisor.spawn_worker(
            state.supervisor,
@@ -299,6 +300,7 @@ defmodule Orchestrator.PipelineExecutor do
            bead_id: "pipeline-#{state.run_id}-#{node_id}",
            bead_title: node.name,
            agent_config: node.agent_config,
+           context_prompt: context,
            env: []
          ) do
       {:ok, container} ->
