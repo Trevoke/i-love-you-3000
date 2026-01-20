@@ -142,31 +142,54 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
   def handle_event("delete_item", %{"id" => id}, socket) do
     dag = socket.assigns.dag
 
-    # Remove node
-    nodes = Enum.reject(dag.nodes, &(&1.id == id))
+    cond do
+      # Remove fan_out marker
+      String.starts_with?(id, "fan_out_") ->
+        node_id = String.replace_prefix(id, "fan_out_", "")
+        edges = Enum.map(dag.edges, fn edge ->
+          if edge.from == node_id, do: %{edge | fan_out: false}, else: edge
+        end)
+        dag = %{dag | edges: edges}
+        DAG.save(socket.assigns.project_path, dag)
+        items = DAG.list_items(dag)
+        {:noreply, assign(socket, dag: dag, items: items)}
 
-    # Remove edges referencing this node
-    edges = Enum.reject(dag.edges, &(&1.from == id || &1.to == id))
+      # Remove fan_in marker
+      String.starts_with?(id, "fan_in_") ->
+        node_id = String.replace_prefix(id, "fan_in_", "")
+        edges = Enum.map(dag.edges, fn edge ->
+          if edge.from == node_id, do: %{edge | fan_in: false}, else: edge
+        end)
+        dag = %{dag | edges: edges}
+        DAG.save(socket.assigns.project_path, dag)
+        items = DAG.list_items(dag)
+        {:noreply, assign(socket, dag: dag, items: items)}
 
-    dag = %{dag | nodes: nodes, edges: edges}
-    DAG.save(socket.assigns.project_path, dag)
-    items = DAG.list_items(dag)
-
-    {:noreply, assign(socket, dag: dag, items: items)}
+      # Remove node
+      true ->
+        nodes = Enum.reject(dag.nodes, &(&1.id == id))
+        edges = Enum.reject(dag.edges, &(&1.from == id || &1.to == id))
+        dag = %{dag | nodes: nodes, edges: edges}
+        DAG.save(socket.assigns.project_path, dag)
+        items = DAG.list_items(dag)
+        {:noreply, assign(socket, dag: dag, items: items)}
+    end
   end
 
   @impl true
   def handle_event("reorder", %{"ids" => ids}, socket) do
     # Rebuild edges based on new order
     dag = socket.assigns.dag
-    skill_ids = Enum.filter(ids, &(!String.starts_with?(&1, "fan_")))
+
+    # Filter out fan markers (they're visual-only, not actual nodes)
+    node_ids = Enum.filter(ids, &(!String.starts_with?(&1, "fan_")))
 
     # Keep fan markers on their original edges
     old_fan_outs = MapSet.new(dag.edges |> Enum.filter(& &1.fan_out) |> Enum.map(& &1.from))
     old_fan_ins = MapSet.new(dag.edges |> Enum.filter(& &1.fan_in) |> Enum.map(& &1.from))
 
     edges =
-      skill_ids
+      node_ids
       |> Enum.chunk_every(2, 1, [nil])
       |> Enum.map(fn
         [from, to] ->
@@ -270,7 +293,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
                 </button>
               </div>
             <% else %>
-              <div class="flex items-center gap-2 py-2">
+              <div class="flex items-center gap-2 py-2 sortable-ignore">
                 <div class="flex-1 border-t border-dashed border-gray-600"></div>
                 <span class={[
                   "px-3 py-1 text-sm rounded",
@@ -279,6 +302,15 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
                 ]}>
                   {if item.type == :fan_out, do: "⑂ FAN OUT", else: "⑀ FAN IN"}
                 </span>
+                <button
+                  phx-click="delete_item"
+                  phx-value-id={item.id}
+                  phx-target={@myself}
+                  class="p-1 text-gray-500 hover:text-red-400 text-sm"
+                  title="Remove fan marker"
+                >
+                  ✕
+                </button>
                 <div class="flex-1 border-t border-dashed border-gray-600"></div>
               </div>
             <% end %>

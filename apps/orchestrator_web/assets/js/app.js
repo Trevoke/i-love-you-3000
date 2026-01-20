@@ -14,6 +14,8 @@ Hooks.Sortable = {
       animation: 150,
       handle: ".cursor-move",
       ghostClass: "opacity-50",
+      // Prevent fan markers from being dragged
+      filter: ".sortable-ignore",
       onEnd: function(evt) {
         let ids = Array.from(el.children).map(child => child.dataset.id)
         // Target the LiveComponent, not the parent LiveView
