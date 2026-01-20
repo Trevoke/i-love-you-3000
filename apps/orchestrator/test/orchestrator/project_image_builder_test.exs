@@ -100,6 +100,66 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
   end
 
+  describe "build_prompt/3" do
+    test "includes requirements.txt content", %{project_path: project_path} do
+      context = %{
+        requirements: "emacs\npython3\n",
+        claude_md: "",
+        agents_md: "",
+        hooks_config: %{},
+        hook_scripts: %{}
+      }
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
+
+      assert String.contains?(prompt, "## Explicit Requirements")
+      assert String.contains?(prompt, "emacs")
+      assert String.contains?(prompt, "python3")
+    end
+
+    test "includes CLAUDE.md content when present", %{project_path: project_path} do
+      context = %{
+        requirements: "",
+        claude_md: "This is an Emacs package.",
+        agents_md: "",
+        hooks_config: %{},
+        hook_scripts: %{}
+      }
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
+
+      assert String.contains?(prompt, "## Project Context")
+      assert String.contains?(prompt, "This is an Emacs package.")
+    end
+
+    test "includes hooks config and scripts", %{project_path: project_path} do
+      context = %{
+        requirements: "",
+        claude_md: "",
+        agents_md: "",
+        hooks_config: %{"pre_tool_use" => [%{"command" => "python3 validate.py"}]},
+        hook_scripts: %{"validate.py" => "import subprocess\nsubprocess.run(['emacs'])"}
+      }
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
+
+      assert String.contains?(prompt, "## Claude Hooks Config")
+      assert String.contains?(prompt, "python3 validate.py")
+      assert String.contains?(prompt, "## Hook Scripts")
+      assert String.contains?(prompt, "import subprocess")
+    end
+
+    test "includes previous error when present", %{project_path: project_path} do
+      context = %{requirements: "", claude_md: "", agents_md: "", hooks_config: %{}, hook_scripts: %{}}
+      error = "E: Package 'emacs' has no installation candidate"
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, error)
+
+      assert String.contains?(prompt, "## Previous Error")
+      assert String.contains?(prompt, "E: Package 'emacs' has no installation candidate")
+    end
+  end
+
   describe "gather_context/1" do
     test "reads requirements.txt if it exists", %{project_path: project_path} do
       req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])

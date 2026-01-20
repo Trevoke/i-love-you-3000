@@ -47,25 +47,24 @@ defmodule Orchestrator.ProjectImageBuilder do
 
   Options:
   - :max_retries - Maximum build attempts (default: 3)
-  - :plan_path - Path to the implementation plan to analyze
   """
   @spec build_with_retry(pid(), String.t(), String.t(), keyword()) ::
           :ok | {:error, term()}
   def build_with_retry(supervisor, project_path, project_name, opts \\ []) do
     max_retries = Keyword.get(opts, :max_retries, @default_max_retries)
-    plan_path = Keyword.get(opts, :plan_path)
 
-    do_build_loop(supervisor, project_path, project_name, plan_path, max_retries, nil)
+    do_build_loop(supervisor, project_path, project_name, max_retries, nil)
   end
 
-  defp do_build_loop(_supervisor, _project_path, _project_name, _plan_path, 0, last_error) do
+  defp do_build_loop(_supervisor, _project_path, _project_name, 0, last_error) do
     Logger.error("Project image build failed after max retries")
     {:error, {:max_retries_exceeded, last_error}}
   end
 
-  defp do_build_loop(supervisor, project_path, project_name, plan_path, retries_left, previous_error) do
-    # Step 1: Spawn agent to write/fix Dockerfile
-    prompt = build_prompt(plan_path, previous_error)
+  defp do_build_loop(supervisor, project_path, project_name, retries_left, previous_error) do
+    # Step 1: Gather context and build prompt
+    context = gather_context(project_path)
+    prompt = build_prompt(project_path, context, previous_error)
 
     case spawn_and_wait_for_agent(supervisor, project_path, prompt) do
       :ok ->
@@ -77,7 +76,7 @@ defmodule Orchestrator.ProjectImageBuilder do
 
           {:error, {:build_failed, _exit_code, output}} ->
             Logger.warning("Build failed, #{retries_left - 1} retries remaining")
-            do_build_loop(supervisor, project_path, project_name, plan_path, retries_left - 1, output)
+            do_build_loop(supervisor, project_path, project_name, retries_left - 1, output)
 
           {:error, _} = error ->
             error
@@ -88,35 +87,112 @@ defmodule Orchestrator.ProjectImageBuilder do
     end
   end
 
-  defp build_prompt(plan_path, nil) do
+  @doc """
+  Builds the prompt for the image builder agent with rich context.
+  """
+  @spec build_prompt(String.t(), map(), String.t() | nil) :: String.t()
+  def build_prompt(project_path, context, previous_error) do
+    sections = [
+      "You are a Docker image builder. Create a Dockerfile for this project.",
+      "",
+      build_project_context_section(context),
+      build_requirements_section(context),
+      build_hooks_section(context),
+      build_previous_error_section(previous_error),
+      """
+      ## Instructions
+      1. Analyze all inputs to identify required tools and runtimes
+      2. Write Dockerfile to .i-love-you-3000/Dockerfile (FROM orchestrator-agent)
+      3. If you discovered new dependencies, update requirements.txt
+      4. Keep the image minimal - only what's needed
+      5. Exit when done
+
+      Project path: #{project_path}
+      """
+    ]
+
+    sections
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join("\n")
+  end
+
+  defp build_project_context_section(%{claude_md: claude_md, agents_md: agents_md}) do
+    parts = []
+
+    parts =
+      if claude_md != "" do
+        parts ++ ["### CLAUDE.md\n#{claude_md}"]
+      else
+        parts
+      end
+
+    parts =
+      if agents_md != "" do
+        parts ++ ["### AGENTS.md\n#{agents_md}"]
+      else
+        parts
+      end
+
+    if parts != [] do
+      "## Project Context\n\n" <> Enum.join(parts, "\n\n")
+    else
+      ""
+    end
+  end
+
+  defp build_requirements_section(%{requirements: ""}) do
+    "## Explicit Requirements\n\nNo requirements.txt found. Create one if you discover dependencies."
+  end
+
+  defp build_requirements_section(%{requirements: requirements}) do
     """
-    You are a Docker image builder agent. Your task is to create a project-specific Dockerfile.
-
-    1. Read the implementation plan at: #{plan_path || "docs/plans/ (find the most recent)"}
-    2. Identify all required tools and dependencies
-    3. Write a Dockerfile to .i-love-you-3000/Dockerfile that:
-       - Extends FROM orchestrator-agent
-       - Installs all required dependencies
-       - Keeps the image minimal
-
-    Write the Dockerfile and exit when done.
+    ## Explicit Requirements
+    ```
+    #{requirements}
+    ```
     """
   end
 
-  defp build_prompt(plan_path, previous_error) do
+  defp build_hooks_section(%{hooks_config: config, hook_scripts: scripts})
+       when config == %{} and scripts == %{} do
+    ""
+  end
+
+  defp build_hooks_section(%{hooks_config: config, hook_scripts: scripts}) do
+    parts = ["## Claude Hooks Config"]
+
+    parts =
+      if config != %{} do
+        parts ++ ["```json\n#{Jason.encode!(config, pretty: true)}\n```"]
+      else
+        parts
+      end
+
+    parts =
+      if scripts != %{} do
+        script_parts =
+          Enum.map(scripts, fn {name, content} ->
+            "### #{name}\n```\n#{content}\n```"
+          end)
+
+        parts ++ ["## Hook Scripts\n"] ++ script_parts
+      else
+        parts
+      end
+
+    Enum.join(parts, "\n\n")
+  end
+
+  defp build_previous_error_section(nil), do: ""
+
+  defp build_previous_error_section(error) do
     """
-    You are a Docker image builder agent. The previous Dockerfile build FAILED.
-
-    Build error:
+    ## Previous Error
+    The last build attempt FAILED with:
     ```
-    #{previous_error}
+    #{error}
     ```
-
-    Fix the Dockerfile at .i-love-you-3000/Dockerfile to resolve this error.
-
-    Original plan: #{plan_path || "docs/plans/ (find the most recent)"}
-
-    Update the Dockerfile and exit when done.
+    Fix the Dockerfile to resolve this error.
     """
   end
 
@@ -212,6 +288,7 @@ defmodule Orchestrator.ProjectImageBuilder do
         |> Enum.filter(&File.regular?(Path.join(hooks_dir, &1)))
         |> Enum.reduce(%{}, fn file, acc ->
           path = Path.join(hooks_dir, file)
+
           case File.read(path) do
             {:ok, content} -> Map.put(acc, file, content)
             {:error, _} -> acc
