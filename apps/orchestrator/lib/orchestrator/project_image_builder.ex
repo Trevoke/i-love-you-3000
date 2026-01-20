@@ -19,6 +19,30 @@ defmodule Orchestrator.ProjectImageBuilder do
   @default_agent_timeout 300_000
 
   @doc """
+  Gathers all context files needed by the image builder agent.
+
+  Returns a map with:
+  - requirements: contents of .i-love-you-3000/requirements.txt
+  - claude_md: contents of CLAUDE.md
+  - agents_md: contents of AGENTS.md
+  - hooks_config: hooks section from .claude/settings.json
+  - hook_scripts: map of filename => content for all files in .claude/hooks/
+  """
+  @spec gather_context(String.t()) :: map()
+  def gather_context(project_path) do
+    orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+    claude_dir = Path.join(project_path, ".claude")
+
+    %{
+      requirements: read_file_or_empty(Path.join(orchestrator_dir, "requirements.txt")),
+      claude_md: read_file_or_empty(Path.join(project_path, "CLAUDE.md")),
+      agents_md: read_file_or_empty(Path.join(project_path, "AGENTS.md")),
+      hooks_config: read_hooks_config(claude_dir),
+      hook_scripts: read_hook_scripts(claude_dir)
+    }
+  end
+
+  @doc """
   Builds a project image with retry loop.
 
   Options:
@@ -154,6 +178,48 @@ defmodule Orchestrator.ProjectImageBuilder do
         {:error, :not_found} ->
           {:error, :container_not_found}
       end
+    end
+  end
+
+  defp read_file_or_empty(path) do
+    case File.read(path) do
+      {:ok, content} -> content
+      {:error, _} -> ""
+    end
+  end
+
+  defp read_hooks_config(claude_dir) do
+    settings_path = Path.join(claude_dir, "settings.json")
+
+    case File.read(settings_path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, %{"hooks" => hooks}} -> hooks
+          _ -> %{}
+        end
+
+      {:error, _} ->
+        %{}
+    end
+  end
+
+  defp read_hook_scripts(claude_dir) do
+    hooks_dir = Path.join(claude_dir, "hooks")
+
+    case File.ls(hooks_dir) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&File.regular?(Path.join(hooks_dir, &1)))
+        |> Enum.reduce(%{}, fn file, acc ->
+          path = Path.join(hooks_dir, file)
+          case File.read(path) do
+            {:ok, content} -> Map.put(acc, file, content)
+            {:error, _} -> acc
+          end
+        end)
+
+      {:error, _} ->
+        %{}
     end
   end
 end

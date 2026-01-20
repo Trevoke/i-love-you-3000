@@ -99,4 +99,58 @@ defmodule Orchestrator.ProjectImageBuilderTest do
       assert result == {:error, :timeout}
     end
   end
+
+  describe "gather_context/1" do
+    test "reads requirements.txt if it exists", %{project_path: project_path} do
+      req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+      File.write!(req_path, "# Requirements\nemacs\npython3\n")
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.requirements == "# Requirements\nemacs\npython3\n"
+    end
+
+    test "returns empty string for missing requirements.txt", %{project_path: project_path} do
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.requirements == ""
+    end
+
+    test "reads CLAUDE.md if it exists", %{project_path: project_path} do
+      File.write!(Path.join(project_path, "CLAUDE.md"), "# Project info\nUses Emacs.\n")
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.claude_md == "# Project info\nUses Emacs.\n"
+    end
+
+    test "reads AGENTS.md if it exists", %{project_path: project_path} do
+      File.write!(Path.join(project_path, "AGENTS.md"), "# Agent config\nNeeds python.\n")
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.agents_md == "# Agent config\nNeeds python.\n"
+    end
+
+    test "reads Claude hooks settings", %{project_path: project_path} do
+      claude_dir = Path.join(project_path, ".claude")
+      File.mkdir_p!(claude_dir)
+      settings = %{"hooks" => %{"pre_tool_use" => [%{"command" => "python3 validate.py"}]}}
+      File.write!(Path.join(claude_dir, "settings.json"), Jason.encode!(settings))
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.hooks_config == settings["hooks"]
+    end
+
+    test "reads hook script contents", %{project_path: project_path} do
+      hooks_dir = Path.join([project_path, ".claude", "hooks"])
+      File.mkdir_p!(hooks_dir)
+      File.write!(Path.join(hooks_dir, "validate.py"), "#!/usr/bin/env python3\nimport emacs")
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert %{"validate.py" => "#!/usr/bin/env python3\nimport emacs"} = context.hook_scripts
+    end
+  end
 end
