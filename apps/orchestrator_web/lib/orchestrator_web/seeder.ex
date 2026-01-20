@@ -43,6 +43,24 @@ defmodule OrchestratorWeb.Seeder do
       end
     end
 
+    # Create requirements.txt if none exists
+    req_path = Path.join(orchestrator_dir, "requirements.txt")
+
+    unless File.exists?(req_path) do
+      File.write!(req_path, """
+      # Project Requirements
+      #
+      # Add tools and runtimes needed by your project here.
+      # The image builder agent reads this file when creating the Docker image.
+      #
+      # Format: one tool per line, optional comment with reason
+      # Example:
+      #   python3 (for validation hooks)
+      #   emacs (for elisp syntax checking)
+      #
+      """)
+    end
+
     :ok
   end
 
