@@ -12,11 +12,10 @@ Hooks.Sortable = {
 
     new Sortable(el, {
       animation: 150,
-      handle: ".cursor-move",
+      handle: ".drag-handle",
       ghostClass: "opacity-50",
-      // Prevent fan markers from being dragged
-      filter: ".sortable-ignore",
       onEnd: function(evt) {
+        // Collect ALL item IDs (nodes and fan markers) - order matters
         let ids = Array.from(el.children).map(child => child.dataset.id)
         // Target the LiveComponent, not the parent LiveView
         hook.pushEventTo("#dag-editor", "reorder", {ids: ids})

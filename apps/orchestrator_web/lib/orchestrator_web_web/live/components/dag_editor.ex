@@ -178,34 +178,55 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
 
   @impl true
   def handle_event("reorder", %{"ids" => ids}, socket) do
-    # Rebuild edges based on new order
-    dag = socket.assigns.dag
+    # ids contains both nodes and fan markers in their new order
+    # Fan marker position determines which edge gets the flag:
+    # - The node BEFORE a fan marker gets the flag on its outgoing edge
 
-    # Filter out fan markers (they're visual-only, not actual nodes)
-    node_ids = Enum.filter(ids, &(!String.starts_with?(&1, "fan_")))
-
-    # Keep fan markers on their original edges
-    old_fan_outs = MapSet.new(dag.edges |> Enum.filter(& &1.fan_out) |> Enum.map(& &1.from))
-    old_fan_ins = MapSet.new(dag.edges |> Enum.filter(& &1.fan_in) |> Enum.map(& &1.from))
+    # Extract node order and track which nodes should have fan_out/fan_in
+    {node_ids, fan_outs, fan_ins} = process_reorder_ids(ids)
 
     edges =
       node_ids
       |> Enum.chunk_every(2, 1, [nil])
-      |> Enum.map(fn
-        [from, to] ->
-          %DAG.Edge{
-            from: from,
-            to: to,
-            fan_out: from in old_fan_outs,
-            fan_in: from in old_fan_ins
-          }
+      |> Enum.map(fn [from, to] ->
+        %DAG.Edge{
+          from: from,
+          to: to,
+          fan_out: from in fan_outs,
+          fan_in: from in fan_ins
+        }
       end)
 
-    dag = %{dag | edges: edges}
+    dag = %{socket.assigns.dag | edges: edges}
     DAG.save(socket.assigns.project_path, dag)
     items = DAG.list_items(dag)
 
     {:noreply, assign(socket, dag: dag, items: items)}
+  end
+
+  # Process reorder IDs to extract node order and fan marker assignments
+  # Returns {node_ids, fan_out_nodes, fan_in_nodes}
+  defp process_reorder_ids(ids) do
+    {node_ids, fan_outs, fan_ins, _last_node} =
+      Enum.reduce(ids, {[], MapSet.new(), MapSet.new(), nil}, fn id, {nodes, outs, ins, last} ->
+        cond do
+          String.starts_with?(id, "fan_out_") ->
+            # Assign fan_out to the last node we saw
+            outs = if last, do: MapSet.put(outs, last), else: outs
+            {nodes, outs, ins, last}
+
+          String.starts_with?(id, "fan_in_") ->
+            # Assign fan_in to the last node we saw
+            ins = if last, do: MapSet.put(ins, last), else: ins
+            {nodes, outs, ins, last}
+
+          true ->
+            # It's a node
+            {nodes ++ [id], outs, ins, id}
+        end
+      end)
+
+    {node_ids, fan_outs, fan_ins}
   end
 
   @impl true
@@ -270,7 +291,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
           <div :for={item <- @items} class="mb-2" data-id={item.id}>
             <%= if item.type == :node do %>
               <div class="flex items-center gap-2 p-3 bg-gray-700 rounded-lg border border-gray-600">
-                <span class="cursor-move text-gray-500">≡</span>
+                <span class="drag-handle cursor-move text-gray-500">≡</span>
                 <div class="flex-1">
                   <div class="font-medium text-gray-100">{item.node.name}</div>
                   <div class="text-sm text-gray-400">{item.node.description}</div>
@@ -293,8 +314,9 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
                 </button>
               </div>
             <% else %>
-              <div class="flex items-center gap-2 py-2 sortable-ignore">
+              <div class="flex items-center gap-2 py-2">
                 <div class="flex-1 border-t border-dashed border-gray-600"></div>
+                <span class="drag-handle cursor-move text-gray-400 px-1">≡</span>
                 <span class={[
                   "px-3 py-1 text-sm rounded",
                   item.type == :fan_out && "bg-green-900 text-green-300",
