@@ -109,6 +109,10 @@ defmodule Orchestrator.PipelineExecutor do
     # Load DAG
     dag = Orchestrator.DAG.load(project_path)
 
+    # Ensure pipeline outputs directory exists
+    outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+    File.mkdir_p!(outputs_dir)
+
     # Create pipeline run record
     {:ok, run} = PipelineRuns.create(project_path, design_doc, max_workers: max_workers)
 
