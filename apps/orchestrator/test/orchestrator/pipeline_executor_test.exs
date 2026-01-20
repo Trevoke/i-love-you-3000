@@ -166,6 +166,32 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "handle_missing_tool/2" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "pipeline_missing_tool_#{System.unique_integer([:positive])}")
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      File.mkdir_p!(orchestrator_dir)
+
+      # Create a minimal requirements.txt
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir}
+    end
+
+    test "appends missing tool to requirements.txt", %{project_path: project_path} do
+      state = %{project_path: project_path}
+      missing_info = {:missing_tool, "emacs", "running elisp validation"}
+
+      PipelineExecutor.handle_missing_tool(state, missing_info)
+
+      req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+      content = File.read!(req_path)
+      assert String.contains?(content, "emacs")
+      assert String.contains?(content, "running elisp validation")
+    end
+  end
+
   describe "build_context_prompt/1" do
     test "builds context with design_doc for first node" do
       state = %{

@@ -64,6 +64,33 @@ defmodule Orchestrator.PipelineExecutor do
   def detect_missing_tool(_output), do: nil
 
   @doc """
+  Handles a missing tool report by updating requirements.txt and triggering rebuild.
+
+  This function:
+  1. Appends the missing tool to requirements.txt with context
+  2. Returns :rebuild_required to signal the caller to trigger image rebuild
+  """
+  @spec handle_missing_tool(map(), {:missing_tool, String.t(), String.t()}) :: :rebuild_required
+  def handle_missing_tool(%{project_path: project_path}, {:missing_tool, tool, context}) do
+    req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+
+    # Read existing content
+    existing = case File.read(req_path) do
+      {:ok, content} -> content
+      {:error, _} -> "# Requirements\n"
+    end
+
+    # Append the missing tool with context
+    comment = if context != "", do: " (#{context})", else: ""
+    new_line = "\n# Auto-discovered (missing at runtime)\n#{tool}#{comment}\n"
+
+    # Write back
+    File.write!(req_path, existing <> new_line)
+
+    :rebuild_required
+  end
+
+  @doc """
   Builds the context prompt to inject into a node's agent prompt.
   """
   @spec build_context_prompt(map()) :: String.t()
