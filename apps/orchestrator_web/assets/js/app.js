@@ -16,7 +16,8 @@ Hooks.Sortable = {
       ghostClass: "opacity-50",
       onEnd: function(evt) {
         let ids = Array.from(el.children).map(child => child.dataset.id)
-        hook.pushEvent("reorder", {ids: ids})
+        // Target the LiveComponent, not the parent LiveView
+        hook.pushEventTo("#dag-editor", "reorder", {ids: ids})
       }
     })
   }
