@@ -206,7 +206,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div id="dag-editor" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div class="bg-gray-800 rounded-lg border border-gray-700 w-full max-w-2xl max-h-[80vh] flex flex-col">
         <div class="px-6 py-4 border-b border-gray-700 flex items-center justify-between">
           <h2 class="text-xl font-semibold text-gray-100">Edit Pipeline</h2>
