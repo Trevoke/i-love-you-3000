@@ -343,7 +343,10 @@ defmodule Orchestrator.SandboxSupervisor do
     end)
   end
 
-  defp build_worker_prompt(opts, context_prompt \\ "") do
+  @doc """
+  Builds the prompt for a worker agent, including fail-fast instructions.
+  """
+  def build_worker_prompt(opts, context_prompt \\ "") do
     bead_id = Keyword.fetch!(opts, :bead_id)
     bead_title = Keyword.get(opts, :bead_title, "")
 
@@ -351,7 +354,23 @@ defmodule Orchestrator.SandboxSupervisor do
     #{context_prompt}You are a worker agent. Your task is to complete bead #{bead_id}: #{bead_title}
 
     Use the beads CLI to update your progress and mark the bead complete when done.
-    If you encounter missing tools, mark the bead as blocked with reason "need image update: <details>".
+
+    ## Missing Tool Protocol
+
+    If a tool or command you need is not available (command not found, module not installed, etc.),
+    immediately stop and report the failure. Write to your output file:
+
+    ```json
+    {
+      "status": "failed",
+      "error": "missing_tool",
+      "tool": "<the missing tool/command>",
+      "context": "<what you were trying to do>"
+    }
+    ```
+
+    Then exit. The orchestrator will install the missing dependency and retry.
+    Do not attempt workarounds - fail fast so the environment can be fixed.
     """
   end
 

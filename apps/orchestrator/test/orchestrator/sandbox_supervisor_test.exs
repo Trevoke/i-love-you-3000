@@ -267,4 +267,25 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert container.type == :lead
     end
   end
+
+  describe "build_worker_prompt/2" do
+    test "includes fail-fast instruction for missing tools" do
+      opts = [bead_id: "test-bead", bead_title: "Test Task"]
+      prompt = SandboxSupervisor.build_worker_prompt(opts, "")
+
+      assert String.contains?(prompt, "missing_tool")
+      assert String.contains?(prompt, "\"error\": \"missing_tool\"")
+      assert String.contains?(prompt, "fail fast")
+    end
+
+    test "includes context prompt when provided" do
+      opts = [bead_id: "test-bead", bead_title: "Test Task"]
+      context = "[Pipeline context]\nDesign doc: foo.md\n"
+
+      prompt = SandboxSupervisor.build_worker_prompt(opts, context)
+
+      assert String.contains?(prompt, "[Pipeline context]")
+      assert String.contains?(prompt, "Design doc: foo.md")
+    end
+  end
 end
