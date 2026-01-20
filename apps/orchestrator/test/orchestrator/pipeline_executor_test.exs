@@ -123,6 +123,49 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "detect_missing_tool/1" do
+    test "detects missing_tool error in node output" do
+      output = %{
+        "status" => "failed",
+        "error" => "missing_tool",
+        "tool" => "emacs",
+        "context" => "running elisp validation"
+      }
+
+      result = PipelineExecutor.detect_missing_tool(output)
+
+      assert {:missing_tool, "emacs", "running elisp validation"} = result
+    end
+
+    test "returns nil for successful output" do
+      output = %{"status" => "completed", "result" => "ok"}
+
+      result = PipelineExecutor.detect_missing_tool(output)
+
+      assert result == nil
+    end
+
+    test "returns nil for other errors" do
+      output = %{"status" => "failed", "error" => "syntax_error"}
+
+      result = PipelineExecutor.detect_missing_tool(output)
+
+      assert result == nil
+    end
+
+    test "handles missing_tool error without context" do
+      output = %{
+        "status" => "failed",
+        "error" => "missing_tool",
+        "tool" => "jq"
+      }
+
+      result = PipelineExecutor.detect_missing_tool(output)
+
+      assert {:missing_tool, "jq", ""} = result
+    end
+  end
+
   describe "build_context_prompt/1" do
     test "builds context with design_doc for first node" do
       state = %{

@@ -46,6 +46,24 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @doc """
+  Checks node output for a missing_tool error report.
+
+  Returns:
+  - {:missing_tool, tool_name, context} if a missing tool was reported
+  - nil otherwise
+  """
+  @spec detect_missing_tool(map()) :: {:missing_tool, String.t(), String.t()} | nil
+  def detect_missing_tool(%{"error" => "missing_tool", "tool" => tool, "context" => context}) do
+    {:missing_tool, tool, context}
+  end
+
+  def detect_missing_tool(%{"error" => "missing_tool", "tool" => tool}) do
+    {:missing_tool, tool, ""}
+  end
+
+  def detect_missing_tool(_output), do: nil
+
+  @doc """
   Builds the context prompt to inject into a node's agent prompt.
   """
   @spec build_context_prompt(map()) :: String.t()
