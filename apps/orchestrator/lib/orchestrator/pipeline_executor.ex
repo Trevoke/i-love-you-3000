@@ -22,7 +22,9 @@ defmodule Orchestrator.PipelineExecutor do
     :max_workers,
     status: :running,
     completed_nodes: [],
-    node_outputs: %{}
+    node_outputs: %{},
+    active_workers: %{},
+    pending_beads: []
   ]
 
   # Client API
@@ -150,7 +152,9 @@ defmodule Orchestrator.PipelineExecutor do
       completed_nodes: state.completed_nodes,
       status: state.status,
       max_workers: state.max_workers,
-      node_outputs: state.node_outputs
+      node_outputs: state.node_outputs,
+      active_workers: state.active_workers,
+      pending_beads: state.pending_beads
     }
     {:reply, public_state, state}
   end
@@ -219,6 +223,19 @@ defmodule Orchestrator.PipelineExecutor do
 
       broadcast_state_change(state, :completed)
       {:noreply, %{state | status: :completed, current_node: nil, completed_nodes: completed}}
+    end
+  end
+
+  # Handle worker completion during fan-out mode
+  @impl true
+  def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
+                  %{status: :fan_out} = state) do
+    # Find which bead this worker was handling
+    case find_bead_by_container(state.active_workers, agent_id) do
+      {:ok, bead_id} ->
+        handle_bead_completion(state, bead_id, agent_id)
+      :error ->
+        {:noreply, state}
     end
   end
 
@@ -320,9 +337,107 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   defp handle_fan_out(state) do
-    # TODO: Delegate to BeadsCoordinator, watch for fan-in
-    Logger.info("Fan-out at #{state.current_node} - delegating to BeadsCoordinator")
-    {:noreply, state}
+    case Map.get(state.node_outputs, state.current_node) do
+      %{"beads" => beads} when is_list(beads) and length(beads) > 0 ->
+        # Start fan-out with bead list
+        Logger.info("Fan-out: #{length(beads)} beads to process")
+
+        # Take up to max_workers beads to start
+        {to_start, pending} = Enum.split(beads, state.max_workers)
+
+        # Spawn workers for initial batch
+        active_workers = spawn_bead_workers(state, to_start)
+
+        new_state = %{state |
+          active_workers: active_workers,
+          pending_beads: pending,
+          status: :fan_out
+        }
+
+        {:noreply, new_state}
+
+      _ ->
+        Logger.warning("Fan-out node has no beads output, advancing")
+        send(self(), :advance_to_next_node)
+        {:noreply, state}
+    end
+  end
+
+  defp spawn_bead_workers(state, bead_ids) do
+    Enum.reduce(bead_ids, %{}, fn bead_id, acc ->
+      case spawn_bead_worker(state, bead_id) do
+        {:ok, container_id} -> Map.put(acc, bead_id, container_id)
+        {:error, _} -> acc
+      end
+    end)
+  end
+
+  defp spawn_bead_worker(state, bead_id) do
+    context = """
+    [Pipeline context]
+    Assigned bead: #{bead_id}
+
+    """
+
+    case SandboxSupervisor.spawn_worker(
+           state.supervisor,
+           project_id: Path.basename(state.project_path),
+           codebase_path: state.project_path,
+           bead_id: bead_id,
+           bead_title: "Execute bead #{bead_id}",
+           agent_config: "worker",
+           context_prompt: context,
+           env: []
+         ) do
+      {:ok, container} ->
+        broadcast_state_change(state, {:worker_started, bead_id})
+        {:ok, container.id}
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp find_bead_by_container(active_workers, container_id) do
+    case Enum.find(active_workers, fn {_bead, cid} -> cid == container_id end) do
+      {bead_id, _} -> {:ok, bead_id}
+      nil -> :error
+    end
+  end
+
+  defp handle_bead_completion(state, bead_id, _container_id) do
+    Logger.info("Bead #{bead_id} completed")
+
+    # Remove from active
+    active = Map.delete(state.active_workers, bead_id)
+    completed = [bead_id | state.completed_nodes]
+
+    # Start next pending bead if any
+    {active, pending} = case state.pending_beads do
+      [next_bead | rest] ->
+        case spawn_bead_worker(state, next_bead) do
+          {:ok, new_container_id} ->
+            {Map.put(active, next_bead, new_container_id), rest}
+          {:error, _} ->
+            {active, rest}
+        end
+      [] ->
+        {active, []}
+    end
+
+    new_state = %{state |
+      active_workers: active,
+      pending_beads: pending,
+      completed_nodes: completed
+    }
+
+    # Check if all beads done
+    if map_size(active) == 0 and length(pending) == 0 do
+      Logger.info("All beads completed, advancing to next node")
+      send(self(), :advance_to_next_node)
+      {:noreply, %{new_state | status: :running}}
+    else
+      {:noreply, new_state}
+    end
   end
 
   defp handle_agent_failure(state, error_subtype) do

@@ -87,6 +87,19 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "fan-out state fields" do
+    test "initial state has empty active_workers and pending_beads", %{project_path: project_path} do
+      {:ok, pid} = PipelineExecutor.start_link(
+        project_path: project_path,
+        design_doc: "docs/plans/2026-01-19-test-design.md"
+      )
+
+      state = PipelineExecutor.get_state(pid)
+      assert state.active_workers == %{}
+      assert state.pending_beads == []
+    end
+  end
+
   describe "read_node_output/2" do
     setup do
       test_dir = Path.join(System.tmp_dir!(), "pipeline_test_#{System.unique_integer([:positive])}")
