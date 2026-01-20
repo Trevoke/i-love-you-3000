@@ -221,4 +221,50 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert context =~ "output_file"
     end
   end
+
+  describe "missing tool flow integration" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "pipeline_mt_flow_#{System.unique_integer([:positive])}")
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      File.mkdir_p!(outputs_dir)
+
+      # Create requirements.txt
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "detects missing_tool from node output file and updates requirements", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Write a missing_tool output file
+      output = %{
+        "status" => "failed",
+        "error" => "missing_tool",
+        "tool" => "prettier",
+        "context" => "formatting code"
+      }
+
+      File.write!(Path.join(outputs_dir, "format-node.json"), Jason.encode!(output))
+
+      # Read and detect
+      {:ok, node_output} = PipelineExecutor.read_node_output(project_path, "format-node")
+
+      case PipelineExecutor.detect_missing_tool(node_output) do
+        {:missing_tool, _, _} = missing_info ->
+          result = PipelineExecutor.handle_missing_tool(%{project_path: project_path}, missing_info)
+          assert result == :rebuild_required
+
+        nil ->
+          flunk("Expected missing_tool to be detected")
+      end
+
+      # Verify requirements.txt was updated
+      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      assert String.contains?(req_content, "prettier")
+    end
+  end
 end

@@ -295,24 +295,37 @@ defmodule Orchestrator.PipelineExecutor do
     node_outputs = capture_node_output(state)
     state = %{state | node_outputs: node_outputs}
 
-    node = find_node(state.dag, state.current_node)
-    edge = find_edge_from(state.dag, state.current_node)
+    # Check if the node reported a missing tool
+    case get_in(node_outputs, [state.current_node, :_missing_tool]) do
+      {:missing_tool, tool, context} = missing_info ->
+        Logger.warning("Node #{state.current_node} missing tool: #{tool}")
+        handle_missing_tool(state, missing_info)
+        # Broadcast need for rebuild
+        broadcast_state_change(state, {:missing_tool, tool, context})
+        PipelineRuns.update(state.project_path, state.run_id, %{status: :needs_rebuild})
+        {:noreply, %{state | status: :needs_rebuild}}
 
-    cond do
-      # Check if this is a fan-out point
-      edge && edge.fan_out ->
-        handle_fan_out(state)
+      nil ->
+        # Normal flow - continue with fan-out/checkpoint/advance logic
+        node = find_node(state.dag, state.current_node)
+        edge = find_edge_from(state.dag, state.current_node)
 
-      # Check if checkpoint required
-      requires_checkpoint?(state, node) ->
-        PipelineRuns.update(state.project_path, state.run_id, %{status: :paused})
-        broadcast_state_change(state, :awaiting_approval)
-        {:noreply, %{state | status: :paused}}
+        cond do
+          # Check if this is a fan-out point
+          edge && edge.fan_out ->
+            handle_fan_out(state)
 
-      # Auto-advance
-      true ->
-        send(self(), :advance_to_next_node)
-        {:noreply, state}
+          # Check if checkpoint required
+          requires_checkpoint?(state, node) ->
+            PipelineRuns.update(state.project_path, state.run_id, %{status: :paused})
+            broadcast_state_change(state, :awaiting_approval)
+            {:noreply, %{state | status: :paused}}
+
+          # Auto-advance
+          true ->
+            send(self(), :advance_to_next_node)
+            {:noreply, state}
+        end
     end
   end
 
@@ -510,7 +523,15 @@ defmodule Orchestrator.PipelineExecutor do
   defp capture_node_output(state) do
     case read_node_output(state.project_path, state.current_node) do
       {:ok, output} ->
-        Map.put(state.node_outputs, state.current_node, output)
+        # Check for missing tool before storing
+        case detect_missing_tool(output) do
+          {:missing_tool, _, _} = missing_info ->
+            # Store the missing tool info for the caller to handle
+            Map.put(state.node_outputs, state.current_node, Map.put(output, :_missing_tool, missing_info))
+
+          nil ->
+            Map.put(state.node_outputs, state.current_node, output)
+        end
 
       {:error, _} ->
         # Node didn't write output - that's okay for some nodes
