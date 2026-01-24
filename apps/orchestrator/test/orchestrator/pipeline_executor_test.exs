@@ -467,6 +467,103 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "rebuild task completion" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "task_done_#{System.unique_integer([:positive])}")
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(Path.join(orchestrator_dir, "pipeline-outputs"))
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+      File.write!(
+        Path.join(agents_dir, "worker.json"),
+        ~s|{"name": "worker", "type": "worker", "skills": []}|
+      )
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir}
+    end
+
+    test "successful rebuild transitions to :running and schedules node restart", %{
+      project_path: project_path
+    } do
+      # Create a completed task
+      task = Task.async(fn -> :ok end)
+      Task.await(task)
+
+      dag = %{
+        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
+        edges: []
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-run-task",
+        status: :rebuilding,
+        current_node: "worker",
+        pubsub: nil,
+        dag: dag,
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: task,
+        failed_node: "worker"
+      }
+
+      # Simulate task completion message
+      {:noreply, new_state} = PipelineExecutor.test_handle_task_result(state, task.ref, :ok)
+
+      assert new_state.status == :running
+      assert new_state.rebuild_task == nil
+      assert new_state.failed_node == nil
+
+      # Should have scheduled restart
+      assert_receive {:restart_node, "worker"}
+    end
+
+    test "failed rebuild transitions to :failed", %{project_path: project_path} do
+      task = Task.async(fn -> {:error, {:max_retries_exceeded, "build failed"}} end)
+      Task.await(task)
+
+      dag = %{
+        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
+        edges: []
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-run-fail",
+        status: :rebuilding,
+        current_node: "worker",
+        pubsub: nil,
+        dag: dag,
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: task,
+        failed_node: "worker"
+      }
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_task_result(
+          state,
+          task.ref,
+          {:error, {:max_retries_exceeded, "build failed"}}
+        )
+
+      assert new_state.status == :failed
+      assert new_state.rebuild_task == nil
+    end
+  end
+
   describe "missing tool flow integration" do
     setup do
       test_dir =

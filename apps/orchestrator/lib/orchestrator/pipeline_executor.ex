@@ -413,6 +413,24 @@ defmodule Orchestrator.PipelineExecutor do
     {:noreply, state}
   end
 
+  # Handle Task completion for image rebuild
+  @impl true
+  def handle_info({ref, result}, %{rebuild_task: %Task{ref: task_ref}} = state)
+      when ref == task_ref do
+    # Demonitor and flush the DOWN message
+    Process.demonitor(ref, [:flush])
+
+    handle_rebuild_result(state, result)
+  end
+
+  # Handle Task crash for image rebuild
+  @impl true
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{rebuild_task: %Task{ref: task_ref}} = state)
+      when ref == task_ref do
+    Logger.error("Image rebuild task crashed: #{inspect(reason)}")
+    handle_rebuild_result(state, {:error, {:task_crashed, reason}})
+  end
+
   @impl true
   def handle_info(_msg, state) do
     {:noreply, state}
@@ -613,6 +631,42 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  defp handle_rebuild_result(state, :ok) do
+    Logger.info("Image rebuild successful, restarting node: #{state.failed_node}")
+
+    # Clear rebuild state
+    new_state = %{
+      state
+      | status: :running,
+        rebuild_task: nil,
+        failed_node: nil
+    }
+
+    # Update persistent state
+    PipelineRuns.update(state.project_path, state.run_id, %{status: :running})
+    broadcast_state_change(state, :rebuild_complete)
+
+    # Schedule restart of the failed node
+    send(self(), {:restart_node, state.failed_node})
+
+    {:noreply, new_state}
+  end
+
+  defp handle_rebuild_result(state, {:error, reason}) do
+    Logger.error("Image rebuild failed: #{inspect(reason)}")
+
+    new_state = %{
+      state
+      | status: :failed,
+        rebuild_task: nil
+    }
+
+    PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+    broadcast_state_change(state, {:rebuild_failed, reason})
+
+    {:noreply, new_state}
+  end
+
   defp capture_node_output(state) do
     case read_node_output(state.project_path, state.current_node) do
       {:ok, output} ->
@@ -653,6 +707,10 @@ defmodule Orchestrator.PipelineExecutor do
   if Mix.env() == :test do
     def test_handle_agent_failure(state, error_subtype) do
       handle_agent_failure(state, error_subtype)
+    end
+
+    def test_handle_task_result(state, _ref, result) do
+      handle_rebuild_result(state, result)
     end
   end
 end
