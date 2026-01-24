@@ -357,6 +357,116 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "handle_agent_failure with missing tool detection" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "fail_mt_#{System.unique_integer([:positive])}")
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      # Create minimal files
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+      File.write!(
+        Path.join(agents_dir, "worker.json"),
+        ~s|{"name": "worker", "type": "worker", "skills": []}|
+      )
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "detects missing_tool and starts rebuild", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Write missing_tool output
+      File.write!(
+        Path.join(outputs_dir, "worker.json"),
+        Jason.encode!(%{
+          "status" => "failed",
+          "error" => "missing_tool",
+          "tool" => "curl",
+          "context" => "HTTP requests"
+        })
+      )
+
+      dag = %{
+        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
+        edges: []
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-run-456",
+        status: :running,
+        current_node: "worker",
+        pubsub: nil,
+        dag: dag,
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Call private function via test helper
+      result = PipelineExecutor.test_handle_agent_failure(state, "error_during_execution")
+
+      assert {:noreply, new_state} = result
+      assert new_state.status == :rebuilding
+      assert new_state.failed_node == "worker"
+
+      # Clean up task
+      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
+    end
+
+    test "falls back to regular failure handling when no missing_tool", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Write regular error output (no missing_tool)
+      File.write!(
+        Path.join(outputs_dir, "worker.json"),
+        Jason.encode!(%{"status" => "failed", "error" => "syntax_error"})
+      )
+
+      dag = %{
+        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
+        edges: []
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-run-789",
+        status: :running,
+        current_node: "worker",
+        pubsub: nil,
+        dag: dag,
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      result = PipelineExecutor.test_handle_agent_failure(state, "error_during_execution")
+
+      assert {:noreply, new_state} = result
+      assert new_state.status == :failed
+      assert new_state.rebuild_task == nil
+    end
+  end
+
   describe "missing tool flow integration" do
     setup do
       test_dir =

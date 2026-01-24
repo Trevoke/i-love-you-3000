@@ -580,6 +580,22 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   defp handle_agent_failure(state, error_subtype) do
+    # First, check if this is a missing tool situation
+    case check_for_missing_tool_on_failure(state) do
+      {:missing_tool, tool, context} = missing_info ->
+        Logger.warning("Agent failed due to missing tool: #{tool}")
+        # Update requirements.txt for next build
+        handle_missing_tool(state, missing_info)
+        # Start async image rebuild
+        start_image_rebuild(state, tool, context)
+
+      nil ->
+        # Not a missing tool - use regular failure handling
+        handle_regular_failure(state, error_subtype)
+    end
+  end
+
+  defp handle_regular_failure(state, error_subtype) do
     node = find_node(state.dag, state.current_node)
 
     case AgentConfig.load(node.agent_config, state.project_path) do
@@ -590,7 +606,7 @@ defmodule Orchestrator.PipelineExecutor do
         {:noreply, %{state | status: :failed}}
 
       _ ->
-        # No failure prompt, pause for user
+        # No failure prompt, mark as failed
         PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
         broadcast_state_change(state, {:node_failed, state.current_node, error_subtype})
         {:noreply, %{state | status: :failed}}
@@ -630,5 +646,13 @@ defmodule Orchestrator.PipelineExecutor do
       "pipeline:#{project_id}",
       {:pipeline_event, state.run_id, event}
     )
+  end
+
+  # Test helper - exposes handle_agent_failure for testing
+  # Only available in test environment
+  if Mix.env() == :test do
+    def test_handle_agent_failure(state, error_subtype) do
+      handle_agent_failure(state, error_subtype)
+    end
   end
 end
