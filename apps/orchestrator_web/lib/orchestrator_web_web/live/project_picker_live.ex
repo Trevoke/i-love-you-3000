@@ -91,6 +91,22 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
     {:noreply, assign(socket, :selected_paths, updated)}
   end
 
+  @impl true
+  def handle_event("toggle_select_all", _params, socket) do
+    projects = socket.assigns.projects
+    selected = socket.assigns.selected_paths
+    all_paths = MapSet.new(projects, & &1.path)
+
+    updated =
+      if MapSet.equal?(selected, all_paths) do
+        MapSet.new()
+      else
+        all_paths
+      end
+
+    {:noreply, assign(socket, :selected_paths, updated)}
+  end
+
   # Directory browser events
   @impl true
   def handle_event("open_browser", _params, socket) do
@@ -160,6 +176,18 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
     Path.expand("#{base}/#{name}")
   end
 
+  defp select_all_state(projects, selected_paths) do
+    all_paths = MapSet.new(projects, & &1.path)
+    selected_count = MapSet.size(MapSet.intersection(selected_paths, all_paths))
+    total_count = length(projects)
+
+    cond do
+      selected_count == 0 -> :none
+      selected_count == total_count -> :all
+      true -> :some
+    end
+  end
+
   defp format_timestamp(nil), do: ""
 
   defp format_timestamp(ts) do
@@ -188,7 +216,19 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
       <div class="w-full max-w-xl space-y-6">
         <div class="bg-gray-800 rounded-lg border border-gray-700">
           <div class="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
-            <h3 class="font-semibold text-gray-100">Recent Projects</h3>
+            <div class="flex items-center">
+              <input
+                :if={@edit_mode}
+                type="checkbox"
+                phx-click="toggle_select_all"
+                phx-hook="IndeterminateCheckbox"
+                checked={select_all_state(@projects, @selected_paths) == :all}
+                data-indeterminate={to_string(select_all_state(@projects, @selected_paths) == :some)}
+                id="select-all-checkbox"
+                class="w-4 h-4 mr-2 rounded bg-gray-700 border-gray-600 text-blue-500"
+              />
+              <h3 class="font-semibold text-gray-100">Recent Projects</h3>
+            </div>
             <button
               :if={@projects != [] and not @edit_mode}
               phx-click="toggle_edit_mode"

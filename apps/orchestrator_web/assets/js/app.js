@@ -43,6 +43,15 @@ Hooks.AutoDismissFlash = {
   }
 }
 
+Hooks.IndeterminateCheckbox = {
+  mounted() {
+    this.el.indeterminate = this.el.dataset.indeterminate === "true"
+  },
+  updated() {
+    this.el.indeterminate = this.el.dataset.indeterminate === "true"
+  }
+}
+
 Hooks.ResizablePanel = {
   mounted() {
     this.storageKey = this.el.dataset.storageKey || 'panel-width'

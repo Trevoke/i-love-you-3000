@@ -197,6 +197,39 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
       # Should have selected styling (bg-gray-600 instead of hover:bg-gray-700)
       assert render(view) =~ "bg-gray-600"
     end
+
+    test "header checkbox selects all projects", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      OrchestratorWeb.RecentProjects.add("/home/user/project2")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Click select all
+      view |> element("input[phx-click=toggle_select_all]") |> render_click()
+
+      # Should show 2 selected
+      assert render(view) =~ "Delete Selected (2)"
+    end
+
+    test "header checkbox deselects all when all selected", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Select all
+      view |> element("input[phx-click=toggle_select_all]") |> render_click()
+      assert render(view) =~ "Delete Selected (1)"
+
+      # Click again to deselect all
+      view |> element("input[phx-click=toggle_select_all]") |> render_click()
+
+      # Should show 0 selected
+      assert render(view) =~ "Delete Selected (0)"
+    end
   end
 
   describe "directory browser" do
