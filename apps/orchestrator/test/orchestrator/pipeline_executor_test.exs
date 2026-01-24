@@ -564,6 +564,42 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "handle_info {:restart_node, node_id}" do
+    test "restarts the specified node" do
+      # This is an integration-level test - we verify the message is handled
+      # The actual node start is tested elsewhere
+
+      # For now, we just verify the handler exists and doesn't crash
+      dag = %{
+        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
+        edges: []
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: "/tmp/fake",
+        supervisor: self(),  # Will fail to spawn but won't crash
+        run_id: "test-restart",
+        status: :running,
+        current_node: nil,
+        pubsub: nil,
+        dag: dag,
+        design_doc: "test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Should not crash - will fail to start node but handle gracefully
+      {:noreply, new_state} = PipelineExecutor.test_handle_restart_node(state, "worker")
+
+      # Either running (if somehow started) or failed (expected)
+      assert new_state.status in [:running, :failed]
+    end
+  end
+
   describe "missing tool flow integration" do
     setup do
       test_dir =

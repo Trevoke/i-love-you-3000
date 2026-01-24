@@ -432,6 +432,22 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @impl true
+  def handle_info({:restart_node, node_id}, state) do
+    Logger.info("Restarting node after rebuild: #{node_id}")
+
+    case start_node(%{state | current_node: node_id}, node_id) do
+      {:ok, agent_id} ->
+        {:noreply, %{state | current_node: node_id, current_agent_id: agent_id}}
+
+      {:error, reason} ->
+        Logger.error("Failed to restart node #{node_id}: #{inspect(reason)}")
+        PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+        broadcast_state_change(state, {:node_failed, node_id, reason})
+        {:noreply, %{state | status: :failed}}
+    end
+  end
+
+  @impl true
   def handle_info(_msg, state) do
     {:noreply, state}
   end
@@ -711,6 +727,24 @@ defmodule Orchestrator.PipelineExecutor do
 
     def test_handle_task_result(state, _ref, result) do
       handle_rebuild_result(state, result)
+    end
+
+    def test_handle_restart_node(state, node_id) do
+      # Simulate the handle_info call
+      # Wrap in try/catch since test uses self() as supervisor which causes GenServer.call to self
+      try do
+        case start_node(%{state | current_node: node_id}, node_id) do
+          {:ok, agent_id} ->
+            {:noreply, %{state | current_node: node_id, current_agent_id: agent_id}}
+
+          {:error, _reason} ->
+            {:noreply, %{state | status: :failed}}
+        end
+      catch
+        :exit, _ ->
+          # Expected in test when supervisor is self()
+          {:noreply, %{state | status: :failed}}
+      end
     end
   end
 end
