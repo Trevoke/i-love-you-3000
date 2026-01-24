@@ -172,7 +172,7 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
         </button>
       </div>
 
-      <div class="flex-1 p-4 overflow-y-auto space-y-3" id="chat-messages">
+      <div class="flex-1 p-4 overflow-y-auto space-y-3" id="chat-messages" phx-hook="ChatAutoScroll">
         <div :if={@messages == [] and not can_resume?(assigns)} class="text-gray-400 italic text-center py-8">
           Start a conversation with the lead agent
         </div>

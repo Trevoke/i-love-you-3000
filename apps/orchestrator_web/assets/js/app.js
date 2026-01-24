@@ -52,6 +52,48 @@ Hooks.IndeterminateCheckbox = {
   }
 }
 
+Hooks.ChatAutoScroll = {
+  mounted() {
+    this.observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
+          // Find the last added message element (skip text nodes)
+          const addedElements = Array.from(mutation.addedNodes).filter(
+            node => node.nodeType === Node.ELEMENT_NODE
+          )
+          if (addedElements.length === 0) continue
+
+          const newMessage = addedElements[addedElements.length - 1]
+          this.scrollToMessage(newMessage)
+        }
+      }
+    })
+
+    this.observer.observe(this.el, { childList: true })
+  },
+
+  destroyed() {
+    if (this.observer) {
+      this.observer.disconnect()
+    }
+  },
+
+  scrollToMessage(messageEl) {
+    const container = this.el
+    const containerHeight = container.clientHeight
+    const messageHeight = messageEl.offsetHeight
+    const messageTop = messageEl.offsetTop
+
+    if (messageHeight <= containerHeight) {
+      // Short message: scroll to bottom to see entire message
+      container.scrollTop = container.scrollHeight
+    } else {
+      // Long message: scroll so message top is at container top
+      container.scrollTop = messageTop
+    }
+  }
+}
+
 Hooks.ResizablePanel = {
   mounted() {
     this.storageKey = this.el.dataset.storageKey || 'panel-width'
