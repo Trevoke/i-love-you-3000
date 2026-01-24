@@ -66,6 +66,24 @@ defmodule Orchestrator.PipelineExecutor do
   def detect_missing_tool(_output), do: nil
 
   @doc """
+  Checks the node output file for missing_tool error after agent failure.
+
+  This is called when an agent exits with an error to determine if the failure
+  was due to a missing tool that could be resolved by rebuilding the image.
+
+  Returns:
+  - {:missing_tool, tool_name, context} if a missing tool was reported
+  - nil otherwise
+  """
+  @spec check_for_missing_tool_on_failure(map()) :: {:missing_tool, String.t(), String.t()} | nil
+  def check_for_missing_tool_on_failure(%{project_path: project_path, current_node: node_id}) do
+    case read_node_output(project_path, node_id) do
+      {:ok, output} -> detect_missing_tool(output)
+      {:error, _} -> nil
+    end
+  end
+
+  @doc """
   Handles a missing tool report by updating requirements.txt and triggering rebuild.
 
   This function:

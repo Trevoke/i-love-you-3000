@@ -252,6 +252,61 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "check_for_missing_tool_on_failure/1" do
+    setup do
+      test_dir =
+        Path.join(System.tmp_dir!(), "check_mt_#{System.unique_integer([:positive])}")
+
+      outputs_dir = Path.join(test_dir, ".i-love-you-3000/pipeline-outputs")
+      File.mkdir_p!(outputs_dir)
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "detects missing_tool from output file", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Write missing_tool output
+      File.write!(
+        Path.join(outputs_dir, "worker.json"),
+        Jason.encode!(%{
+          "status" => "failed",
+          "error" => "missing_tool",
+          "tool" => "bd (beads CLI)",
+          "context" => "Worker needs bd CLI"
+        })
+      )
+
+      state = %{project_path: project_path, current_node: "worker"}
+
+      result = PipelineExecutor.check_for_missing_tool_on_failure(state)
+
+      assert {:missing_tool, "bd (beads CLI)", "Worker needs bd CLI"} = result
+    end
+
+    test "returns nil when no missing_tool in output", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      File.write!(
+        Path.join(outputs_dir, "worker.json"),
+        Jason.encode!(%{"status" => "failed", "error" => "unknown"})
+      )
+
+      state = %{project_path: project_path, current_node: "worker"}
+
+      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(state)
+    end
+
+    test "returns nil when output file doesn't exist", %{project_path: project_path} do
+      state = %{project_path: project_path, current_node: "nonexistent"}
+
+      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(state)
+    end
+  end
+
   describe "missing tool flow integration" do
     setup do
       test_dir =
