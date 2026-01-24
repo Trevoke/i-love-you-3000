@@ -307,6 +307,56 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "start_image_rebuild/3" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "rebuild_#{System.unique_integer([:positive])}")
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      File.mkdir_p!(orchestrator_dir)
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      # Create minimal files
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir}
+    end
+
+    test "transitions to :rebuilding state and spawns async task", %{project_path: project_path} do
+      # Create minimal state - we'll test the state transition, not the actual build
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-run-123",
+        status: :running,
+        current_node: "worker",
+        pubsub: nil,
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Mock PipelineRuns.update to not fail
+      # In real test, we'd need to set up the runs file
+
+      {:noreply, new_state} =
+        PipelineExecutor.start_image_rebuild(state, "bd", "needs CLI")
+
+      assert new_state.status == :rebuilding
+      assert new_state.failed_node == "worker"
+      assert new_state.rebuild_task != nil
+      assert is_struct(new_state.rebuild_task, Task)
+
+      # Clean up the spawned task
+      Task.shutdown(new_state.rebuild_task, :brutal_kill)
+    end
+  end
+
   describe "missing tool flow integration" do
     setup do
       test_dir =

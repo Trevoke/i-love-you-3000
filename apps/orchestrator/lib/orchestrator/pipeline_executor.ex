@@ -8,7 +8,7 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
-  alias Orchestrator.{AgentConfig, PipelineRuns, SandboxSupervisor}
+  alias Orchestrator.{AgentConfig, PipelineRuns, ProjectImageBuilder, SandboxSupervisor}
 
   defstruct [
     :project_path,
@@ -109,6 +109,43 @@ defmodule Orchestrator.PipelineExecutor do
     File.write!(req_path, existing <> new_line)
 
     :rebuild_required
+  end
+
+  @doc """
+  Starts an async image rebuild task and transitions to :rebuilding state.
+
+  This spawns a Task that calls ProjectImageBuilder.build_with_retry and
+  stores the task reference in state so we can handle the result.
+  """
+  @spec start_image_rebuild(%__MODULE__{}, String.t(), String.t()) :: {:noreply, %__MODULE__{}}
+  def start_image_rebuild(state, tool, context) do
+    Logger.info("Starting image rebuild for missing tool: #{tool}")
+
+    # Update persistent state
+    PipelineRuns.update(state.project_path, state.run_id, %{status: :rebuilding})
+    broadcast_state_change(state, {:rebuilding, tool, context})
+
+    # Spawn async task for image building
+    project_name = Path.basename(state.project_path)
+
+    task =
+      Task.async(fn ->
+        ProjectImageBuilder.build_with_retry(
+          state.supervisor,
+          state.project_path,
+          project_name,
+          max_retries: 3
+        )
+      end)
+
+    new_state = %{
+      state
+      | status: :rebuilding,
+        rebuild_task: task,
+        failed_node: state.current_node
+    }
+
+    {:noreply, new_state}
   end
 
   @doc """
