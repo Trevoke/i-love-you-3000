@@ -143,4 +143,24 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       SandboxProbe.stop(probe)
     end
   end
+
+  describe "get_container/1" do
+    test "returns the current container state", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "state-test-project",
+          codebase_path: "/tmp/test-code"
+        )
+
+      {:ok, container} = SandboxProbe.get_container(probe)
+
+      assert container.id == probe.container_id
+      assert container.type == :lead
+      assert container.status == :running
+      assert container.project_id == "state-test-project"
+
+      SandboxProbe.stop(probe)
+    end
+  end
 end

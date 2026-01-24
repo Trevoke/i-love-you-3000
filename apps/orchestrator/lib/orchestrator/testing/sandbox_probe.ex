@@ -90,6 +90,16 @@ defmodule Orchestrator.Testing.SandboxProbe do
   def get_config(%__MODULE__{config: config}), do: config
 
   @doc """
+  Returns the current container state from the supervisor.
+
+  Useful for checking container status, messages, session_id, etc.
+  """
+  @spec get_container(t()) :: {:ok, Orchestrator.Container.t()} | {:error, term()}
+  def get_container(%__MODULE__{supervisor: supervisor, container_id: container_id}) do
+    SandboxSupervisor.get_container(supervisor, container_id)
+  end
+
+  @doc """
   Stops the sandbox container associated with this probe.
 
   Always call this when done to clean up resources.
