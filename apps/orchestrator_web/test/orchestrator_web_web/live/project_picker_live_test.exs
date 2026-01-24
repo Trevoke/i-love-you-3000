@@ -3,7 +3,8 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
-  @test_config_dir System.tmp_dir!() |> Path.join("orchestrator_picker_test_#{:rand.uniform(100000)}")
+  @test_config_dir System.tmp_dir!()
+                   |> Path.join("orchestrator_picker_test_#{:rand.uniform(100_000)}")
 
   setup do
     File.mkdir_p!(@test_config_dir)
@@ -72,7 +73,7 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
 
       # Submit form - render_submit captures the live_redirect
       assert {:error, {:live_redirect, %{to: "/projects/my-project"}}} =
-        view |> element("form") |> render_submit()
+               view |> element("form") |> render_submit()
     end
 
     test "submitting empty project name does nothing", %{conn: conn} do
@@ -132,10 +133,35 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
 
       # Click Create - should create directory and navigate
       assert {:error, {:live_redirect, %{to: "/projects/new-project"}}} =
-        view |> element("button", "Create") |> render_click()
+               view |> element("button", "Create") |> render_click()
 
       # Directory should exist now
       assert File.dir?(Path.join(tmp_dir, "new-project"))
+    end
+  end
+
+  describe "edit mode" do
+    test "toggle_edit_mode enters edit mode", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Edit button should be visible
+      assert render(view) =~ "✎"
+
+      # Click edit button
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Should show Done button and Cancel
+      html = render(view)
+      assert html =~ "Done"
+      assert html =~ "Cancel"
+    end
+
+    test "edit mode not visible when list is empty", %{conn: conn} do
+      {:ok, _view, html} = live(conn, "/")
+
+      # Edit button should not be visible
+      refute html =~ "phx-click=\"toggle_edit_mode\""
     end
   end
 
@@ -204,7 +230,7 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
 
       # Select a directory using event
       assert {:error, {:live_redirect, %{to: "/projects/tmp"}}} =
-        render_click(view, "select_directory", %{"path" => "/tmp"})
+               render_click(view, "select_directory", %{"path" => "/tmp"})
     end
   end
 end

@@ -15,7 +15,9 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
      |> assign(:pending_create, nil)
      |> assign(:browser_open, false)
      |> assign(:browser_path, home_dir)
-     |> assign(:browser_entries, [])}
+     |> assign(:browser_entries, [])
+     |> assign(:edit_mode, false)
+     |> assign(:selected_paths, MapSet.new())}
   end
 
   @impl true
@@ -65,6 +67,14 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
   @impl true
   def handle_event("cancel_create", _params, socket) do
     {:noreply, assign(socket, :pending_create, nil)}
+  end
+
+  @impl true
+  def handle_event("toggle_edit_mode", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:edit_mode, !socket.assigns.edit_mode)
+     |> assign(:selected_paths, MapSet.new())}
   end
 
   # Directory browser events
@@ -137,6 +147,7 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
   end
 
   defp format_timestamp(nil), do: ""
+
   defp format_timestamp(ts) do
     case DateTime.from_iso8601(ts) do
       {:ok, dt, _} ->
@@ -161,25 +172,60 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
       <h1 class="text-4xl font-bold text-gray-100 mb-12">Orchestrator</h1>
 
       <div class="w-full max-w-xl space-y-6">
-        <.panel title="Recent Projects">
-          <div :if={@projects == []} class="text-gray-400 italic">
-            No recent projects
-          </div>
-          <div :if={@projects != []} class="space-y-2">
+        <div class="bg-gray-800 rounded-lg border border-gray-700">
+          <div class="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
+            <h3 class="font-semibold text-gray-100">Recent Projects</h3>
             <button
-              :for={project <- @projects}
-              phx-click="select_project"
-              phx-value-name={Path.basename(project.path)}
-              class="w-full text-left px-4 py-3 rounded-lg hover:bg-gray-700 transition-colors flex justify-between items-center"
+              :if={@projects != [] and not @edit_mode}
+              phx-click="toggle_edit_mode"
+              class="text-gray-400 hover:text-gray-200 px-2"
+              title="Edit list"
             >
-              <span class="flex items-center gap-2">
-                <span class="text-gray-400">📁</span>
-                <span class="text-gray-100">{Path.basename(project.path)}</span>
-              </span>
-              <span class="text-gray-500 text-sm">{format_timestamp(project.timestamp)}</span>
+              ✎
+            </button>
+            <button
+              :if={@edit_mode}
+              phx-click="toggle_edit_mode"
+              class="text-blue-400 hover:text-blue-300 px-2 text-sm font-medium"
+            >
+              Done
             </button>
           </div>
-        </.panel>
+          <div class="p-4">
+            <div :if={@projects == []} class="text-gray-400 italic">
+              No recent projects
+            </div>
+            <div :if={@projects != []} class="space-y-2">
+              <button
+                :for={project <- @projects}
+                phx-click="select_project"
+                phx-value-name={Path.basename(project.path)}
+                class="w-full text-left px-4 py-3 rounded-lg hover:bg-gray-700 transition-colors flex justify-between items-center"
+              >
+                <span class="flex items-center gap-2">
+                  <span class="text-gray-400">📁</span>
+                  <span class="text-gray-100">{Path.basename(project.path)}</span>
+                </span>
+                <span class="text-gray-500 text-sm">{format_timestamp(project.timestamp)}</span>
+              </button>
+            </div>
+          </div>
+          <div :if={@edit_mode} class="px-4 py-3 border-t border-gray-700 flex items-center justify-between">
+            <button
+              phx-click="toggle_edit_mode"
+              class="px-3 py-1 text-gray-400 hover:text-gray-200 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              phx-click="delete_selected"
+              class="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm disabled:opacity-50"
+              disabled={MapSet.size(@selected_paths) == 0}
+            >
+              Delete Selected
+            </button>
+          </div>
+        </div>
 
         <.panel title="Open Project">
           <form phx-submit="open_project" class="flex gap-2">
