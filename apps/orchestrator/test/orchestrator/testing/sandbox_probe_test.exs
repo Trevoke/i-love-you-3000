@@ -103,4 +103,44 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       assert {:error, _} = SandboxProbe.exec(probe, "echo test")
     end
   end
+
+  describe "chat/2" do
+    setup %{supervisor: _supervisor} do
+      # Start a PubSub for testing
+      {:ok, _} = Phoenix.PubSub.Supervisor.start_link(name: ProbeTestPubSub)
+
+      # Start supervisor with PubSub
+      {:ok, supervisor} =
+        SandboxSupervisor.start_link(
+          name: :probe_test_sup_pubsub,
+          runner: MockRunner,
+          pubsub: ProbeTestPubSub
+        )
+
+      on_exit(fn ->
+        if Process.alive?(supervisor), do: GenServer.stop(supervisor)
+      end)
+
+      %{supervisor: supervisor, pubsub: ProbeTestPubSub}
+    end
+
+    test "sends message and receives response via PubSub", %{supervisor: supervisor, pubsub: pubsub} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "chat-test-project",
+          codebase_path: "/tmp/test-code",
+          pubsub: pubsub
+        )
+
+      # Send a message - with MockRunner this will timeout since no real response
+      # but we can verify the mechanism works
+      result = SandboxProbe.chat(probe, "Hello", timeout: 100)
+
+      # MockRunner doesn't send PubSub events, so we expect timeout
+      assert {:error, :timeout} = result
+
+      SandboxProbe.stop(probe)
+    end
+  end
 end

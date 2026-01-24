@@ -118,4 +118,77 @@ defmodule Orchestrator.Testing.SandboxProbe do
     e in ErlangError ->
       {:error, {:system_error, e}}
   end
+
+  @doc """
+  Sends a chat message to the sandbox and waits for a response.
+
+  Subscribes to PubSub to receive the assistant's response.
+
+  ## Options
+
+    * `:timeout` - Maximum time to wait for response in milliseconds (default: 30000)
+
+  ## Examples
+
+      {:ok, response} = SandboxProbe.chat(probe, "What skills do you have?")
+      String.contains?(response, "brainstorming")
+  """
+  @spec chat(t(), String.t(), keyword()) :: {:ok, String.t()} | {:error, term()}
+  def chat(%__MODULE__{} = probe, message, opts \\ []) do
+    %{
+      supervisor: supervisor,
+      container_id: container_id,
+      pubsub: pubsub,
+      project_id: project_id
+    } = probe
+
+    timeout = Keyword.get(opts, :timeout, 30_000)
+
+    if pubsub do
+      # Subscribe to sandbox output for this project
+      topic = "sandbox:#{project_id}"
+      Phoenix.PubSub.subscribe(pubsub, topic)
+
+      # Send the message
+      case SandboxSupervisor.send_to_lead(supervisor, container_id, message) do
+        :ok ->
+          # Wait for assistant response
+          receive_response(container_id, timeout)
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    else
+      # No PubSub configured - send message but can't receive response
+      case SandboxSupervisor.send_to_lead(supervisor, container_id, message) do
+        :ok -> {:error, :no_pubsub}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  defp receive_response(container_id, timeout) do
+    receive do
+      {:sandbox_output, ^container_id, %{"type" => "assistant", "message" => %{"content" => content}}} ->
+        # Extract text from content blocks
+        text =
+          content
+          |> Enum.filter(&(&1["type"] == "text"))
+          |> Enum.map(& &1["text"])
+          |> Enum.join("")
+
+        {:ok, text}
+
+      {:sandbox_output, ^container_id, %{"type" => "result"}} ->
+        # Claude finished without text response
+        {:ok, ""}
+
+      {:sandbox_output, ^container_id, _other} ->
+        # Other message types (system, tool use, etc) - keep waiting
+        receive_response(container_id, timeout)
+    after
+      timeout ->
+        {:error, :timeout}
+    end
+  end
 end
