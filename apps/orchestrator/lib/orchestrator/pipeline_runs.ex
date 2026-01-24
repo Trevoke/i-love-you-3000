@@ -81,13 +81,10 @@ defmodule Orchestrator.PipelineRuns do
   end
 
   @doc """
-  Lists design docs that haven't been run through the pipeline.
+  Lists available design docs for pipeline runs.
   """
   @spec list_available_designs(String.t()) :: [String.t()]
   def list_available_designs(project_path) do
-    runs = load_runs(project_path)
-    used_docs = MapSet.new(runs, & &1.design_doc)
-
     plans_dir = Path.join(project_path, "docs/plans")
 
     case File.ls(plans_dir) do
@@ -95,7 +92,6 @@ defmodule Orchestrator.PipelineRuns do
         files
         |> Enum.filter(&String.ends_with?(&1, "-design.md"))
         |> Enum.map(&"docs/plans/#{&1}")
-        |> Enum.reject(&(&1 in used_docs))
 
       {:error, _} ->
         []
