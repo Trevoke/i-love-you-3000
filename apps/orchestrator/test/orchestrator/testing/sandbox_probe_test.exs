@@ -52,4 +52,22 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       assert config.skills == ["brainstorming", "tdd"]
     end
   end
+
+  describe "stop/1" do
+    test "stops the sandbox container", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "test-project",
+          codebase_path: "/tmp/test-code"
+        )
+
+      assert :ok = SandboxProbe.stop(probe)
+
+      # Container should no longer be in running state
+      containers = SandboxSupervisor.list_containers(supervisor)
+      container = Enum.find(containers, &(&1.id == probe.container_id))
+      assert container == nil or container.status == :terminated
+    end
+  end
 end

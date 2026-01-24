@@ -88,4 +88,14 @@ defmodule Orchestrator.Testing.SandboxProbe do
   """
   @spec get_config(t()) :: map()
   def get_config(%__MODULE__{config: config}), do: config
+
+  @doc """
+  Stops the sandbox container associated with this probe.
+
+  Always call this when done to clean up resources.
+  """
+  @spec stop(t()) :: :ok | {:error, term()}
+  def stop(%__MODULE__{supervisor: supervisor, container_id: container_id}) do
+    SandboxSupervisor.stop_container(supervisor, container_id)
+  end
 end
