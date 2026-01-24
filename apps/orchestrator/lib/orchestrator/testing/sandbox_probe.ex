@@ -110,6 +110,30 @@ defmodule Orchestrator.Testing.SandboxProbe do
   end
 
   @doc """
+  Returns true if the sandbox container is still running.
+  """
+  @spec alive?(t()) :: boolean()
+  def alive?(%__MODULE__{} = probe) do
+    case get_container(probe) do
+      {:ok, container} -> container.status == :running
+      {:error, _} -> false
+    end
+  end
+
+  @doc """
+  Returns the session_id of the sandbox, if one has been assigned.
+
+  Session IDs are assigned by Claude Code after initialization.
+  """
+  @spec session_id(t()) :: String.t() | nil
+  def session_id(%__MODULE__{} = probe) do
+    case get_container(probe) do
+      {:ok, container} -> container.session_id
+      {:error, _} -> nil
+    end
+  end
+
+  @doc """
   Executes a shell command inside the container and returns the output.
 
   ## Examples

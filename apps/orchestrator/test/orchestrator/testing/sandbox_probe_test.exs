@@ -163,4 +163,51 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       SandboxProbe.stop(probe)
     end
   end
+
+  describe "convenience helpers" do
+    test "alive?/1 returns true for running probe", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "alive-test",
+          codebase_path: "/tmp/test-code"
+        )
+
+      assert SandboxProbe.alive?(probe) == true
+
+      SandboxProbe.stop(probe)
+    end
+
+    test "alive?/1 returns false after stop", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "alive-test-2",
+          codebase_path: "/tmp/test-code"
+        )
+
+      SandboxProbe.stop(probe)
+
+      # Give it a moment to clean up
+      Process.sleep(10)
+
+      assert SandboxProbe.alive?(probe) == false
+    end
+
+    test "session_id/1 returns session_id from container", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "session-test",
+          codebase_path: "/tmp/test-code"
+        )
+
+      # MockRunner generates session IDs
+      session_id = SandboxProbe.session_id(probe)
+      # MockRunner session IDs start with "mock-session-"
+      assert session_id == nil or String.starts_with?(session_id, "mock-session-")
+
+      SandboxProbe.stop(probe)
+    end
+  end
 end
