@@ -275,6 +275,46 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
       # Edit button should not be visible
       refute html =~ "✎"
     end
+
+    test "full edit mode workflow", %{conn: conn} do
+      # Setup: add 3 projects
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      OrchestratorWeb.RecentProjects.add("/home/user/project2")
+      OrchestratorWeb.RecentProjects.add("/home/user/project3")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Verify initial state
+      html = render(view)
+      assert html =~ "project1"
+      assert html =~ "project2"
+      assert html =~ "project3"
+      assert html =~ "✎"
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+      html = render(view)
+      assert html =~ "Done"
+      assert html =~ "Cancel"
+      assert html =~ "Delete Selected (0)"
+
+      # Select two projects
+      view |> element("button[phx-value-path=\"/home/user/project1\"]") |> render_click()
+      view |> element("button[phx-value-path=\"/home/user/project3\"]") |> render_click()
+      assert render(view) =~ "Delete Selected (2)"
+
+      # Delete them
+      view |> element("button[phx-click=delete_selected]") |> render_click()
+
+      # Verify result
+      html = render(view)
+      refute html =~ "project1"
+      assert html =~ "project2"
+      refute html =~ "project3"
+      # exited edit mode
+      refute html =~ "Cancel"
+      # can enter edit mode again
+      assert html =~ "✎"
+    end
   end
 
   describe "directory browser" do
