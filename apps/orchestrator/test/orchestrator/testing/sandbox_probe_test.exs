@@ -1,4 +1,3 @@
-# apps/orchestrator/test/orchestrator/testing/sandbox_probe_test.exs
 defmodule Orchestrator.Testing.SandboxProbeTest do
   use ExUnit.Case, async: false
 

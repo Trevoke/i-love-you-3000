@@ -1,4 +1,3 @@
-# apps/orchestrator/lib/orchestrator/testing/sandbox_probe.ex
 defmodule Orchestrator.Testing.SandboxProbe do
   @moduledoc """
   Interactive observability tooling for debugging sandbox behavior.
@@ -21,6 +20,14 @@ defmodule Orchestrator.Testing.SandboxProbe do
   alias Orchestrator.SandboxSupervisor
 
   defstruct [:container_id, :supervisor, :config, :pubsub, :project_id]
+
+  @type t :: %__MODULE__{
+          container_id: String.t(),
+          supervisor: GenServer.server(),
+          config: map(),
+          pubsub: atom() | nil,
+          project_id: String.t()
+        }
 
   @doc """
   Spawns a new sandbox and returns a probe for interacting with it.
@@ -73,12 +80,4 @@ defmodule Orchestrator.Testing.SandboxProbe do
         {:error, reason}
     end
   end
-
-  @type t :: %__MODULE__{
-          container_id: String.t(),
-          supervisor: GenServer.server(),
-          config: map(),
-          pubsub: atom() | nil,
-          project_id: String.t()
-        }
 end

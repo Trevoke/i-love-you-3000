@@ -83,7 +83,8 @@
       "Bash(docker run:*)",
       "Bash(git -C /home/stag/src/projects/i-love-you-3000 status)",
       "Bash(git -C /home/stag/src/projects/i-love-you-3000 diff apps/orchestrator/lib/orchestrator/project_image_builder.ex apps/orchestrator/test/orchestrator/project_image_builder_test.exs)",
-      "Bash(mcp__tidewave__project_eval:*)"
+      "Bash(mcp__tidewave__project_eval:*)",
+      "mcp__tidewave__search_package_docs"
     ]
   },
   "enabledMcpjsonServers": [
