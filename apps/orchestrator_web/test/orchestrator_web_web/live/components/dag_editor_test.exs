@@ -45,8 +45,8 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       view |> element("button", "Edit Pipeline") |> render_click()
       assert render(view) =~ "+ Add Node"
 
-      # Close it - use the close button with phx-click=close
-      view |> element("button[phx-click=close]") |> render_click()
+      # Close it - use the close button inside DAG editor specifically
+      view |> element("#dag-editor button[phx-click=close]") |> render_click()
 
       # Modal gone
       refute render(view) =~ "+ Add Node"

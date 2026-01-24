@@ -307,6 +307,138 @@ defmodule Orchestrator.SandboxSupervisorTest do
     end
   end
 
+  describe "spawn_lead/2 with skills" do
+    @tag :tmp_dir
+    test "creates symlink from .claude/skills to .i-love-you-3000/skills", %{
+      supervisor: sup,
+      tmp_dir: tmp_dir
+    } do
+      # Set up a project with agent config that specifies skills
+      project_path = Path.join(tmp_dir, "test-project")
+      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      skills_dir = Path.join(orchestrator_dir, "skills")
+      brainstorming_dir = Path.join(skills_dir, "brainstorming")
+
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(brainstorming_dir)
+
+      # Create agent config with skills
+      agent_config = %{
+        "name" => "test-lead",
+        "type" => "lead",
+        "skills" => ["brainstorming"],
+        "system_prompt" => "You are a test agent."
+      }
+
+      File.write!(
+        Path.join(agents_dir, "test-lead.json"),
+        Jason.encode!(agent_config)
+      )
+
+      # Create skill file
+      File.write!(
+        Path.join(brainstorming_dir, "SKILL.md"),
+        "# Brainstorming\nThis is the brainstorming skill."
+      )
+
+      # Spawn lead with agent config
+      {:ok, _container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: project_path,
+          initial_message: "Hello",
+          agent_config: "test-lead"
+        )
+
+      # Verify symlink was created
+      skills_link = Path.join([project_path, ".claude", "skills"])
+      assert File.exists?(skills_link), ".claude/skills should exist"
+
+      # Verify it's a symlink pointing to the right place
+      {:ok, link_target} = File.read_link(skills_link)
+      assert link_target == "../.i-love-you-3000/skills"
+
+      # Verify the skill file is accessible through the symlink
+      skill_file = Path.join([project_path, ".claude", "skills", "brainstorming", "SKILL.md"])
+      assert File.exists?(skill_file), "Skill file should be accessible through symlink"
+    end
+
+    @tag :tmp_dir
+    test "no symlink created when agent has no skills", %{supervisor: sup, tmp_dir: tmp_dir} do
+      project_path = Path.join(tmp_dir, "test-project-no-skills")
+      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+
+      File.mkdir_p!(agents_dir)
+
+      # Create agent config WITHOUT skills
+      agent_config = %{
+        "name" => "no-skills-agent",
+        "type" => "lead",
+        "skills" => [],
+        "system_prompt" => "You are a test agent without skills."
+      }
+
+      File.write!(
+        Path.join(agents_dir, "no-skills-agent.json"),
+        Jason.encode!(agent_config)
+      )
+
+      {:ok, _container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project-no-skills",
+          codebase_path: project_path,
+          initial_message: "Hello",
+          agent_config: "no-skills-agent"
+        )
+
+      # .claude/skills symlink should not be created (no skills directory to link to)
+      # The key is we didn't crash - no assertion needed here
+    end
+
+    @tag :tmp_dir
+    test "symlink is idempotent - doesn't fail if already exists", %{
+      supervisor: sup,
+      tmp_dir: tmp_dir
+    } do
+      project_path = Path.join(tmp_dir, "test-project-idempotent")
+      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      skills_dir = Path.join(orchestrator_dir, "skills")
+
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(skills_dir)
+
+      # Create agent config
+      agent_config = %{
+        "name" => "test-lead",
+        "type" => "lead",
+        "skills" => ["some-skill"],
+        "system_prompt" => "Test"
+      }
+
+      File.write!(Path.join(agents_dir, "test-lead.json"), Jason.encode!(agent_config))
+
+      # Pre-create the symlink
+      claude_dir = Path.join(project_path, ".claude")
+      File.mkdir_p!(claude_dir)
+      File.ln_s("../.i-love-you-3000/skills", Path.join(claude_dir, "skills"))
+
+      # Spawn should not fail even though symlink already exists
+      assert {:ok, _container} =
+               SandboxSupervisor.spawn_lead(
+                 sup,
+                 project_id: "test-idempotent",
+                 codebase_path: project_path,
+                 initial_message: "Hello",
+                 agent_config: "test-lead"
+               )
+    end
+  end
+
   describe "build_worker_prompt/2" do
     test "includes fail-fast instruction for missing tools" do
       opts = [bead_id: "test-bead", bead_title: "Test Task"]

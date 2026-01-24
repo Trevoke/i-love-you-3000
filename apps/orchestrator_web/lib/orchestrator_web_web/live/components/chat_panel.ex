@@ -12,7 +12,8 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
      |> assign(:lead_container, nil)
      |> assign(:lead_active, false)
      |> assign(:history_loaded, false)
-     |> assign(:thinking, nil)}
+     |> assign(:thinking, nil)
+     |> assign(:visible, false)}
   end
 
   @impl true
@@ -152,7 +153,11 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
       data-storage-key="chat-panel-width"
       data-min-width="300"
       data-max-width="800"
-      class="fixed inset-y-0 right-0 w-96 bg-gray-800 border-l border-gray-700 shadow-xl flex flex-col z-40"
+      class={[
+        "fixed inset-y-0 right-0 w-96 bg-gray-800 border-l border-gray-700 shadow-xl flex flex-col z-40",
+        "transition-transform duration-200",
+        not @visible && "translate-x-full"
+      ]}
     >
       <%!-- Resize handle --%>
       <div

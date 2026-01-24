@@ -60,13 +60,15 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
-      assert render(view) =~ "Chat with Lead"
+      html = render(view)
+      # Panel visible - should NOT have translate-x-full
+      refute html =~ "translate-x-full"
 
       # Click X button in chat panel (button with phx-click="close")
-      view |> element("button[phx-click=close]") |> render_click()
+      view |> element("#chat-panel-container button[phx-click=close]") |> render_click()
 
-      # Chat panel closed
-      refute render(view) =~ "Chat with Lead"
+      # Chat panel closed - should have translate-x-full
+      assert render(view) =~ "translate-x-full"
     end
 
     test "empty message submission does nothing", %{conn: conn} do
@@ -126,14 +128,14 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
     test "clicking Chat button opens chat panel", %{conn: conn} do
       {:ok, view, html} = live(conn, "/projects/test-project")
 
-      # Chat panel not visible initially
-      refute html =~ "Chat with Lead"
+      # Chat panel hidden initially (has translate-x-full class)
+      assert html =~ "translate-x-full"
 
       # Click Chat button
       view |> element("button", "Chat") |> render_click()
 
-      # Chat panel now visible
-      assert render(view) =~ "Chat with Lead"
+      # Chat panel now visible (no translate-x-full class)
+      refute render(view) =~ "translate-x-full"
     end
 
     test "clicking Chat button again closes chat panel", %{conn: conn} do
@@ -141,11 +143,11 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
-      assert render(view) =~ "Chat with Lead"
+      refute render(view) =~ "translate-x-full"
 
       # Close chat
       view |> element("button", "Chat") |> render_click()
-      refute render(view) =~ "Chat with Lead"
+      assert render(view) =~ "translate-x-full"
     end
 
     test "clicking Edit Pipeline button opens DAG editor", %{conn: conn} do

@@ -143,14 +143,14 @@ defmodule OrchestratorWebWeb.DashboardLive do
         </.panel>
       </main>
 
-      <%!-- Chat slide-out panel --%>
+      <%!-- Chat slide-out panel (always mounted, hidden when closed to preserve state) --%>
       <.live_component
-        :if={@chat_open}
         module={ChatPanel}
         id="chat-panel"
         project_name={@project_name}
         lead_container={@lead_container}
         lead_active={@lead_container_id != nil}
+        visible={@chat_open}
       />
 
       <%!-- DAG Editor Modal --%>

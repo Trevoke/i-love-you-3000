@@ -357,18 +357,62 @@ defmodule Orchestrator.SandboxSupervisor do
 
   # Private functions
 
-  # Build volume mounts for skills from project's skills directory
-  # Claude Code loads project-specific skills from <project>/.claude/skills/<name>/
-  defp build_skill_volumes(skills, project_path) do
-    base_dir = AgentConfig.orchestrator_dir(project_path)
+  # Prepare skills for use inside docker sandbox by creating symlinks.
+  #
+  # Docker sandbox does NOT honor arbitrary volume mounts (security restriction).
+  # It only allows specific whitelisted mounts like /root/.claude.
+  # Since the workspace IS mounted as-is from the host, we create a symlink
+  # from .claude/skills -> ../.i-love-you-3000/skills so Claude Code can
+  # discover skills from the standard location.
+  #
+  # Returns empty list for volumes since we use symlinks instead.
+  defp build_skill_volumes(skills, project_path) when skills != [] do
+    ensure_skills_symlink(project_path)
+    # Return empty - we don't need volume mounts, we use symlinks
+    []
+  end
 
-    Enum.map(skills, fn skill_name ->
-      # Skills are directories containing SKILL.md
-      # Mount from .i-love-you-3000/skills/ to .claude/skills/ (project-local)
-      source = Path.join([base_dir, "skills", skill_name])
-      target = Path.join([project_path, ".claude", "skills", skill_name])
-      {source, target}
-    end)
+  defp build_skill_volumes([], _project_path), do: []
+
+  # Create a symlink from .claude/skills -> ../.i-love-you-3000/skills
+  # This allows Claude Code to discover skills from the standard location
+  # while the actual files live in our orchestrator directory.
+  defp ensure_skills_symlink(project_path) do
+    claude_dir = Path.join(project_path, ".claude")
+    skills_link = Path.join(claude_dir, "skills")
+    orchestrator_skills = Path.join(["..", ".i-love-you-3000", "skills"])
+
+    # Only create if skills directory exists in orchestrator dir
+    source_skills = Path.join([project_path, ".i-love-you-3000", "skills"])
+
+    if File.dir?(source_skills) do
+      # Create .claude directory if it doesn't exist
+      File.mkdir_p(claude_dir)
+
+      # Create or update the symlink
+      case File.read_link(skills_link) do
+        {:ok, ^orchestrator_skills} ->
+          # Already correctly linked
+          :ok
+
+        {:ok, _other} ->
+          # Wrong link target, remove and recreate
+          File.rm(skills_link)
+          File.ln_s(orchestrator_skills, skills_link)
+
+        {:error, :enoent} ->
+          # Doesn't exist, create it
+          File.ln_s(orchestrator_skills, skills_link)
+
+        {:error, :einval} ->
+          # Not a symlink (regular file/dir), warn but don't overwrite
+          Logger.warning(
+            ".claude/skills exists but is not a symlink - skills may not load correctly"
+          )
+      end
+    end
+
+    :ok
   end
 
   @doc """
