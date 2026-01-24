@@ -34,4 +34,22 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       assert probe.supervisor == supervisor
     end
   end
+
+  describe "get_config/1" do
+    test "returns the configuration used to spawn the probe", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "test-project",
+          codebase_path: "/tmp/test-code",
+          skills: ["brainstorming", "tdd"]
+        )
+
+      config = SandboxProbe.get_config(probe)
+
+      assert config.project_id == "test-project"
+      assert config.codebase_path == "/tmp/test-code"
+      assert config.skills == ["brainstorming", "tdd"]
+    end
+  end
 end

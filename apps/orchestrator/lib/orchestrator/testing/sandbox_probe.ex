@@ -80,4 +80,12 @@ defmodule Orchestrator.Testing.SandboxProbe do
         {:error, reason}
     end
   end
+
+  @doc """
+  Returns the configuration that was used to spawn this probe.
+
+  Useful for verifying the sandbox was configured as expected.
+  """
+  @spec get_config(t()) :: map()
+  def get_config(%__MODULE__{config: config}), do: config
 end
