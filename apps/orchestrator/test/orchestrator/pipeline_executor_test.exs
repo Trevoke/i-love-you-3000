@@ -106,6 +106,20 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "rebuild state fields" do
+    test "initial state has nil rebuild_task and failed_node", %{project_path: project_path} do
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
+
+      state = PipelineExecutor.get_state(pid)
+      assert state.rebuild_task == nil
+      assert state.failed_node == nil
+    end
+  end
+
   describe "read_node_output/2" do
     setup do
       test_dir =

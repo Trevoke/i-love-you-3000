@@ -20,6 +20,8 @@ defmodule Orchestrator.PipelineExecutor do
     :supervisor,
     :pubsub,
     :max_workers,
+    :rebuild_task,
+    :failed_node,
     status: :running,
     completed_nodes: [],
     node_outputs: %{},
@@ -206,7 +208,9 @@ defmodule Orchestrator.PipelineExecutor do
       max_workers: state.max_workers,
       node_outputs: state.node_outputs,
       active_workers: state.active_workers,
-      pending_beads: state.pending_beads
+      pending_beads: state.pending_beads,
+      rebuild_task: state.rebuild_task,
+      failed_node: state.failed_node
     }
 
     {:reply, public_state, state}
