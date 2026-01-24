@@ -2,7 +2,6 @@ defmodule Orchestrator.PipelineExecutorTest do
   use ExUnit.Case, async: true
 
   alias Orchestrator.PipelineExecutor
-  alias Orchestrator.PipelineRuns
   alias Orchestrator.DAG
 
   setup do

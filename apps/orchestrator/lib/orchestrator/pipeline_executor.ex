@@ -420,7 +420,7 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @impl true
-  def handle_info({:restart_node, node_id}, state) do
+  def handle_info({:restart_node, node_id}, %{status: :running} = state) do
     Logger.info("Restarting node after rebuild: #{node_id}")
 
     case start_node(%{state | current_node: node_id}, node_id) do
@@ -433,6 +433,11 @@ defmodule Orchestrator.PipelineExecutor do
         broadcast_state_change(state, {:node_failed, node_id, reason})
         {:noreply, %{state | status: :failed}}
     end
+  end
+
+  def handle_info({:restart_node, _node_id}, state) do
+    Logger.warning("Ignoring :restart_node - pipeline status is #{state.status}, not :running")
+    {:noreply, state}
   end
 
   @impl true
@@ -662,7 +667,8 @@ defmodule Orchestrator.PipelineExecutor do
     new_state = %{
       state
       | status: :failed,
-        rebuild_task: nil
+        rebuild_task: nil,
+        failed_node: nil
     }
 
     PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
