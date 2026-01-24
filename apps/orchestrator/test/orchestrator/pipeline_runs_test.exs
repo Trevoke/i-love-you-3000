@@ -53,6 +53,30 @@ defmodule Orchestrator.PipelineRunsTest do
     end
   end
 
+  describe "status :rebuilding" do
+    setup do
+      test_dir = Path.join(System.tmp_dir!(), "runs_rebuild_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(Path.join(test_dir, ".i-love-you-3000"))
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+      File.write!(Path.join(test_dir, "docs/plans/test-design.md"), "# Test")
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir}
+    end
+
+    test "supports :rebuilding status", %{project_path: project_path} do
+      {:ok, run} = PipelineRuns.create(project_path, "docs/plans/test-design.md", [])
+
+      {:ok, updated} = PipelineRuns.update(project_path, run.id, %{status: :rebuilding})
+
+      assert updated.status == :rebuilding
+
+      # Verify it persists
+      {:ok, reloaded} = PipelineRuns.get(project_path, run.id)
+      assert reloaded.status == :rebuilding
+    end
+  end
+
   describe "list_available_designs/1" do
     test "returns design docs not yet run", %{project_path: project_path} do
       # Create docs/plans with design files

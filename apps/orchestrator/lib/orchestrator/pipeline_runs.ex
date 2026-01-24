@@ -10,7 +10,7 @@ defmodule Orchestrator.PipelineRuns do
             id: String.t(),
             design_doc: String.t(),
             started_at: DateTime.t(),
-            status: :running | :paused | :completed | :failed,
+            status: :running | :paused | :completed | :failed | :rebuilding,
             current_node: String.t() | nil,
             completed_nodes: [String.t()],
             max_workers: non_neg_integer()
