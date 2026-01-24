@@ -203,7 +203,8 @@ defmodule Orchestrator.Testing.SandboxProbe do
 
   defp receive_response(container_id, timeout) do
     receive do
-      {:sandbox_output, ^container_id, %{"type" => "assistant", "message" => %{"content" => content}}} ->
+      {:sandbox_output, ^container_id,
+       %{"type" => "assistant", "message" => %{"content" => content}}} ->
         # Extract text from content blocks
         text =
           content

@@ -124,7 +124,10 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       %{supervisor: supervisor, pubsub: ProbeTestPubSub}
     end
 
-    test "sends message and receives response via PubSub", %{supervisor: supervisor, pubsub: pubsub} do
+    test "sends message and receives response via PubSub", %{
+      supervisor: supervisor,
+      pubsub: pubsub
+    } do
       {:ok, probe} =
         SandboxProbe.spawn(
           supervisor: supervisor,
