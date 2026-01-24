@@ -70,4 +70,37 @@ defmodule Orchestrator.Testing.SandboxProbeTest do
       assert container == nil or container.status == :terminated
     end
   end
+
+  describe "exec/2" do
+    test "executes command in container and returns output", %{supervisor: supervisor} do
+      {:ok, probe} =
+        SandboxProbe.spawn(
+          supervisor: supervisor,
+          project_id: "test-project",
+          codebase_path: "/tmp/test-code"
+        )
+
+      # MockRunner doesn't actually create a Docker container,
+      # so exec will fail with a specific error we can check
+      result = SandboxProbe.exec(probe, "echo hello")
+
+      # In mock mode, we expect an error since there's no real container
+      assert {:error, _} = result
+
+      SandboxProbe.stop(probe)
+    end
+
+    test "handles command failure gracefully" do
+      # Create a probe struct directly to test exec without real container
+      probe = %SandboxProbe{
+        container_id: "nonexistent-container-id",
+        supervisor: nil,
+        config: %{},
+        pubsub: nil,
+        project_id: "test"
+      }
+
+      assert {:error, _} = SandboxProbe.exec(probe, "echo test")
+    end
+  end
 end

@@ -98,4 +98,24 @@ defmodule Orchestrator.Testing.SandboxProbe do
   def stop(%__MODULE__{supervisor: supervisor, container_id: container_id}) do
     SandboxSupervisor.stop_container(supervisor, container_id)
   end
+
+  @doc """
+  Executes a shell command inside the container and returns the output.
+
+  ## Examples
+
+      {:ok, output} = SandboxProbe.exec(probe, "ls -la ~/.claude/")
+      {:ok, env} = SandboxProbe.exec(probe, "env | grep CLAUDE")
+      {:ok, content} = SandboxProbe.exec(probe, "cat /project/.claude/skills/brainstorming/SKILL.md")
+  """
+  @spec exec(t(), String.t()) :: {:ok, String.t()} | {:error, term()}
+  def exec(%__MODULE__{container_id: container_id}, command) do
+    case System.cmd("docker", ["exec", container_id, "sh", "-c", command], stderr_to_stdout: true) do
+      {output, 0} -> {:ok, String.trim(output)}
+      {output, code} -> {:error, {:exit_code, code, output}}
+    end
+  rescue
+    e in ErlangError ->
+      {:error, {:system_error, e}}
+  end
 end
