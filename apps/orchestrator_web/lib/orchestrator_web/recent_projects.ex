@@ -14,7 +14,9 @@ defmodule OrchestratorWeb.RecentProjects do
           {:ok, projects} -> Enum.map(projects, &to_struct/1) |> Enum.reject(&is_nil/1)
           _ -> []
         end
-      _ -> []
+
+      _ ->
+        []
     end
   end
 
@@ -27,6 +29,18 @@ defmodule OrchestratorWeb.RecentProjects do
     updated =
       [new_project | Enum.reject(projects, &(&1.path == expanded_path))]
       |> Enum.take(20)
+
+    config_dir = config_dir()
+    File.mkdir_p!(config_dir)
+    File.write!(recent_file(), Jason.encode!(Enum.map(updated, &to_map/1)))
+    :ok
+  end
+
+  def remove(paths) when is_list(paths) do
+    projects = list()
+    paths_set = MapSet.new(paths)
+
+    updated = Enum.reject(projects, &(&1.path in paths_set))
 
     config_dir = config_dir()
     File.mkdir_p!(config_dir)

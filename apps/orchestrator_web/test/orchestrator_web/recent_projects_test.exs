@@ -3,7 +3,7 @@ defmodule OrchestratorWeb.RecentProjectsTest do
 
   alias OrchestratorWeb.RecentProjects
 
-  @test_config_dir System.tmp_dir!() |> Path.join("orchestrator_test_#{:rand.uniform(100000)}")
+  @test_config_dir System.tmp_dir!() |> Path.join("orchestrator_test_#{:rand.uniform(100_000)}")
 
   setup do
     File.mkdir_p!(@test_config_dir)
@@ -45,6 +45,38 @@ defmodule OrchestratorWeb.RecentProjectsTest do
       result = RecentProjects.list()
       assert length(result) == 2
       assert hd(result).path == "/home/user/project1"
+    end
+  end
+
+  describe "remove/1" do
+    test "removes specified paths from recent list" do
+      RecentProjects.add("/home/user/project1")
+      RecentProjects.add("/home/user/project2")
+      RecentProjects.add("/home/user/project3")
+
+      RecentProjects.remove(["/home/user/project1", "/home/user/project3"])
+
+      result = RecentProjects.list()
+      assert length(result) == 1
+      assert hd(result).path == "/home/user/project2"
+    end
+
+    test "handles removing non-existent paths gracefully" do
+      RecentProjects.add("/home/user/project1")
+
+      RecentProjects.remove(["/home/user/nonexistent"])
+
+      result = RecentProjects.list()
+      assert length(result) == 1
+    end
+
+    test "handles empty list" do
+      RecentProjects.add("/home/user/project1")
+
+      RecentProjects.remove([])
+
+      result = RecentProjects.list()
+      assert length(result) == 1
     end
   end
 end
