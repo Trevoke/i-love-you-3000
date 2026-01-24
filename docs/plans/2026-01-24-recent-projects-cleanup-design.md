@@ -22,13 +22,19 @@ Currently there's no way to remove them - they only age out when newer ones push
 **Edit mode toggle:** Pencil icon in panel header (right side). Clicking enters edit mode.
 
 **Edit mode:**
+- Header checkbox for select/deselect all (indeterminate when some selected)
 - Checkbox appears left of each project row
 - Clicking row toggles checkbox (doesn't navigate)
 - Header shows "N selected" count
 - Bottom action bar: "Cancel" and "Delete Selected" buttons
 - Delete button disabled until ≥1 selected
+- Open Project section remains functional (not blocked by edit mode)
 
 **Deletion:** Clicking "Delete Selected" removes checked projects and exits edit mode. No confirmation modal - explicit checkbox selection provides sufficient friction.
+
+**After deletion:**
+- Exits edit mode automatically
+- If all projects deleted, shows "No recent projects" empty state immediately
 
 ### Data Flow
 
@@ -87,6 +93,7 @@ end
 
 - `toggle_edit_mode` - Flip `:edit_mode`, clear `:selected_paths`
 - `toggle_project_selection` - Add/remove path from MapSet
+- `toggle_select_all` - Select all if any unselected, deselect all if all selected
 - `delete_selected` - Call `RecentProjects.remove/1`, refresh list, exit mode
 
 ### Visual Design
@@ -96,7 +103,14 @@ end
 - Muted gray, brightens on hover
 - Changes to "Done" in edit mode
 
-**Checkboxes:**
+**Header checkbox (select all):**
+- Appears left of "Recent Projects" title in edit mode
+- Unchecked: none selected
+- Checked: all selected
+- Indeterminate (-): some selected
+- Click toggles between all/none
+
+**Row checkboxes:**
 - Dark theme styling
 - Left of folder icon
 - Smooth transition on mode change
@@ -114,6 +128,10 @@ end
 
 1. Can enter edit mode via pencil icon
 2. Can select multiple projects via checkboxes
-3. Delete Selected removes all checked projects
-4. Cancel exits without changes
-5. Edit mode not visible when list is empty
+3. Can select/deselect all via header checkbox
+4. Header checkbox shows indeterminate state when some (not all) selected
+5. Delete Selected removes all checked projects and exits edit mode
+6. Cancel exits without changes
+7. Edit mode not visible when list is empty
+8. Deleting all projects shows empty state immediately
+9. Open Project section remains usable during edit mode
