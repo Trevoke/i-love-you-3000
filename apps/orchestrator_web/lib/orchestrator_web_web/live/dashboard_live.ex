@@ -119,28 +119,34 @@ defmodule OrchestratorWebWeb.DashboardLive do
       </header>
 
       <%!-- Main content --%>
-      <main class="flex-1 p-6 space-y-6">
-        <%!-- Pipeline Progress --%>
-        <.live_component
-          module={PipelineProgress}
-          id="pipeline-progress"
-          run={@pipeline_run}
-          items={dag_items(@project_path)}
-        />
+      <main class="flex-1 p-6">
+        <div class="flex gap-6 h-full">
+          <%!-- Pipeline Progress (smaller, left side) --%>
+          <div class="w-1/3 flex-shrink-0">
+            <.live_component
+              module={PipelineProgress}
+              id="pipeline-progress"
+              run={@pipeline_run}
+              items={dag_items(@project_path)}
+            />
+          </div>
 
-        <%!-- Activity Feed --%>
-        <.panel title="Activity">
-          <div :if={@activity == []} class="text-gray-400 italic">
-            No activity yet
+          <%!-- Activity Feed (larger, right side) --%>
+          <div class="flex-1">
+            <.panel title="Activity" class="h-full">
+              <div :if={@activity == []} class="text-gray-400 italic">
+                No activity yet
+              </div>
+              <div :if={@activity != []} class="space-y-2 overflow-y-auto" style="max-height: calc(100vh - 200px);">
+                <div :for={event <- @activity} class="text-sm font-mono">
+                  <span class="text-gray-500">{event.time}</span>
+                  <span class="text-cyan-400">[{event.agent}]</span>
+                  <span class="text-gray-300">{event.message}</span>
+                </div>
+              </div>
+            </.panel>
           </div>
-          <div :if={@activity != []} class="space-y-2 max-h-96 overflow-y-auto">
-            <div :for={event <- @activity} class="text-sm font-mono">
-              <span class="text-gray-500">{event.time}</span>
-              <span class="text-cyan-400">[{event.agent}]</span>
-              <span class="text-gray-300">{event.message}</span>
-            </div>
-          </div>
-        </.panel>
+        </div>
       </main>
 
       <%!-- Chat slide-out panel (always mounted, hidden when closed to preserve state) --%>
