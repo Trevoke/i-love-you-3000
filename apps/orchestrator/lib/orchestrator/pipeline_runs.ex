@@ -81,15 +81,19 @@ defmodule Orchestrator.PipelineRuns do
   end
 
   @doc """
-  Lists available design docs for pipeline runs (those not yet run).
+  Lists available design docs for pipeline runs.
+
+  Returns all design docs except those with active or completed runs.
+  Failed runs are allowed to be retried.
   """
   @spec list_available_designs(String.t()) :: [String.t()]
   def list_available_designs(project_path) do
     plans_dir = Path.join(project_path, "docs/plans")
 
-    # Get design docs that have already been run
-    already_run =
+    # Get design docs with active or completed runs (not failed - those can retry)
+    unavailable =
       load_runs(project_path)
+      |> Enum.filter(&(&1.status in [:running, :paused, :rebuilding, :completed]))
       |> Enum.map(& &1.design_doc)
       |> MapSet.new()
 
@@ -98,7 +102,7 @@ defmodule Orchestrator.PipelineRuns do
         files
         |> Enum.filter(&String.ends_with?(&1, "-design.md"))
         |> Enum.map(&"docs/plans/#{&1}")
-        |> Enum.reject(&MapSet.member?(already_run, &1))
+        |> Enum.reject(&MapSet.member?(unavailable, &1))
 
       {:error, _} ->
         []
