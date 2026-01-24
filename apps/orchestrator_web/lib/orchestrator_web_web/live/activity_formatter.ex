@@ -17,10 +17,31 @@ defmodule OrchestratorWebWeb.ActivityFormatter do
   def format_output(nil), do: "..."
   def format_output(msg) when map_size(msg) == 0, do: "..."
 
-  # User messages
-  def format_output(%{"type" => "user", "message" => %{"content" => content}}) do
-    text = extract_text_content(content)
-    "User: #{truncate(text, @max_preview_length)}"
+  # User messages - tool results (content blocks with type: "tool_result")
+  def format_output(%{"type" => "user", "message" => %{"content" => content}}) when is_list(content) do
+    # Check if this is a tool result
+    case List.first(content) do
+      %{"type" => "tool_result", "content" => result_content} ->
+        text = extract_tool_result_text(result_content)
+        "Result: #{truncate(text, @max_preview_length)}"
+
+      %{"type" => "text", "text" => _} ->
+        text = extract_text_content(content)
+        "User: #{truncate(text, @max_preview_length)}"
+
+      _ ->
+        text = extract_text_content(content)
+        "User: #{truncate(text, @max_preview_length)}"
+    end
+  end
+
+  def format_output(%{"type" => "user", "message" => %{"content" => content}}) when is_binary(content) do
+    "User: #{truncate(content, @max_preview_length)}"
+  end
+
+  # User messages - fallback
+  def format_output(%{"type" => "user"}) do
+    "User: ..."
   end
 
   # Assistant messages - check for tool use first
@@ -160,6 +181,22 @@ defmodule OrchestratorWebWeb.ActivityFormatter do
   end
 
   defp extract_text_content(_), do: ""
+
+  # Tool results can be string or list of content blocks
+  defp extract_tool_result_text(content) when is_binary(content), do: content
+
+  defp extract_tool_result_text(content) when is_list(content) do
+    content
+    |> Enum.map(fn
+      %{"type" => "text", "text" => text} -> text
+      %{"text" => text} -> text
+      _ -> ""
+    end)
+    |> Enum.join(" ")
+    |> String.trim()
+  end
+
+  defp extract_tool_result_text(_), do: ""
 
   defp truncate(text, max_length) when is_binary(text) do
     text = String.trim(text)
