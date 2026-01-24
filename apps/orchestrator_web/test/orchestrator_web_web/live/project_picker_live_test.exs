@@ -163,6 +163,40 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
       # Edit button should not be visible
       refute html =~ "phx-click=\"toggle_edit_mode\""
     end
+
+    test "clicking project row in edit mode toggles selection", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Click project to select it
+      view |> element("button[phx-click=toggle_project_selection]") |> render_click()
+
+      # Should show 1 selected
+      assert render(view) =~ "Delete Selected (1)"
+
+      # Click again to deselect
+      view |> element("button[phx-click=toggle_project_selection]") |> render_click()
+
+      # Should show 0 selected
+      assert render(view) =~ "Delete Selected (0)"
+    end
+
+    test "selected rows show visual highlight", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Select project
+      view |> element("button[phx-click=toggle_project_selection]") |> render_click()
+
+      # Should have selected styling (bg-gray-600 instead of hover:bg-gray-700)
+      assert render(view) =~ "bg-gray-600"
+    end
   end
 
   describe "directory browser" do

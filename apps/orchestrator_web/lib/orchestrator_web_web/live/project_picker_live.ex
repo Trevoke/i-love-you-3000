@@ -77,6 +77,20 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
      |> assign(:selected_paths, MapSet.new())}
   end
 
+  @impl true
+  def handle_event("toggle_project_selection", %{"path" => path}, socket) do
+    selected = socket.assigns.selected_paths
+
+    updated =
+      if MapSet.member?(selected, path) do
+        MapSet.delete(selected, path)
+      else
+        MapSet.put(selected, path)
+      end
+
+    {:noreply, assign(socket, :selected_paths, updated)}
+  end
+
   # Directory browser events
   @impl true
   def handle_event("open_browser", _params, socket) do
@@ -196,18 +210,38 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
               No recent projects
             </div>
             <div :if={@projects != []} class="space-y-2">
-              <button
-                :for={project <- @projects}
-                phx-click="select_project"
-                phx-value-name={Path.basename(project.path)}
-                class="w-full text-left px-4 py-3 rounded-lg hover:bg-gray-700 transition-colors flex justify-between items-center"
-              >
-                <span class="flex items-center gap-2">
-                  <span class="text-gray-400">📁</span>
-                  <span class="text-gray-100">{Path.basename(project.path)}</span>
-                </span>
-                <span class="text-gray-500 text-sm">{format_timestamp(project.timestamp)}</span>
-              </button>
+              <%= if @edit_mode do %>
+                <button
+                  :for={project <- @projects}
+                  phx-click="toggle_project_selection"
+                  phx-value-path={project.path}
+                  class={"w-full text-left px-4 py-3 rounded-lg transition-colors flex justify-between items-center #{if MapSet.member?(@selected_paths, project.path), do: "bg-gray-600", else: "hover:bg-gray-700"}"}
+                >
+                  <span class="flex items-center gap-2">
+                    <span class={"w-4 h-4 border rounded mr-2 flex items-center justify-center #{if MapSet.member?(@selected_paths, project.path), do: "bg-blue-500 border-blue-500", else: "border-gray-500"}"}>
+                      <%= if MapSet.member?(@selected_paths, project.path) do %>
+                        <span class="text-white text-xs">✓</span>
+                      <% end %>
+                    </span>
+                    <span class="text-gray-400">📁</span>
+                    <span class="text-gray-100">{Path.basename(project.path)}</span>
+                  </span>
+                  <span class="text-gray-500 text-sm">{format_timestamp(project.timestamp)}</span>
+                </button>
+              <% else %>
+                <button
+                  :for={project <- @projects}
+                  phx-click="select_project"
+                  phx-value-name={Path.basename(project.path)}
+                  class="w-full text-left px-4 py-3 rounded-lg hover:bg-gray-700 transition-colors flex justify-between items-center"
+                >
+                  <span class="flex items-center gap-2">
+                    <span class="text-gray-400">📁</span>
+                    <span class="text-gray-100">{Path.basename(project.path)}</span>
+                  </span>
+                  <span class="text-gray-500 text-sm">{format_timestamp(project.timestamp)}</span>
+                </button>
+              <% end %>
             </div>
           </div>
           <div :if={@edit_mode} class="px-4 py-3 border-t border-gray-700 flex items-center justify-between">
@@ -222,7 +256,7 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
               class="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm disabled:opacity-50"
               disabled={MapSet.size(@selected_paths) == 0}
             >
-              Delete Selected
+              Delete Selected ({MapSet.size(@selected_paths)})
             </button>
           </div>
         </div>
