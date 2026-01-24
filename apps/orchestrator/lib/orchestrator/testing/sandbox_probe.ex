@@ -1,0 +1,84 @@
+# apps/orchestrator/lib/orchestrator/testing/sandbox_probe.ex
+defmodule Orchestrator.Testing.SandboxProbe do
+  @moduledoc """
+  Interactive observability tooling for debugging sandbox behavior.
+
+  Allows Claude (via project_eval) to spawn sandboxes, interact with them,
+  and verify they have the correct configuration and behavior.
+
+  ## Example
+
+      {:ok, probe} = SandboxProbe.spawn(
+        supervisor: Orchestrator.SandboxSupervisor,
+        project_id: "my-project",
+        codebase_path: "/path/to/project"
+      )
+
+      {:ok, response} = SandboxProbe.chat(probe, "What skills do you have?")
+      :ok = SandboxProbe.stop(probe)
+  """
+
+  alias Orchestrator.SandboxSupervisor
+
+  defstruct [:container_id, :supervisor, :config, :pubsub, :project_id]
+
+  @doc """
+  Spawns a new sandbox and returns a probe for interacting with it.
+
+  ## Options
+
+    * `:supervisor` - The SandboxSupervisor to use (required)
+    * `:project_id` - Project identifier (required)
+    * `:codebase_path` - Path to the project codebase (required)
+    * `:agent_config` - Agent config name to load (optional)
+    * `:skills` - List of skill names to load (optional)
+    * `:pubsub` - Phoenix PubSub for receiving responses (optional)
+  """
+  @spec spawn(keyword()) :: {:ok, t()} | {:error, term()}
+  def spawn(opts) do
+    supervisor = Keyword.fetch!(opts, :supervisor)
+    project_id = Keyword.fetch!(opts, :project_id)
+    codebase_path = Keyword.fetch!(opts, :codebase_path)
+    agent_config = Keyword.get(opts, :agent_config)
+    pubsub = Keyword.get(opts, :pubsub)
+
+    spawn_opts = [
+      project_id: project_id,
+      codebase_path: codebase_path,
+      initial_message: "You are being probed for testing. Respond with 'ready' when initialized.",
+      agent_config: agent_config,
+      env: []
+    ]
+
+    config = %{
+      project_id: project_id,
+      codebase_path: codebase_path,
+      agent_config: agent_config,
+      skills: Keyword.get(opts, :skills, [])
+    }
+
+    case SandboxSupervisor.spawn_lead(supervisor, spawn_opts) do
+      {:ok, container} ->
+        probe = %__MODULE__{
+          container_id: container.id,
+          supervisor: supervisor,
+          config: config,
+          pubsub: pubsub,
+          project_id: project_id
+        }
+
+        {:ok, probe}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @type t :: %__MODULE__{
+          container_id: String.t(),
+          supervisor: GenServer.server(),
+          config: map(),
+          pubsub: atom() | nil,
+          project_id: String.t()
+        }
+end
