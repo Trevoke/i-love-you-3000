@@ -17,8 +17,10 @@ config :phoenix, :plug_init_mode, :runtime
 config :phoenix,
   sort_verified_routes_query_params: true
 
-# Use mock runner in tests
-config :orchestrator, :sandbox_runner, Orchestrator.Sandbox.MockRunner
+# Use mock runner in tests and disable pubsub (orchestrator_web isn't started)
+config :orchestrator,
+  sandbox_runner: Orchestrator.Sandbox.MockRunner,
+  pubsub: nil
 
 # Skip seeding in tests to avoid filesystem issues
 config :orchestrator_web, :skip_seeding, true
