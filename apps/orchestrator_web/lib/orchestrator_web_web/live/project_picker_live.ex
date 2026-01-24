@@ -107,6 +107,21 @@ defmodule OrchestratorWebWeb.ProjectPickerLive do
     {:noreply, assign(socket, :selected_paths, updated)}
   end
 
+  @impl true
+  def handle_event("delete_selected", _params, socket) do
+    selected = socket.assigns.selected_paths
+    paths_to_remove = MapSet.to_list(selected)
+
+    RecentProjects.remove(paths_to_remove)
+    projects = RecentProjects.list()
+
+    {:noreply,
+     socket
+     |> assign(:projects, projects)
+     |> assign(:edit_mode, false)
+     |> assign(:selected_paths, MapSet.new())}
+  end
+
   # Directory browser events
   @impl true
   def handle_event("open_browser", _params, socket) do

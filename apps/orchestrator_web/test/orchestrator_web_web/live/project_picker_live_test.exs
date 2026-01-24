@@ -230,6 +230,51 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
       # Should show 0 selected
       assert render(view) =~ "Delete Selected (0)"
     end
+
+    test "delete_selected removes projects and exits edit mode", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      OrchestratorWeb.RecentProjects.add("/home/user/project2")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Select first project
+      view |> element("button[phx-value-path=\"/home/user/project1\"]") |> render_click()
+
+      # Delete selected
+      view |> element("button[phx-click=delete_selected]") |> render_click()
+
+      # Should exit edit mode
+      html = render(view)
+      refute html =~ "Cancel"
+      refute html =~ "Delete Selected"
+
+      # project1 should be gone, project2 should remain
+      refute html =~ "project1"
+      assert html =~ "project2"
+    end
+
+    test "deleting all projects shows empty state", %{conn: conn} do
+      OrchestratorWeb.RecentProjects.add("/home/user/project1")
+      {:ok, view, _html} = live(conn, "/")
+
+      # Enter edit mode
+      view |> element("button[phx-click=toggle_edit_mode]") |> render_click()
+
+      # Select all
+      view |> element("input[phx-click=toggle_select_all]") |> render_click()
+
+      # Delete selected
+      view |> element("button[phx-click=delete_selected]") |> render_click()
+
+      # Should show empty state
+      html = render(view)
+      assert html =~ "No recent projects"
+
+      # Edit button should not be visible
+      refute html =~ "✎"
+    end
   end
 
   describe "directory browser" do
