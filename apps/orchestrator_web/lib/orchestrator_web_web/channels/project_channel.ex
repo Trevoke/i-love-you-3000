@@ -51,6 +51,7 @@ defmodule OrchestratorWebWeb.ProjectChannel do
       agent_id: container.id,
       type: to_string(container.type)
     })
+
     {:noreply, socket}
   end
 

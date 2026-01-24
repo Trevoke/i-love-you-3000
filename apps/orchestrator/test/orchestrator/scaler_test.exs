@@ -40,7 +40,10 @@ defmodule Orchestrator.ScalerTest do
 
     test "returns 0 when at capacity" do
       ready_beads = [%Bead{id: "bd-1", status: :pending, blocked_by: []}]
-      running_workers = for i <- 1..5, do: %Container{id: "w-#{i}", type: :worker, status: :running}
+
+      running_workers =
+        for i <- 1..5, do: %Container{id: "w-#{i}", type: :worker, status: :running}
+
       max_workers = 5
 
       assert 0 == Scaler.compute_needed_workers(ready_beads, running_workers, max_workers)

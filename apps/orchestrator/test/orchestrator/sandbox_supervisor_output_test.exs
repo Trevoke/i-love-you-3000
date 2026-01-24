@@ -11,7 +11,9 @@ defmodule Orchestrator.SandboxSupervisorOutputTest do
 
     test "strips ANSI escape codes before parsing" do
       input = ~s|\e[32m{"type":"init","session_id":"abc"}\e[0m|
-      assert {:ok, %{"type" => "init", "session_id" => "abc"}} = SandboxSupervisor.parse_ndjson_output(input)
+
+      assert {:ok, %{"type" => "init", "session_id" => "abc"}} =
+               SandboxSupervisor.parse_ndjson_output(input)
     end
 
     test "returns error for non-JSON output" do

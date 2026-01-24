@@ -41,7 +41,13 @@ defmodule OrchestratorWebWeb.Components.ChatPanelTest do
           project_name: "test-project",
           lead_container: nil,
           lead_active: false,
-          messages: [%{role: :assistant, content: "Try this:\n```elixir\nIO.puts(\"hi\")\n```", time: "12:00:00"}]
+          messages: [
+            %{
+              role: :assistant,
+              content: "Try this:\n```elixir\nIO.puts(\"hi\")\n```",
+              time: "12:00:00"
+            }
+          ]
         )
 
       # Should render code block with <pre> and <code>
@@ -56,7 +62,9 @@ defmodule OrchestratorWebWeb.Components.ChatPanelTest do
           project_name: "test-project",
           lead_container: nil,
           lead_active: false,
-          messages: [%{role: :lead, content: "Check [this link](https://example.com)", time: "12:00:00"}]
+          messages: [
+            %{role: :lead, content: "Check [this link](https://example.com)", time: "12:00:00"}
+          ]
         )
 
       # Should render link as <a> tag

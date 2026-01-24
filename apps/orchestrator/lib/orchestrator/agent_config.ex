@@ -14,7 +14,14 @@ defmodule Orchestrator.AgentConfig do
           on_failure_prompt: String.t() | nil
         }
 
-  defstruct [:name, :type, :system_prompt, :on_failure_prompt, skills: [], requires_approval: false]
+  defstruct [
+    :name,
+    :type,
+    :system_prompt,
+    :on_failure_prompt,
+    skills: [],
+    requires_approval: false
+  ]
 
   @doc """
   Returns the orchestrator directory for a project.
@@ -123,7 +130,12 @@ defmodule Orchestrator.AgentConfig do
     }
 
     map = if config.requires_approval, do: Map.put(map, "requires_approval", true), else: map
-    map = if config.on_failure_prompt, do: Map.put(map, "on_failure_prompt", config.on_failure_prompt), else: map
+
+    map =
+      if config.on_failure_prompt,
+        do: Map.put(map, "on_failure_prompt", config.on_failure_prompt),
+        else: map
+
     map
   end
 end

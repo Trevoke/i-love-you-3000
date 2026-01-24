@@ -101,11 +101,17 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
   describe "stop confirmation flow integration" do
     setup do
-      test_base_dir = Path.join(System.tmp_dir!(), "pipeline_stop_test_#{System.unique_integer([:positive])}")
+      test_base_dir =
+        Path.join(System.tmp_dir!(), "pipeline_stop_test_#{System.unique_integer([:positive])}")
+
       project_dir = Path.join(test_base_dir, "test-project")
 
       File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
-      File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
+
+      File.write!(
+        Path.join(project_dir, ".i-love-you-3000/dag.json"),
+        ~s({"nodes":[],"edges":[]})
+      )
 
       Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 

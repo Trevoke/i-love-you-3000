@@ -75,10 +75,11 @@ defmodule Orchestrator.PipelineExecutor do
     req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
 
     # Read existing content
-    existing = case File.read(req_path) do
-      {:ok, content} -> content
-      {:error, _} -> "# Requirements\n"
-    end
+    existing =
+      case File.read(req_path) do
+        {:ok, content} -> content
+        {:error, _} -> "# Requirements\n"
+      end
 
     # Append the missing tool with context
     comment = if context != "", do: " (#{context})", else: ""
@@ -134,8 +135,10 @@ defmodule Orchestrator.PipelineExecutor do
           {:ok, data} -> {:ok, data}
           {:error, reason} -> {:error, {:invalid_json, reason}}
         end
+
       {:error, :enoent} ->
         {:error, :not_found}
+
       {:error, reason} ->
         {:error, reason}
     end
@@ -205,6 +208,7 @@ defmodule Orchestrator.PipelineExecutor do
       active_workers: state.active_workers,
       pending_beads: state.pending_beads
     }
+
     {:reply, public_state, state}
   end
 
@@ -264,6 +268,7 @@ defmodule Orchestrator.PipelineExecutor do
     else
       # Pipeline complete
       completed = [state.current_node | state.completed_nodes]
+
       PipelineRuns.update(state.project_path, state.run_id, %{
         status: :completed,
         current_node: nil,
@@ -277,19 +282,25 @@ defmodule Orchestrator.PipelineExecutor do
 
   # Handle worker completion during fan-out mode
   @impl true
-  def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
-                  %{status: :fan_out} = state) do
+  def handle_info(
+        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
+        %{status: :fan_out} = state
+      ) do
     # Find which bead this worker was handling
     case find_bead_by_container(state.active_workers, agent_id) do
       {:ok, bead_id} ->
         handle_bead_completion(state, bead_id, agent_id)
+
       :error ->
         {:noreply, state}
     end
   end
 
   @impl true
-  def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}}, state)
+  def handle_info(
+        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
+        state
+      )
       when agent_id == state.current_agent_id do
     # Agent completed successfully - capture output
     node_outputs = capture_node_output(state)
@@ -331,7 +342,8 @@ defmodule Orchestrator.PipelineExecutor do
 
   @impl true
   def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => subtype}}, state)
-      when agent_id == state.current_agent_id and subtype in ["error_max_turns", "error_during_execution"] do
+      when agent_id == state.current_agent_id and
+             subtype in ["error_max_turns", "error_during_execution"] do
     # Agent failed - check for failure prompt
     handle_agent_failure(state, subtype)
   end
@@ -410,10 +422,11 @@ defmodule Orchestrator.PipelineExecutor do
         # Spawn workers for initial batch
         active_workers = spawn_bead_workers(state, to_start)
 
-        new_state = %{state |
-          active_workers: active_workers,
-          pending_beads: pending,
-          status: :fan_out
+        new_state = %{
+          state
+          | active_workers: active_workers,
+            pending_beads: pending,
+            status: :fan_out
         }
 
         {:noreply, new_state}
@@ -454,6 +467,7 @@ defmodule Orchestrator.PipelineExecutor do
       {:ok, container} ->
         broadcast_state_change(state, {:worker_started, bead_id})
         {:ok, container.id}
+
       {:error, reason} ->
         {:error, reason}
     end
@@ -474,22 +488,26 @@ defmodule Orchestrator.PipelineExecutor do
     completed = [bead_id | state.completed_nodes]
 
     # Start next pending bead if any
-    {active, pending} = case state.pending_beads do
-      [next_bead | rest] ->
-        case spawn_bead_worker(state, next_bead) do
-          {:ok, new_container_id} ->
-            {Map.put(active, next_bead, new_container_id), rest}
-          {:error, _} ->
-            {active, rest}
-        end
-      [] ->
-        {active, []}
-    end
+    {active, pending} =
+      case state.pending_beads do
+        [next_bead | rest] ->
+          case spawn_bead_worker(state, next_bead) do
+            {:ok, new_container_id} ->
+              {Map.put(active, next_bead, new_container_id), rest}
 
-    new_state = %{state |
-      active_workers: active,
-      pending_beads: pending,
-      completed_nodes: completed
+            {:error, _} ->
+              {active, rest}
+          end
+
+        [] ->
+          {active, []}
+      end
+
+    new_state = %{
+      state
+      | active_workers: active,
+        pending_beads: pending,
+        completed_nodes: completed
     }
 
     # Check if all beads done
@@ -527,7 +545,11 @@ defmodule Orchestrator.PipelineExecutor do
         case detect_missing_tool(output) do
           {:missing_tool, _, _} = missing_info ->
             # Store the missing tool info for the caller to handle
-            Map.put(state.node_outputs, state.current_node, Map.put(output, :_missing_tool, missing_info))
+            Map.put(
+              state.node_outputs,
+              state.current_node,
+              Map.put(output, :_missing_tool, missing_info)
+            )
 
           nil ->
             Map.put(state.node_outputs, state.current_node, output)
@@ -543,6 +565,11 @@ defmodule Orchestrator.PipelineExecutor do
 
   defp broadcast_state_change(state, event) do
     project_id = Path.basename(state.project_path)
-    Phoenix.PubSub.broadcast(state.pubsub, "pipeline:#{project_id}", {:pipeline_event, state.run_id, event})
+
+    Phoenix.PubSub.broadcast(
+      state.pubsub,
+      "pipeline:#{project_id}",
+      {:pipeline_event, state.run_id, event}
+    )
   end
 end

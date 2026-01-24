@@ -51,12 +51,13 @@ defmodule OrchestratorTui.WsClient do
   def decode_message(raw) do
     case Jason.decode(raw) do
       {:ok, %{"topic" => topic, "event" => event, "payload" => payload} = data} ->
-        {:ok, %Message{
-          topic: topic,
-          event: event,
-          payload: payload,
-          ref: data["ref"]
-        }}
+        {:ok,
+         %Message{
+           topic: topic,
+           event: event,
+           payload: payload,
+           ref: data["ref"]
+         }}
 
       {:ok, _} ->
         {:error, :invalid_format}

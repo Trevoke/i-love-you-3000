@@ -146,9 +146,12 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
       # Remove fan_out marker
       String.starts_with?(id, "fan_out_") ->
         node_id = String.replace_prefix(id, "fan_out_", "")
-        edges = Enum.map(dag.edges, fn edge ->
-          if edge.from == node_id, do: %{edge | fan_out: false}, else: edge
-        end)
+
+        edges =
+          Enum.map(dag.edges, fn edge ->
+            if edge.from == node_id, do: %{edge | fan_out: false}, else: edge
+          end)
+
         dag = %{dag | edges: edges}
         DAG.save(socket.assigns.project_path, dag)
         items = DAG.list_items(dag)
@@ -157,9 +160,12 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
       # Remove fan_in marker
       String.starts_with?(id, "fan_in_") ->
         node_id = String.replace_prefix(id, "fan_in_", "")
-        edges = Enum.map(dag.edges, fn edge ->
-          if edge.from == node_id, do: %{edge | fan_in: false}, else: edge
-        end)
+
+        edges =
+          Enum.map(dag.edges, fn edge ->
+            if edge.from == node_id, do: %{edge | fan_in: false}, else: edge
+          end)
+
         dag = %{dag | edges: edges}
         DAG.save(socket.assigns.project_path, dag)
         items = DAG.list_items(dag)

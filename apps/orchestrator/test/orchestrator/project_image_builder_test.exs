@@ -5,7 +5,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
   alias Orchestrator.SandboxSupervisor
 
   setup do
-    test_dir = Path.join(System.tmp_dir!(), "proj_builder_test_#{System.unique_integer([:positive])}")
+    test_dir =
+      Path.join(System.tmp_dir!(), "proj_builder_test_#{System.unique_integer([:positive])}")
+
     File.mkdir_p!(Path.join(test_dir, ".i-love-you-3000"))
 
     on_exit(fn -> File.rm_rf!(test_dir) end)
@@ -23,23 +25,29 @@ defmodule Orchestrator.ProjectImageBuilderTest do
   describe "spawn_and_wait_for_agent/3" do
     setup %{project_path: project_path} do
       # Start a supervisor with MockRunner for testing
-      {:ok, sup} = SandboxSupervisor.start_link(
-        name: nil,
-        runner: Orchestrator.Sandbox.MockRunner
-      )
+      {:ok, sup} =
+        SandboxSupervisor.start_link(
+          name: nil,
+          runner: Orchestrator.Sandbox.MockRunner
+        )
+
       on_exit(fn -> if Process.alive?(sup), do: GenServer.stop(sup) end)
       %{supervisor: sup, project_path: project_path}
     end
 
-    test "spawns image builder agent and returns :ok on success", %{supervisor: sup, project_path: project_path} do
+    test "spawns image builder agent and returns :ok on success", %{
+      supervisor: sup,
+      project_path: project_path
+    } do
       # Spawn a task to run spawn_and_wait_for_agent which will poll for completion
-      task = Task.async(fn ->
-        ProjectImageBuilder.spawn_and_wait_for_agent(
-          sup,
-          project_path,
-          "Write a test Dockerfile"
-        )
-      end)
+      task =
+        Task.async(fn ->
+          ProjectImageBuilder.spawn_and_wait_for_agent(
+            sup,
+            project_path,
+            "Write a test Dockerfile"
+          )
+        end)
 
       # Give it time to spawn the container
       Process.sleep(100)
@@ -64,13 +72,14 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
 
     test "returns error when agent fails", %{supervisor: sup, project_path: project_path} do
-      task = Task.async(fn ->
-        ProjectImageBuilder.spawn_and_wait_for_agent(
-          sup,
-          project_path,
-          "Write a test Dockerfile"
-        )
-      end)
+      task =
+        Task.async(fn ->
+          ProjectImageBuilder.spawn_and_wait_for_agent(
+            sup,
+            project_path,
+            "Write a test Dockerfile"
+          )
+        end)
 
       # Give it time to spawn the container
       Process.sleep(100)
@@ -88,12 +97,13 @@ defmodule Orchestrator.ProjectImageBuilderTest do
 
     test "returns error on timeout", %{supervisor: sup, project_path: project_path} do
       # Use a very short timeout to test timeout behavior
-      result = ProjectImageBuilder.spawn_and_wait_for_agent(
-        sup,
-        project_path,
-        "Write a test Dockerfile",
-        timeout: 50
-      )
+      result =
+        ProjectImageBuilder.spawn_and_wait_for_agent(
+          sup,
+          project_path,
+          "Write a test Dockerfile",
+          timeout: 50
+        )
 
       # Container stays in :running state, so it should timeout
       assert result == {:error, :timeout}
@@ -150,7 +160,14 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
 
     test "includes previous error when present", %{project_path: project_path} do
-      context = %{requirements: "", claude_md: "", agents_md: "", hooks_config: %{}, hook_scripts: %{}}
+      context = %{
+        requirements: "",
+        claude_md: "",
+        agents_md: "",
+        hooks_config: %{},
+        hook_scripts: %{}
+      }
+
       error = "E: Package 'emacs' has no installation candidate"
 
       prompt = ProjectImageBuilder.build_prompt(project_path, context, error)

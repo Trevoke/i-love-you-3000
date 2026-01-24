@@ -11,12 +11,13 @@ defmodule OrchestratorWebWeb.AgentChannel do
     agent_id = socket.assigns[:agent_id]
 
     case Orchestrator.SandboxSupervisor.send_to_lead(
-      Orchestrator.SandboxSupervisor,
-      agent_id,
-      cmd
-    ) do
+           Orchestrator.SandboxSupervisor,
+           agent_id,
+           cmd
+         ) do
       :ok ->
         {:reply, {:ok, %{status: "command_sent"}}, socket}
+
       {:error, reason} ->
         {:reply, {:error, %{reason: inspect(reason)}}, socket}
     end

@@ -38,10 +38,14 @@ defmodule Orchestrator.Sandbox.PortRunner do
 
       docker_path ->
         Logger.info("Spawning PTY: #{docker_path} #{Enum.join(args, " ")}")
+
         try do
           # ExPTY expects anonymous functions, not MFA tuples
           on_data_fn = fn _expty, _pid, data ->
-            Logger.info("PTY callback: received #{byte_size(data)} bytes, sending to #{inspect(owner)}")
+            Logger.info(
+              "PTY callback: received #{byte_size(data)} bytes, sending to #{inspect(owner)}"
+            )
+
             send(owner, {:pty_data, ref, data})
           end
 
@@ -51,11 +55,12 @@ defmodule Orchestrator.Sandbox.PortRunner do
           end
 
           case ExPTY.spawn(docker_path, args,
-            on_data: on_data_fn,
-            on_exit: on_exit_fn
-          ) do
+                 on_data: on_data_fn,
+                 on_exit: on_exit_fn
+               ) do
             {:ok, pty} ->
               Logger.info("PTY spawned successfully")
+
               state = %__MODULE__{
                 pty: pty,
                 ref: ref,
@@ -203,5 +208,4 @@ defmodule Orchestrator.Sandbox.PortRunner do
 
     {"docker", sandbox_args ++ claude_args}
   end
-
 end

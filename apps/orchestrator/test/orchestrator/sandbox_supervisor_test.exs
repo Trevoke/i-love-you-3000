@@ -5,25 +5,29 @@ defmodule Orchestrator.SandboxSupervisorTest do
   alias Orchestrator.Sandbox.MockRunner
 
   setup do
-    {:ok, pid} = SandboxSupervisor.start_link(
-      name: :test_sandbox_sup,
-      runner: MockRunner
-    )
+    {:ok, pid} =
+      SandboxSupervisor.start_link(
+        name: :test_sandbox_sup,
+        runner: MockRunner
+      )
+
     on_exit(fn ->
       if Process.alive?(pid), do: GenServer.stop(pid)
     end)
+
     %{supervisor: pid}
   end
 
   describe "spawn_worker/3" do
     test "spawns a worker container for a bead", %{supervisor: sup} do
-      assert {:ok, container} = SandboxSupervisor.spawn_worker(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        bead_id: "bd-123",
-        bead_title: "Implement feature X"
-      )
+      assert {:ok, container} =
+               SandboxSupervisor.spawn_worker(
+                 sup,
+                 project_id: "test-project",
+                 codebase_path: "/tmp/code",
+                 bead_id: "bd-123",
+                 bead_title: "Implement feature X"
+               )
 
       assert container.type == :worker
       assert container.current_bead == "bd-123"
@@ -33,25 +37,28 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "spawn_lead/2" do
     test "spawns a lead container for user chat", %{supervisor: sup} do
-      assert {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello, let's plan a feature"
-      )
+      assert {:ok, container} =
+               SandboxSupervisor.spawn_lead(
+                 sup,
+                 project_id: "test-project",
+                 codebase_path: "/tmp/code",
+                 initial_message: "Hello, let's plan a feature"
+               )
 
       assert container.type == :lead
       assert container.status == :running
     end
 
     test "passes volumes from agent config", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello",
-        agent_config: nil  # nil means no volumes from config
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello",
+          # nil means no volumes from config
+          agent_config: nil
+        )
 
       # Get the sandbox ref from container ID to check opts
       # The sandbox_refs map stores {container_id => ref}
@@ -68,12 +75,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
     end
 
     test "records initial message in container", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello, let's plan a feature"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello, let's plan a feature"
+        )
 
       {:ok, retrieved} = SandboxSupervisor.get_container(sup, container.id)
       assert length(retrieved.messages) == 1
@@ -83,27 +91,34 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
     test "resumes most recent session for same project if exists", %{supervisor: sup} do
       # Spawn first lead, get its session_id
-      {:ok, first_container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "First message"
-      )
+      {:ok, first_container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "First message"
+        )
 
       # Simulate that the first container received a session_id and was saved
       # We need to set session_id on the container
       state = :sys.get_state(sup)
-      first_with_session = %{Map.fetch!(state.containers, first_container.id) | session_id: "existing-session-123"}
+
+      first_with_session = %{
+        Map.fetch!(state.containers, first_container.id)
+        | session_id: "existing-session-123"
+      }
+
       updated_containers = Map.put(state.containers, first_container.id, first_with_session)
       :sys.replace_state(sup, fn s -> %{s | containers: updated_containers} end)
 
       # Spawn second lead for same project - should resume existing session
-      {:ok, second_container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Second message"
-      )
+      {:ok, second_container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Second message"
+        )
 
       # Second container should have the same session_id (resumed)
       opts = get_runner_opts_for_container(sup, second_container.id)
@@ -111,12 +126,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
     end
 
     test "starts fresh session when no previous lead exists", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "brand-new-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "brand-new-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello"
+        )
 
       opts = get_runner_opts_for_container(sup, container.id)
       assert opts[:resume_session] == nil
@@ -133,12 +149,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "send_to_lead/3" do
     test "sends message to running lead", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello"
+        )
 
       assert :ok = SandboxSupervisor.send_to_lead(sup, container.id, "Follow up message")
     end
@@ -146,12 +163,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "stop_container/2" do
     test "stops a running container", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello"
+        )
 
       assert :ok = SandboxSupervisor.stop_container(sup, container.id)
     end
@@ -159,8 +177,20 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "list_containers/1" do
     test "lists all containers", %{supervisor: sup} do
-      {:ok, _} = SandboxSupervisor.spawn_lead(sup, project_id: "p1", codebase_path: "/tmp", initial_message: "Hi")
-      {:ok, _} = SandboxSupervisor.spawn_worker(sup, project_id: "p1", codebase_path: "/tmp", bead_id: "bd-1", bead_title: "Task")
+      {:ok, _} =
+        SandboxSupervisor.spawn_lead(sup,
+          project_id: "p1",
+          codebase_path: "/tmp",
+          initial_message: "Hi"
+        )
+
+      {:ok, _} =
+        SandboxSupervisor.spawn_worker(sup,
+          project_id: "p1",
+          codebase_path: "/tmp",
+          bead_id: "bd-1",
+          bead_title: "Task"
+        )
 
       containers = SandboxSupervisor.list_containers(sup)
       assert length(containers) == 2
@@ -169,12 +199,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "spawn_image_builder/2" do
     test "spawns an image builder container", %{supervisor: sup} do
-      assert {:ok, container} = SandboxSupervisor.spawn_image_builder(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        acceptance_criteria: "Install Node.js 20 and pnpm"
-      )
+      assert {:ok, container} =
+               SandboxSupervisor.spawn_image_builder(
+                 sup,
+                 project_id: "test-project",
+                 codebase_path: "/tmp/code",
+                 acceptance_criteria: "Install Node.js 20 and pnpm"
+               )
 
       assert container.type == :image_builder
       assert container.acceptance_criteria == "Install Node.js 20 and pnpm"
@@ -184,12 +215,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "get_container/2" do
     test "retrieves a container by ID", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello"
+        )
 
       assert {:ok, retrieved} = SandboxSupervisor.get_container(sup, container.id)
       assert retrieved.id == container.id
@@ -203,7 +235,8 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "error cases" do
     test "send_to_lead/3 returns error when container does not exist", %{supervisor: sup} do
-      assert {:error, :not_found} = SandboxSupervisor.send_to_lead(sup, "nonexistent-id", "message")
+      assert {:error, :not_found} =
+               SandboxSupervisor.send_to_lead(sup, "nonexistent-id", "message")
     end
 
     test "stop_container/2 returns error when container does not exist", %{supervisor: sup} do
@@ -213,14 +246,15 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "spawn_worker with project image" do
     test "uses explicitly provided image option", %{supervisor: sup} do
-      {:ok, container} = SandboxSupervisor.spawn_worker(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        bead_id: "bd-123",
-        bead_title: "Test task",
-        image: "custom-image"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          bead_id: "bd-123",
+          bead_title: "Test task",
+          image: "custom-image"
+        )
 
       assert container.type == :worker
 
@@ -229,16 +263,19 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert opts[:image] == "custom-image"
     end
 
-    test "auto-selects project image via image_for_project when no explicit image", %{supervisor: sup} do
+    test "auto-selects project image via image_for_project when no explicit image", %{
+      supervisor: sup
+    } do
       # This test verifies that when no image is explicitly provided,
       # spawn_worker calls ImageManager.image_for_project to auto-select
-      {:ok, container} = SandboxSupervisor.spawn_worker(
-        sup,
-        project_id: "no-custom-image-project",
-        codebase_path: "/tmp/code",
-        bead_id: "bd-456",
-        bead_title: "Another task"
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "no-custom-image-project",
+          codebase_path: "/tmp/code",
+          bead_id: "bd-456",
+          bead_title: "Another task"
+        )
 
       assert container.type == :worker
 
@@ -256,13 +293,15 @@ defmodule Orchestrator.SandboxSupervisorTest do
       # Note: This test requires setting up a temp base_dir for AgentConfig
       # For simplicity, we'll test that the opts include expected fields
 
-      {:ok, container} = SandboxSupervisor.spawn_lead(
-        sup,
-        project_id: "test-project",
-        codebase_path: "/tmp/code",
-        initial_message: "Hello",
-        agent_config: nil  # nil means use defaults
-      )
+      {:ok, container} =
+        SandboxSupervisor.spawn_lead(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          initial_message: "Hello",
+          # nil means use defaults
+          agent_config: nil
+        )
 
       assert container.type == :lead
     end

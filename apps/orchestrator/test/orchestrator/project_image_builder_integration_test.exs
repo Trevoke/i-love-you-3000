@@ -12,7 +12,9 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
   alias Orchestrator.Sandbox.ImageManager
 
   setup do
-    test_dir = Path.join(System.tmp_dir!(), "integration_test_#{System.unique_integer([:positive])}")
+    test_dir =
+      Path.join(System.tmp_dir!(), "integration_test_#{System.unique_integer([:positive])}")
+
     project_name = "integration-test-#{System.unique_integer([:positive])}"
 
     File.mkdir_p!(Path.join(test_dir, ".i-love-you-3000"))
@@ -26,6 +28,7 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
     - curl
     - jq
     """
+
     File.write!(Path.join(test_dir, "docs/plans/test-plan.md"), plan_content)
 
     # For this integration test, we pre-create a simple Dockerfile
@@ -34,12 +37,15 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
     FROM orchestrator-agent
     RUN echo "test project image for #{project_name}"
     """
+
     File.write!(Path.join(test_dir, ".i-love-you-3000/Dockerfile"), dockerfile_content)
 
     on_exit(fn ->
       File.rm_rf!(test_dir)
       # Cleanup image
-      System.cmd("docker", ["rmi", "-f", ImageManager.project_image_name(project_name)], stderr_to_stdout: true)
+      System.cmd("docker", ["rmi", "-f", ImageManager.project_image_name(project_name)],
+        stderr_to_stdout: true
+      )
     end)
 
     %{
@@ -49,7 +55,10 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
   end
 
   @tag :integration
-  test "builds project image from pre-existing Dockerfile", %{project_path: project_path, project_name: project_name} do
+  test "builds project image from pre-existing Dockerfile", %{
+    project_path: project_path,
+    project_name: project_name
+  } do
     # Directly test the image building, bypassing agent spawn
     result = ImageManager.build_project_image(project_path, project_name)
 
@@ -58,7 +67,10 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
   end
 
   @tag :integration
-  test "image_for_project returns project image after build", %{project_path: project_path, project_name: project_name} do
+  test "image_for_project returns project image after build", %{
+    project_path: project_path,
+    project_name: project_name
+  } do
     # Build the image first
     :ok = ImageManager.build_project_image(project_path, project_name)
 

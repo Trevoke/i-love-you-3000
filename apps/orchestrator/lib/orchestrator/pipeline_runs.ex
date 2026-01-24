@@ -16,8 +16,15 @@ defmodule Orchestrator.PipelineRuns do
             max_workers: non_neg_integer()
           }
 
-    defstruct [:id, :design_doc, :started_at, :current_node,
-               status: :running, completed_nodes: [], max_workers: 3]
+    defstruct [
+      :id,
+      :design_doc,
+      :started_at,
+      :current_node,
+      status: :running,
+      completed_nodes: [],
+      max_workers: 3
+    ]
   end
 
   @doc """
@@ -150,6 +157,7 @@ defmodule Orchestrator.PipelineRuns do
   end
 
   defp parse_datetime(nil), do: nil
+
   defp parse_datetime(str) do
     case DateTime.from_iso8601(str) do
       {:ok, dt, _} -> dt

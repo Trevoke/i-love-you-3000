@@ -9,8 +9,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
     project_path = get_project_path(project_name)
     configs = AgentConfig.list(project_path)
     # Get skill names (directory names)
-    available_skills = Skills.list(project_path)
-                       |> Enum.map(& &1.filename)
+    available_skills =
+      Skills.list(project_path)
+      |> Enum.map(& &1.filename)
 
     {:ok,
      socket
@@ -223,6 +224,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
       "requires_approval" => false,
       "on_failure_prompt" => ""
     }
+
     {:noreply, assign(socket, editing: :new, form: form)}
   end
 
@@ -238,6 +240,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
           "requires_approval" => config.requires_approval,
           "on_failure_prompt" => config.on_failure_prompt || ""
         }
+
         {:noreply, assign(socket, editing: name, form: form)}
 
       {:error, _} ->
@@ -311,6 +314,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
     case AgentConfig.delete(name, socket.assigns.project_path) do
       :ok ->
         configs = AgentConfig.list(socket.assigns.project_path)
+
         {:noreply,
          socket
          |> assign(:configs, configs)

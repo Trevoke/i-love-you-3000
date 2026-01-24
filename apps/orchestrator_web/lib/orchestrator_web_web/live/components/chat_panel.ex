@@ -20,6 +20,7 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
     # New message from parent via send_update - append to messages list
     # Clear thinking status when we get a real message
     messages = socket.assigns.messages ++ [Map.put(msg, :time, format_time())]
+
     {:ok,
      socket
      |> assign(:messages, messages)
@@ -53,6 +54,7 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
     socket =
       if not socket.assigns.history_loaded and socket.assigns[:lead_container] do
         container = socket.assigns.lead_container
+
         history_messages =
           (container.messages || [])
           |> Enum.map(fn msg ->
@@ -128,12 +130,14 @@ defmodule OrchestratorWebWeb.Components.ChatPanel do
   end
 
   defp format_datetime(nil), do: ""
+
   defp format_datetime(%DateTime{} = dt) do
     dt |> DateTime.truncate(:second) |> DateTime.to_time() |> Time.to_string()
   end
 
   defp can_resume?(assigns) do
     container = assigns[:lead_container]
+
     not assigns.lead_active and
       container != nil and
       is_binary(container.session_id)

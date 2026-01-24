@@ -67,9 +67,11 @@ defmodule OrchestratorTui.Connection do
 
       {:error, reason} ->
         Logger.error("Failed to connect: #{inspect(reason)}")
+
         if state.app_pid do
           send(state.app_pid, {:connection_status, :disconnected})
         end
+
         {:noreply, %{state | project_id: project_id}}
     end
   end
@@ -80,6 +82,7 @@ defmodule OrchestratorTui.Connection do
       topic = "project:#{state.project_id}"
       WsConnection.send_message(state.ws_pid, topic, "chat_message", %{message: message})
     end
+
     {:noreply, state}
   end
 
@@ -89,6 +92,7 @@ defmodule OrchestratorTui.Connection do
       topic = "project:#{state.project_id}"
       WsConnection.send_message(state.ws_pid, topic, "start_swarm", %{})
     end
+
     {:noreply, state}
   end
 
@@ -98,6 +102,7 @@ defmodule OrchestratorTui.Connection do
       topic = "project:#{state.project_id}"
       WsConnection.send_message(state.ws_pid, topic, "stop_agent", %{agent_id: agent_id})
     end
+
     {:noreply, state}
   end
 
@@ -107,6 +112,7 @@ defmodule OrchestratorTui.Connection do
       topic = "project:#{state.project_id}"
       WsConnection.send_message(state.ws_pid, topic, "spawn_agent", %{})
     end
+
     {:noreply, state}
   end
 
@@ -120,6 +126,7 @@ defmodule OrchestratorTui.Connection do
     if state.app_pid do
       send(state.app_pid, {:connection_status, status})
     end
+
     connected = status == :connected
     {:noreply, %{state | connected: connected}}
   end
@@ -133,9 +140,11 @@ defmodule OrchestratorTui.Connection do
   @impl true
   def handle_info({:ws_error, reason}, state) do
     Logger.error("WebSocket error: #{inspect(reason)}")
+
     if state.app_pid do
       send(state.app_pid, {:connection_status, :disconnected})
     end
+
     {:noreply, %{state | connected: false}}
   end
 

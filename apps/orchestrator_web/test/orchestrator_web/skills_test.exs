@@ -3,7 +3,8 @@ defmodule OrchestratorWeb.SkillsTest do
 
   alias OrchestratorWeb.Skills
 
-  @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_skills_test_#{:rand.uniform(100000)}")
+  @test_project_dir System.tmp_dir!()
+                    |> Path.join("orchestrator_skills_test_#{:rand.uniform(100_000)}")
   @skills_dir Path.join(@test_project_dir, ".i-love-you-3000/skills")
 
   setup do
@@ -24,6 +25,7 @@ defmodule OrchestratorWeb.SkillsTest do
 
       This is the content.
       """
+
       skill_dir = Path.join(@skills_dir, "test-skill")
       File.mkdir_p!(skill_dir)
       File.write!(Path.join(skill_dir, "SKILL.md"), content)
@@ -67,7 +69,11 @@ defmodule OrchestratorWeb.SkillsTest do
       for {name, desc} <- [{"a", "First"}, {"b", "Second"}] do
         skill_dir = Path.join(@skills_dir, name)
         File.mkdir_p!(skill_dir)
-        File.write!(Path.join(skill_dir, "SKILL.md"), "---\nname: #{name}\ndescription: #{desc}\n---\n# #{name}")
+
+        File.write!(
+          Path.join(skill_dir, "SKILL.md"),
+          "---\nname: #{name}\ndescription: #{desc}\n---\n# #{name}"
+        )
       end
 
       skills = Skills.list(@test_project_dir)
@@ -80,7 +86,11 @@ defmodule OrchestratorWeb.SkillsTest do
       # Create one valid skill directory
       valid_dir = Path.join(@skills_dir, "valid")
       File.mkdir_p!(valid_dir)
-      File.write!(Path.join(valid_dir, "SKILL.md"), "---\nname: valid\ndescription: Valid\n---\n# Valid")
+
+      File.write!(
+        Path.join(valid_dir, "SKILL.md"),
+        "---\nname: valid\ndescription: Valid\n---\n# Valid"
+      )
 
       # Create invalid directory (no SKILL.md)
       invalid_dir = Path.join(@skills_dir, "invalid")

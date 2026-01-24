@@ -7,7 +7,8 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   setup do
     # Generate unique path at runtime for test isolation
-    test_project = Path.join(System.tmp_dir!(), "pipeline_executor_test_#{System.unique_integer([:positive])}")
+    test_project =
+      Path.join(System.tmp_dir!(), "pipeline_executor_test_#{System.unique_integer([:positive])}")
 
     # Create project structure
     File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "agents"]))
@@ -24,6 +25,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         %DAG.Edge{from: "step-2", to: nil}
       ]
     }
+
     DAG.save(test_project, dag)
 
     # Create agent config
@@ -44,11 +46,12 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "start_link/1" do
     test "starts pipeline executor and creates run record", %{project_path: project_path} do
-      {:ok, pid} = PipelineExecutor.start_link(
-        project_path: project_path,
-        design_doc: "docs/plans/2026-01-19-test-design.md",
-        max_workers: 2
-      )
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md",
+          max_workers: 2
+        )
 
       assert Process.alive?(pid)
 
@@ -61,10 +64,11 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "get_state/1" do
     test "returns current pipeline state", %{project_path: project_path} do
-      {:ok, pid} = PipelineExecutor.start_link(
-        project_path: project_path,
-        design_doc: "docs/plans/2026-01-19-test-design.md"
-      )
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
 
       state = PipelineExecutor.get_state(pid)
 
@@ -77,10 +81,11 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "node_outputs tracking" do
     test "initial state has empty node_outputs", %{project_path: project_path} do
-      {:ok, pid} = PipelineExecutor.start_link(
-        project_path: project_path,
-        design_doc: "docs/plans/2026-01-19-test-design.md"
-      )
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
 
       state = PipelineExecutor.get_state(pid)
       assert state.node_outputs == %{}
@@ -89,10 +94,11 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "fan-out state fields" do
     test "initial state has empty active_workers and pending_beads", %{project_path: project_path} do
-      {:ok, pid} = PipelineExecutor.start_link(
-        project_path: project_path,
-        design_doc: "docs/plans/2026-01-19-test-design.md"
-      )
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
 
       state = PipelineExecutor.get_state(pid)
       assert state.active_workers == %{}
@@ -102,7 +108,9 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "read_node_output/2" do
     setup do
-      test_dir = Path.join(System.tmp_dir!(), "pipeline_test_#{System.unique_integer([:positive])}")
+      test_dir =
+        Path.join(System.tmp_dir!(), "pipeline_test_#{System.unique_integer([:positive])}")
+
       output_dir = Path.join(test_dir, ".i-love-you-3000/pipeline-outputs")
       File.mkdir_p!(output_dir)
 
@@ -111,11 +119,14 @@ defmodule Orchestrator.PipelineExecutorTest do
       %{project_path: test_dir, output_dir: output_dir}
     end
 
-    test "reads and parses node output JSON", %{project_path: project_path, output_dir: output_dir} do
+    test "reads and parses node output JSON", %{
+      project_path: project_path,
+      output_dir: output_dir
+    } do
       File.write!(Path.join(output_dir, "write-plan.json"), ~s({"output_file": "docs/plan.md"}))
 
       assert {:ok, %{"output_file" => "docs/plan.md"}} =
-        PipelineExecutor.read_node_output(project_path, "write-plan")
+               PipelineExecutor.read_node_output(project_path, "write-plan")
     end
 
     test "returns error when file doesn't exist", %{project_path: project_path} do
@@ -168,7 +179,12 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "handle_missing_tool/2" do
     setup do
-      test_dir = Path.join(System.tmp_dir!(), "pipeline_missing_tool_#{System.unique_integer([:positive])}")
+      test_dir =
+        Path.join(
+          System.tmp_dir!(),
+          "pipeline_missing_tool_#{System.unique_integer([:positive])}"
+        )
+
       orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
       File.mkdir_p!(orchestrator_dir)
 
@@ -224,7 +240,9 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "missing tool flow integration" do
     setup do
-      test_dir = Path.join(System.tmp_dir!(), "pipeline_mt_flow_#{System.unique_integer([:positive])}")
+      test_dir =
+        Path.join(System.tmp_dir!(), "pipeline_mt_flow_#{System.unique_integer([:positive])}")
+
       orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
       outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
       File.mkdir_p!(outputs_dir)
@@ -255,7 +273,9 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       case PipelineExecutor.detect_missing_tool(node_output) do
         {:missing_tool, _, _} = missing_info ->
-          result = PipelineExecutor.handle_missing_tool(%{project_path: project_path}, missing_info)
+          result =
+            PipelineExecutor.handle_missing_tool(%{project_path: project_path}, missing_info)
+
           assert result == :rebuild_required
 
         nil ->

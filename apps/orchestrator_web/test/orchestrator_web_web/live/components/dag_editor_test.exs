@@ -68,7 +68,10 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       assert render(view) =~ "Cancel"
     end
 
-    test "node editor shows name and description fields", %{conn: conn, project_name: project_name} do
+    test "node editor shows name and description fields", %{
+      conn: conn,
+      project_name: project_name
+    } do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
       # Open DAG editor, add node, edit it
@@ -99,7 +102,10 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       refute render(view) =~ "Edit Node"
     end
 
-    test "clicking Cancel closes node editor without saving", %{conn: conn, project_name: project_name} do
+    test "clicking Cancel closes node editor without saving", %{
+      conn: conn,
+      project_name: project_name
+    } do
       {:ok, view, _html} = live(conn, "/projects/#{project_name}")
 
       # Open DAG editor, add node, edit it

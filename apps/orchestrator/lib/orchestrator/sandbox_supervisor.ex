@@ -26,10 +26,17 @@ defmodule Orchestrator.SandboxSupervisor do
   def spawn_worker(server, opts), do: GenServer.call(server, {:spawn_worker, opts})
   def spawn_lead(server, opts), do: GenServer.call(server, {:spawn_lead, opts})
   def spawn_image_builder(server, opts), do: GenServer.call(server, {:spawn_image_builder, opts})
-  def send_to_lead(server, container_id, message), do: GenServer.call(server, {:send_to_lead, container_id, message})
-  def stop_container(server, container_id), do: GenServer.call(server, {:stop_container, container_id})
+
+  def send_to_lead(server, container_id, message),
+    do: GenServer.call(server, {:send_to_lead, container_id, message})
+
+  def stop_container(server, container_id),
+    do: GenServer.call(server, {:stop_container, container_id})
+
   def list_containers(server), do: GenServer.call(server, :list_containers)
-  def get_container(server, container_id), do: GenServer.call(server, {:get_container, container_id})
+
+  def get_container(server, container_id),
+    do: GenServer.call(server, {:get_container, container_id})
 
   # Server callbacks
 
@@ -63,18 +70,20 @@ defmodule Orchestrator.SandboxSupervisor do
   def handle_call({:spawn_worker, opts}, _from, state) do
     project_id = Keyword.fetch!(opts, :project_id)
 
-    container = Container.new(
-      project_id: project_id,
-      codebase_path: Keyword.fetch!(opts, :codebase_path),
-      type: :worker,
-      bead_id: Keyword.fetch!(opts, :bead_id)
-    )
+    container =
+      Container.new(
+        project_id: project_id,
+        codebase_path: Keyword.fetch!(opts, :codebase_path),
+        type: :worker,
+        bead_id: Keyword.fetch!(opts, :bead_id)
+      )
 
     # Select image: use explicit image if provided, otherwise auto-detect via ImageManager
     image = Keyword.get(opts, :image) || ImageManager.image_for_project(project_id)
     context_prompt = Keyword.get(opts, :context_prompt, "")
 
     prompt = build_worker_prompt(opts, context_prompt)
+
     run_opts = %{
       prompt: prompt,
       codebase_path: container.codebase_path,
@@ -86,10 +95,13 @@ defmodule Orchestrator.SandboxSupervisor do
     case state.runner.start(run_opts) do
       {:ok, ref} ->
         {:ok, started} = Container.start(container, ref_to_id(ref))
-        new_state = %{state |
-          containers: Map.put(state.containers, container.id, started),
-          sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
+
+        new_state = %{
+          state
+          | containers: Map.put(state.containers, container.id, started),
+            sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
+
         broadcast_event(state.pubsub, started.project_id, {:agent_spawned, started})
         {:reply, {:ok, started}, new_state}
 
@@ -108,11 +120,12 @@ defmodule Orchestrator.SandboxSupervisor do
     existing_session = find_existing_lead_session(state, project_id)
     resume_session = Keyword.get(opts, :resume_session) || existing_session
 
-    container = Container.new(
-      project_id: project_id,
-      codebase_path: codebase_path,
-      type: :lead
-    )
+    container =
+      Container.new(
+        project_id: project_id,
+        codebase_path: codebase_path,
+        type: :lead
+      )
 
     # Load agent config if specified, looking in project's .i-love-you-3000/agents/
     {system_prompt, skill_volumes} =
@@ -146,10 +159,13 @@ defmodule Orchestrator.SandboxSupervisor do
         {:ok, started} = Container.start(container, ref_to_id(ref))
         # Record the initial message
         with_message = Container.add_message(started, :user, initial_message)
-        new_state = %{state |
-          containers: Map.put(state.containers, container.id, with_message),
-          sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
+
+        new_state = %{
+          state
+          | containers: Map.put(state.containers, container.id, with_message),
+            sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
+
         broadcast_event(state.pubsub, with_message.project_id, {:agent_spawned, with_message})
         {:reply, {:ok, with_message}, new_state}
 
@@ -162,7 +178,9 @@ defmodule Orchestrator.SandboxSupervisor do
   defp find_existing_lead_session(state, project_id) do
     state.containers
     |> Map.values()
-    |> Enum.filter(fn c -> c.type == :lead and c.project_id == project_id and c.session_id != nil end)
+    |> Enum.filter(fn c ->
+      c.type == :lead and c.project_id == project_id and c.session_id != nil
+    end)
     |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
     |> List.first()
     |> case do
@@ -173,14 +191,16 @@ defmodule Orchestrator.SandboxSupervisor do
 
   @impl true
   def handle_call({:spawn_image_builder, opts}, _from, state) do
-    container = Container.new(
-      project_id: Keyword.fetch!(opts, :project_id),
-      codebase_path: Keyword.fetch!(opts, :codebase_path),
-      type: :image_builder,
-      acceptance_criteria: Keyword.fetch!(opts, :acceptance_criteria)
-    )
+    container =
+      Container.new(
+        project_id: Keyword.fetch!(opts, :project_id),
+        codebase_path: Keyword.fetch!(opts, :codebase_path),
+        type: :image_builder,
+        acceptance_criteria: Keyword.fetch!(opts, :acceptance_criteria)
+      )
 
     prompt = build_image_builder_prompt(opts)
+
     run_opts = %{
       prompt: prompt,
       codebase_path: container.codebase_path,
@@ -192,10 +212,13 @@ defmodule Orchestrator.SandboxSupervisor do
     case state.runner.start(run_opts) do
       {:ok, ref} ->
         {:ok, started} = Container.start(container, ref_to_id(ref))
-        new_state = %{state |
-          containers: Map.put(state.containers, container.id, started),
-          sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
+
+        new_state = %{
+          state
+          | containers: Map.put(state.containers, container.id, started),
+            sandbox_refs: Map.put(state.sandbox_refs, container.id, ref)
         }
+
         broadcast_event(state.pubsub, started.project_id, {:agent_spawned, started})
         {:reply, {:ok, started}, new_state}
 
@@ -243,12 +266,15 @@ defmodule Orchestrator.SandboxSupervisor do
         # Persist terminated state
         Store.save_container(container.codebase_path, terminated)
 
-        new_state = %{state |
-          containers: Map.put(state.containers, container_id, terminated),
-          sandbox_refs: Map.delete(state.sandbox_refs, container_id)
+        new_state = %{
+          state
+          | containers: Map.put(state.containers, container_id, terminated),
+            sandbox_refs: Map.delete(state.sandbox_refs, container_id)
         }
+
         broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container_id})
         {:reply, :ok, new_state}
+
       :error ->
         {:reply, {:error, :not_found}, state}
     end
@@ -290,9 +316,10 @@ defmodule Orchestrator.SandboxSupervisor do
         updated = Container.add_message(container, :user, message)
         Store.save_container(container.codebase_path, updated)
 
-        new_state = %{state |
-          containers: Map.put(state.containers, container.id, updated),
-          sandbox_refs: Map.put(state.sandbox_refs, container.id, new_ref)
+        new_state = %{
+          state
+          | containers: Map.put(state.containers, container.id, updated),
+            sandbox_refs: Map.put(state.sandbox_refs, container.id, new_ref)
         }
 
         {:reply, :ok, new_state}
@@ -312,10 +339,11 @@ defmodule Orchestrator.SandboxSupervisor do
     # Strip ANSI escape codes:
     # - CSI sequences: \e[...m (colors, cursor movement)
     # - OSC sequences: \e]...(\a|\e\\) (window titles, etc.)
-    cleaned = raw
-              |> then(&Regex.replace(~r/\e\[[0-9;]*[a-zA-Z]/, &1, ""))
-              |> then(&Regex.replace(~r/\e\][^\a\e]*(?:\a|\e\\)/, &1, ""))
-              |> String.trim()
+    cleaned =
+      raw
+      |> then(&Regex.replace(~r/\e\[[0-9;]*[a-zA-Z]/, &1, ""))
+      |> then(&Regex.replace(~r/\e\][^\a\e]*(?:\a|\e\\)/, &1, ""))
+      |> String.trim()
 
     if cleaned == "" do
       {:error, :empty}
@@ -398,6 +426,7 @@ defmodule Orchestrator.SandboxSupervisor do
   @impl true
   def handle_info({:pty_data, ref, data}, state) do
     Logger.info("Received PTY data (#{byte_size(data)} bytes)")
+
     case find_container_by_ref(state, ref) do
       {:ok, container} ->
         # Get existing buffer for this container and prepend to incoming data
@@ -414,13 +443,21 @@ defmodule Orchestrator.SandboxSupervisor do
         state =
           Enum.reduce(complete_lines, state, fn line, acc_state ->
             line = String.trim(line)
+
             if line != "" do
               case parse_ndjson_output(line) do
                 {:ok, parsed} ->
                   Logger.info("Sandbox #{container.id} output type: #{parsed["type"]}")
-                  broadcast_event(acc_state.pubsub, container.project_id, {:sandbox_output, container.id, parsed})
+
+                  broadcast_event(
+                    acc_state.pubsub,
+                    container.project_id,
+                    {:sandbox_output, container.id, parsed}
+                  )
+
                   # Handle special messages that update container state
                   handle_parsed_message(acc_state, container.id, parsed)
+
                 {:error, _reason} ->
                   # Non-JSON output (e.g., ANSI title sequences) - ignore silently
                   acc_state
@@ -448,13 +485,21 @@ defmodule Orchestrator.SandboxSupervisor do
 
         # Flush any remaining buffer content
         buffer = Map.get(state.output_buffers, container.id, "")
+
         if buffer != "" do
           buffer = String.trim(buffer)
+
           if buffer != "" do
             case parse_ndjson_output(buffer) do
               {:ok, parsed} ->
                 Logger.info("Sandbox #{container.id} output type: #{parsed["type"]} (final)")
-                broadcast_event(state.pubsub, container.project_id, {:sandbox_output, container.id, parsed})
+
+                broadcast_event(
+                  state.pubsub,
+                  container.project_id,
+                  {:sandbox_output, container.id, parsed}
+                )
+
               {:error, _} ->
                 :ok
             end
@@ -472,7 +517,14 @@ defmodule Orchestrator.SandboxSupervisor do
         new_refs = Map.delete(state.sandbox_refs, container.id)
         new_buffers = Map.delete(state.output_buffers, container.id)
         broadcast_event(state.pubsub, container.project_id, {:agent_stopped, container.id})
-        {:noreply, %{state | containers: new_containers, sandbox_refs: new_refs, output_buffers: new_buffers}}
+
+        {:noreply,
+         %{
+           state
+           | containers: new_containers,
+             sandbox_refs: new_refs,
+             output_buffers: new_buffers
+         }}
 
       :error ->
         Logger.warning("Unknown PTY exited with code #{exit_code}")
@@ -497,12 +549,17 @@ defmodule Orchestrator.SandboxSupervisor do
   end
 
   defp broadcast_event(nil, _project_id, _event), do: :ok
+
   defp broadcast_event(pubsub, project_id, event) do
     Phoenix.PubSub.broadcast(pubsub, "sandbox:#{project_id}", event)
   end
 
   # Handle parsed messages that update container state
-  defp handle_parsed_message(state, container_id, %{"type" => "system", "subtype" => "init", "session_id" => session_id})
+  defp handle_parsed_message(state, container_id, %{
+         "type" => "system",
+         "subtype" => "init",
+         "session_id" => session_id
+       })
        when is_binary(session_id) do
     case Map.fetch(state.containers, container_id) do
       {:ok, container} ->
@@ -518,7 +575,10 @@ defmodule Orchestrator.SandboxSupervisor do
   end
 
   # Capture assistant messages for conversation history
-  defp handle_parsed_message(state, container_id, %{"type" => "assistant", "message" => %{"content" => content}})
+  defp handle_parsed_message(state, container_id, %{
+         "type" => "assistant",
+         "message" => %{"content" => content}
+       })
        when is_list(content) do
     # Extract text content from the message
     text =

@@ -5,7 +5,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
   alias Orchestrator.AgentConfig
 
   setup do
-    test_base_dir = Path.join(System.tmp_dir!(), "agents_live_test_#{System.unique_integer([:positive])}")
+    test_base_dir =
+      Path.join(System.tmp_dir!(), "agents_live_test_#{System.unique_integer([:positive])}")
+
     project_dir = Path.join(test_base_dir, "test-project")
 
     # Create project structure
@@ -74,7 +76,10 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
       assert config.requires_approval == true
     end
 
-    test "saves agent with requires_approval=false when unchecked", %{conn: conn, project_dir: project_dir} do
+    test "saves agent with requires_approval=false when unchecked", %{
+      conn: conn,
+      project_dir: project_dir
+    } do
       {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
 
       view |> element("button", "New Agent") |> render_click()
@@ -121,6 +126,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
         skills: [],
         requires_approval: false
       }
+
       AgentConfig.save(config, project_dir)
 
       {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
@@ -145,7 +151,10 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
   end
 
   describe "editing agent with new fields" do
-    test "edit form shows current requires_approval value", %{conn: conn, project_dir: project_dir} do
+    test "edit form shows current requires_approval value", %{
+      conn: conn,
+      project_dir: project_dir
+    } do
       # Create an agent with requires_approval=true
       config = %AgentConfig{
         name: "approval-agent",
@@ -154,6 +163,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
         skills: [],
         requires_approval: true
       }
+
       AgentConfig.save(config, project_dir)
 
       {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
@@ -167,7 +177,10 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
       assert html =~ "checked"
     end
 
-    test "edit form shows current on_failure_prompt value", %{conn: conn, project_dir: project_dir} do
+    test "edit form shows current on_failure_prompt value", %{
+      conn: conn,
+      project_dir: project_dir
+    } do
       config = %AgentConfig{
         name: "failure-agent",
         type: :worker,
@@ -175,6 +188,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
         skills: [],
         on_failure_prompt: "Custom failure message"
       }
+
       AgentConfig.save(config, project_dir)
 
       {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")

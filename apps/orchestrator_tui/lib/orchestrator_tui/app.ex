@@ -28,21 +28,34 @@ defmodule OrchestratorTui.App do
   @panels [:agents, :beads, :detail]
 
   # Layout constants for chat screen
-  @chat_header_lines 2      # Header + divider
-  @chat_footer_lines 3      # Divider + input + footer
-  @chat_divider_width 3     # " | " between panes
-  @pane_min_width 20        # Minimum pane width
-  @pane_min_height 5        # Minimum pane height
-  @pane_header_lines 2      # Pane header + blank line
+  # Header + divider
+  @chat_header_lines 2
+  # Divider + input + footer
+  @chat_footer_lines 3
+  # " | " between panes
+  @chat_divider_width 3
+  # Minimum pane width
+  @pane_min_width 20
+  # Minimum pane height
+  @pane_min_height 5
+  # Pane header + blank line
+  @pane_header_lines 2
 
   # Layout constants for dashboard screen
-  @dashboard_header_lines 2      # Header + divider
-  @dashboard_footer_lines 3      # Blank + divider + footer
-  @dashboard_left_width_pct 40   # Left column percentage (agents + beads)
-  @dashboard_divider_width 2     # "  " between columns
-  @panel_border_overhead 2       # Top + bottom border lines
-  @panel_min_width 20            # Minimum panel width
-  @panel_min_height 5            # Minimum panel height
+  # Header + divider
+  @dashboard_header_lines 2
+  # Blank + divider + footer
+  @dashboard_footer_lines 3
+  # Left column percentage (agents + beads)
+  @dashboard_left_width_pct 40
+  # "  " between columns
+  @dashboard_divider_width 2
+  # Top + bottom border lines
+  @panel_border_overhead 2
+  # Minimum panel width
+  @panel_min_width 20
+  # Minimum panel height
+  @panel_min_height 5
 
   defstruct [
     :screen,
@@ -201,10 +214,18 @@ defmodule OrchestratorTui.App do
   end
 
   defp project_selector_event_to_msg(%Key{key: "q"}, _state), do: {:msg, :quit}
-  defp project_selector_event_to_msg(%Key{key: "j"}, _state), do: {:msg, {:selector, :navigate_down}}
-  defp project_selector_event_to_msg(%Key{key: :down}, _state), do: {:msg, {:selector, :navigate_down}}
-  defp project_selector_event_to_msg(%Key{key: "k"}, _state), do: {:msg, {:selector, :navigate_up}}
-  defp project_selector_event_to_msg(%Key{key: :up}, _state), do: {:msg, {:selector, :navigate_up}}
+
+  defp project_selector_event_to_msg(%Key{key: "j"}, _state),
+    do: {:msg, {:selector, :navigate_down}}
+
+  defp project_selector_event_to_msg(%Key{key: :down}, _state),
+    do: {:msg, {:selector, :navigate_down}}
+
+  defp project_selector_event_to_msg(%Key{key: "k"}, _state),
+    do: {:msg, {:selector, :navigate_up}}
+
+  defp project_selector_event_to_msg(%Key{key: :up}, _state),
+    do: {:msg, {:selector, :navigate_up}}
 
   defp project_selector_event_to_msg(%Key{key: :enter}, %{selector_state: %{input_mode: true}}),
     do: {:msg, {:selector, :submit_path}}
@@ -214,10 +235,11 @@ defmodule OrchestratorTui.App do
   defp project_selector_event_to_msg(%Key{key: "n"}, %{selector_state: %{input_mode: false}}),
     do: {:msg, {:selector, :new_path}}
 
-  defp project_selector_event_to_msg(%Key{key: :escape}, _state), do: {:msg, {:selector, :cancel_input}}
+  defp project_selector_event_to_msg(%Key{key: :escape}, _state),
+    do: {:msg, {:selector, :cancel_input}}
 
   defp project_selector_event_to_msg(%Key{key: :backspace}, %{selector_state: %{input_mode: true}}),
-    do: {:msg, {:selector, :backspace}}
+       do: {:msg, {:selector, :backspace}}
 
   defp project_selector_event_to_msg(%Key{key: :tab}, %{selector_state: %{input_mode: true}}),
     do: {:msg, {:selector, :tab_complete}}
@@ -247,10 +269,15 @@ defmodule OrchestratorTui.App do
   defp chat_event_to_msg(%Key{key: :escape}, _state), do: {:msg, :exit_chat}
   defp chat_event_to_msg(%Key{key: :tab}, _state), do: {:msg, :toggle_chat_focus}
   defp chat_event_to_msg(%Key{key: :enter}, %{chat_focus: :input}), do: {:msg, :send_chat_message}
-  defp chat_event_to_msg(%Key{key: :enter}, %{chat_focus: :activity}), do: {:msg, :toggle_activity_expand}
+
+  defp chat_event_to_msg(%Key{key: :enter}, %{chat_focus: :activity}),
+    do: {:msg, :toggle_activity_expand}
+
   defp chat_event_to_msg(%Key{key: :up}, %{chat_focus: :input}), do: {:msg, :history_prev}
   defp chat_event_to_msg(%Key{key: :down}, %{chat_focus: :input}), do: {:msg, :history_next}
-  defp chat_event_to_msg(%Key{key: :backspace}, %{chat_focus: :input}), do: {:msg, :chat_backspace}
+
+  defp chat_event_to_msg(%Key{key: :backspace}, %{chat_focus: :input}),
+    do: {:msg, :chat_backspace}
 
   defp chat_event_to_msg(%Key{key: char}, %{chat_focus: :input})
        when is_binary(char) and byte_size(char) == 1 do
@@ -303,11 +330,13 @@ defmodule OrchestratorTui.App do
   end
 
   def update(:toggle_chat_focus, state) do
-    new_focus = case state.chat_focus do
-      :input -> :conversation
-      :conversation -> :activity
-      :activity -> :input
-    end
+    new_focus =
+      case state.chat_focus do
+        :input -> :conversation
+        :conversation -> :activity
+        :activity -> :input
+      end
+
     {%{state | chat_focus: new_focus}, []}
   end
 
@@ -392,7 +421,8 @@ defmodule OrchestratorTui.App do
 
       idx ->
         case Enum.at(state.agents, idx) do
-          nil -> {state, []}
+          nil ->
+            {state, []}
 
           agent ->
             OrchestratorTui.Connection.stop_agent(agent.id)
@@ -456,35 +486,41 @@ defmodule OrchestratorTui.App do
   def update({:agent_output, payload}, state) do
     # Claude's NDJSON output is nested under "output" key
     output = payload["output"] || %{}
+
     activity = %{
       action: format_claude_output(output),
       detail: get_output_detail(output),
       expanded: false
     }
+
     new_log = state.activity_log ++ [activity]
 
     # Auto-scroll activity to bottom
     new_activity_scroll = length(new_log) - 1
 
     # Also add assistant text responses to conversation
-    new_conversation = case extract_assistant_text(output) do
-      nil -> state.conversation
-      text -> state.conversation ++ [%{role: :assistant, content: text}]
-    end
+    new_conversation =
+      case extract_assistant_text(output) do
+        nil -> state.conversation
+        text -> state.conversation ++ [%{role: :assistant, content: text}]
+      end
 
     # Auto-scroll conversation if new message added
-    new_conv_scroll = if new_conversation != state.conversation do
-      max(0, length(new_conversation) * 2 - 10)  # Rough scroll to bottom
-    else
-      state.conversation_scroll
-    end
+    new_conv_scroll =
+      if new_conversation != state.conversation do
+        # Rough scroll to bottom
+        max(0, length(new_conversation) * 2 - 10)
+      else
+        state.conversation_scroll
+      end
 
-    {%{state |
-      activity_log: new_log,
-      conversation: new_conversation,
-      activity_scroll: new_activity_scroll,
-      conversation_scroll: new_conv_scroll
-    }, []}
+    {%{
+       state
+       | activity_log: new_log,
+         conversation: new_conversation,
+         activity_scroll: new_activity_scroll,
+         conversation_scroll: new_conv_scroll
+     }, []}
   end
 
   def update({:agent_spawned, payload}, state) do
@@ -494,6 +530,7 @@ defmodule OrchestratorTui.App do
       status: "running",
       name: "#{payload["type"]} #{payload["agent_id"]}"
     }
+
     new_agents = state.agents ++ [agent]
     selected = if state.selected_agent == nil, do: 0, else: state.selected_agent
     {%{state | agents: new_agents, selected_agent: selected}, []}
@@ -504,12 +541,13 @@ defmodule OrchestratorTui.App do
     new_agents = Enum.reject(state.agents, &(&1.id == agent_id))
 
     # Adjust selection if needed
-    selected = cond do
-      new_agents == [] -> nil
-      state.selected_agent == nil -> nil
-      state.selected_agent >= length(new_agents) -> max(0, length(new_agents) - 1)
-      true -> state.selected_agent
-    end
+    selected =
+      cond do
+        new_agents == [] -> nil
+        state.selected_agent == nil -> nil
+        state.selected_agent >= length(new_agents) -> max(0, length(new_agents) - 1)
+        true -> state.selected_agent
+      end
 
     {%{state | agents: new_agents, selected_agent: selected}, []}
   end
@@ -534,9 +572,11 @@ defmodule OrchestratorTui.App do
       :conversation ->
         new_scroll = max(0, state.conversation_scroll - 10)
         {%{state | conversation_scroll: new_scroll}, []}
+
       :activity ->
         new_scroll = max(0, state.activity_scroll - 10)
         {%{state | activity_scroll: new_scroll}, []}
+
       _ ->
         {state, []}
     end
@@ -547,9 +587,11 @@ defmodule OrchestratorTui.App do
       :conversation ->
         new_scroll = state.conversation_scroll + 10
         {%{state | conversation_scroll: new_scroll}, []}
+
       :activity ->
         new_scroll = state.activity_scroll + 10
         {%{state | activity_scroll: new_scroll}, []}
+
       _ ->
         {state, []}
     end
@@ -557,21 +599,25 @@ defmodule OrchestratorTui.App do
 
   # Dashboard scroll - Page Up
   def update(:dashboard_scroll_up, state) do
-    new_state = case state.active_panel do
-      :agents -> %{state | agents_scroll: max(0, state.agents_scroll - 5)}
-      :beads -> %{state | beads_scroll: max(0, state.beads_scroll - 5)}
-      :detail -> %{state | detail_scroll: max(0, state.detail_scroll - 5)}
-    end
+    new_state =
+      case state.active_panel do
+        :agents -> %{state | agents_scroll: max(0, state.agents_scroll - 5)}
+        :beads -> %{state | beads_scroll: max(0, state.beads_scroll - 5)}
+        :detail -> %{state | detail_scroll: max(0, state.detail_scroll - 5)}
+      end
+
     {new_state, []}
   end
 
   # Dashboard scroll - Page Down
   def update(:dashboard_scroll_down, state) do
-    new_state = case state.active_panel do
-      :agents -> %{state | agents_scroll: state.agents_scroll + 5}
-      :beads -> %{state | beads_scroll: state.beads_scroll + 5}
-      :detail -> %{state | detail_scroll: state.detail_scroll + 5}
-    end
+    new_state =
+      case state.active_panel do
+        :agents -> %{state | agents_scroll: state.agents_scroll + 5}
+        :beads -> %{state | beads_scroll: state.beads_scroll + 5}
+        :detail -> %{state | detail_scroll: state.detail_scroll + 5}
+      end
+
     {new_state, []}
   end
 
@@ -589,25 +635,30 @@ defmodule OrchestratorTui.App do
   end
 
   defp format_claude_output(%{"type" => "system", "subtype" => subtype}), do: "System: #{subtype}"
+
   defp format_claude_output(%{"type" => "assistant", "message" => msg}) do
     content = get_in(msg, ["content"]) || []
+
     case content do
       [%{"type" => "text", "text" => text} | _] -> "Assistant: #{String.slice(text, 0, 50)}..."
       [%{"type" => "tool_use", "name" => name} | _] -> "Tool: #{name}"
       _ -> "Assistant response"
     end
   end
+
   defp format_claude_output(%{"type" => "result", "subtype" => subtype}), do: "Result: #{subtype}"
   defp format_claude_output(%{"type" => type}), do: "#{type}"
   defp format_claude_output(_), do: "Unknown"
 
   defp get_output_detail(%{"type" => "assistant", "message" => msg}) do
     content = get_in(msg, ["content"]) || []
+
     case content do
       [%{"type" => "text", "text" => text} | _] -> text
       _ -> nil
     end
   end
+
   defp get_output_detail(_), do: nil
 
   # Extract text from assistant messages for conversation panel
@@ -615,6 +666,7 @@ defmodule OrchestratorTui.App do
     content = get_in(msg, ["content"]) || []
     # Collect all text blocks from the message
     texts = for %{"type" => "text", "text" => text} <- content, do: text
+
     case texts do
       [] -> nil
       _ -> Enum.join(texts, "\n")
@@ -622,7 +674,8 @@ defmodule OrchestratorTui.App do
   end
 
   # Also extract final result text
-  defp extract_assistant_text(%{"type" => "result", "result" => result_text}) when is_binary(result_text) do
+  defp extract_assistant_text(%{"type" => "result", "result" => result_text})
+       when is_binary(result_text) do
     result_text
   end
 
@@ -667,42 +720,49 @@ defmodule OrchestratorTui.App do
     # Build spacer column as vertical stack to match panel heights
     # Total left height = agents title + agents panel + gap + beads title + beads panel
     left_column_height = 1 + (agents_visible + 2) + 1 + 1 + (beads_visible + 2)
-    spacer_column = Enum.map(1..left_column_height, fn _ ->
-      text(String.duplicate(" ", spacer_width), nil)
-    end)
+
+    spacer_column =
+      Enum.map(1..left_column_height, fn _ ->
+        text(String.duplicate(" ", spacer_width), nil)
+      end)
 
     # Calculate padding to fill terminal height
     # Used rows: header(1) + divider(1) + panels(left_column_height) + spacer(1) + divider(1) + footer(1)
     used_rows = 1 + 1 + left_column_height + 1 + 1 + 1
     padding_rows = max(0, state.terminal_height - used_rows)
-    padding = Enum.map(1..max(1, padding_rows), fn _ ->
-      text(String.pad_trailing("", state.terminal_width), nil)
-    end)
 
-    stack(:vertical, [
-      # Header with status bar
-      render_header(state),
-      text(String.duplicate("-", divider_width), Style.new(fg: :blue)),
+    padding =
+      Enum.map(1..max(1, padding_rows), fn _ ->
+        text(String.pad_trailing("", state.terminal_width), nil)
+      end)
 
-      # Main content area - side by side panels
-      stack(:horizontal, [
-        # Left column (Agents + Beads stacked vertically)
-        stack(:vertical, [
-          render_agents_panel(state, left_width, agents_visible),
-          text(String.pad_trailing("", left_width), nil),
-          render_beads_panel(state, left_width, beads_visible)
+    stack(
+      :vertical,
+      [
+        # Header with status bar
+        render_header(state),
+        text(String.duplicate("-", divider_width), Style.new(fg: :blue)),
+
+        # Main content area - side by side panels
+        stack(:horizontal, [
+          # Left column (Agents + Beads stacked vertically)
+          stack(:vertical, [
+            render_agents_panel(state, left_width, agents_visible),
+            text(String.pad_trailing("", left_width), nil),
+            render_beads_panel(state, left_width, beads_visible)
+          ]),
+          # Spacer column - must be multi-line to match panel height
+          stack(:vertical, spacer_column),
+          # Right column (Detail panel)
+          render_detail_panel(state, right_width, detail_visible)
         ]),
-        # Spacer column - must be multi-line to match panel height
-        stack(:vertical, spacer_column),
-        # Right column (Detail panel)
-        render_detail_panel(state, right_width, detail_visible)
-      ]),
 
-      # Footer with key hints
-      text(String.pad_trailing("", state.terminal_width), nil),
-      text(String.duplicate("-", divider_width), Style.new(fg: :blue)),
-      render_dashboard_footer(state)
-    ] ++ padding)
+        # Footer with key hints
+        text(String.pad_trailing("", state.terminal_width), nil),
+        text(String.duplicate("-", divider_width), Style.new(fg: :blue)),
+        render_dashboard_footer(state)
+      ] ++ padding
+    )
   end
 
   defp render_header(state) do
@@ -813,17 +873,20 @@ defmodule OrchestratorTui.App do
     padded_content = content ++ List.duplicate(text("", nil), padding_needed)
 
     total_lines = length(messages)
-    scroll_indicator = if total_lines > visible_lines do
-      " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, total_lines)}/#{total_lines}]"
-    else
-      ""
-    end
 
-    header_style = if state.chat_focus == :conversation do
-      Style.new(fg: :cyan, attrs: [:bold, :underline])
-    else
-      Style.new(fg: :cyan, attrs: [:bold])
-    end
+    scroll_indicator =
+      if total_lines > visible_lines do
+        " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, total_lines)}/#{total_lines}]"
+      else
+        ""
+      end
+
+    header_style =
+      if state.chat_focus == :conversation do
+        Style.new(fg: :cyan, attrs: [:bold, :underline])
+      else
+        Style.new(fg: :cyan, attrs: [:bold])
+      end
 
     stack(:vertical, [
       text("Conversation#{scroll_indicator}", header_style),
@@ -838,9 +901,11 @@ defmodule OrchestratorTui.App do
     |> String.split("\n")
     |> Enum.flat_map(&wrap_line(&1, width))
   end
+
   defp wrap_text(text, _width), do: [text]
 
   defp wrap_line("", _width), do: [""]
+
   defp wrap_line(line, width) do
     words = String.split(line, ~r/\s+/, trim: false)
     wrap_words(words, width, [], "")
@@ -925,7 +990,8 @@ defmodule OrchestratorTui.App do
   defp dashboard_left_panel_heights(total_height) do
     # Split left column: agents gets 40%, beads gets 60%
     # Account for panel title (1 line) and border (2 lines) per panel, plus 1 line gap
-    panels_overhead = 2 * (@panel_border_overhead + 1) + 1  # 2 panels + gap
+    # 2 panels + gap
+    panels_overhead = 2 * (@panel_border_overhead + 1) + 1
     content_height = max(4, total_height - panels_overhead)
 
     agents_visible = max(2, div(content_height * 40, 100))
@@ -937,14 +1003,18 @@ defmodule OrchestratorTui.App do
   # Get terminal size at startup, returns {width, height}
   # Uses :io directly to avoid GenServer timing issues
   defp get_initial_terminal_size do
-    cols = case :io.columns() do
-      {:ok, c} -> c
-      _ -> 80
-    end
-    rows = case :io.rows() do
-      {:ok, r} -> r
-      _ -> 24
-    end
+    cols =
+      case :io.columns() do
+        {:ok, c} -> c
+        _ -> 80
+      end
+
+    rows =
+      case :io.rows() do
+        {:ok, r} -> r
+        _ -> 24
+      end
+
     {cols, rows}
   end
 
@@ -956,15 +1026,18 @@ defmodule OrchestratorTui.App do
       state.activity_log
       |> Enum.flat_map(fn activity ->
         prefix = if activity.expanded, do: "v ", else: "> "
-        action_lines = wrap_text("#{prefix}#{activity.action}", pane_width)
-        |> Enum.map(fn line -> {line, :yellow} end)
 
-        detail_lines = if activity.expanded and activity.detail do
-          wrap_text("  #{activity.detail}", pane_width)
-          |> Enum.map(fn line -> {line, :white} end)
-        else
-          []
-        end
+        action_lines =
+          wrap_text("#{prefix}#{activity.action}", pane_width)
+          |> Enum.map(fn line -> {line, :yellow} end)
+
+        detail_lines =
+          if activity.expanded and activity.detail do
+            wrap_text("  #{activity.detail}", pane_width)
+            |> Enum.map(fn line -> {line, :white} end)
+          else
+            []
+          end
 
         action_lines ++ detail_lines
       end)
@@ -992,17 +1065,20 @@ defmodule OrchestratorTui.App do
     padded_content = content ++ List.duplicate(text("", nil), padding_needed)
 
     total_lines = length(activities)
-    scroll_indicator = if total_lines > visible_lines do
-      " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, total_lines)}/#{total_lines}]"
-    else
-      ""
-    end
 
-    header_style = if state.chat_focus == :activity do
-      Style.new(fg: :cyan, attrs: [:bold, :underline])
-    else
-      Style.new(fg: :cyan, attrs: [:bold])
-    end
+    scroll_indicator =
+      if total_lines > visible_lines do
+        " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, total_lines)}/#{total_lines}]"
+      else
+        ""
+      end
+
+    header_style =
+      if state.chat_focus == :activity do
+        Style.new(fg: :cyan, attrs: [:bold, :underline])
+      else
+        Style.new(fg: :cyan, attrs: [:bold])
+      end
 
     stack(:vertical, [
       text("Agent Activity#{scroll_indicator}", header_style),
@@ -1056,22 +1132,34 @@ defmodule OrchestratorTui.App do
   defp render_agents_panel(state, width, visible_lines) do
     is_active = state.active_panel == :agents
     border_style = if is_active, do: Style.new(fg: :green), else: Style.new(fg: :white)
-    title_style = if is_active, do: Style.new(fg: :green, attrs: [:bold]), else: Style.new(fg: :white)
+
+    title_style =
+      if is_active, do: Style.new(fg: :green, attrs: [:bold]), else: Style.new(fg: :white)
 
     # Active indicator in title
     title = if is_active, do: "[Agents] *", else: "[Agents]"
-    items = format_agent_items(state, width - 2)  # Pass inner width for truncation
+    # Pass inner width for truncation
+    items = format_agent_items(state, width - 2)
 
     stack(:vertical, [
       text(String.pad_trailing(title, width), title_style),
-      render_bordered_list(items, border_style, is_active, width, visible_lines, state.agents_scroll)
+      render_bordered_list(
+        items,
+        border_style,
+        is_active,
+        width,
+        visible_lines,
+        state.agents_scroll
+      )
     ])
   end
 
   defp render_beads_panel(state, width, visible_lines) do
     is_active = state.active_panel == :beads
     border_style = if is_active, do: Style.new(fg: :yellow), else: Style.new(fg: :white)
-    title_style = if is_active, do: Style.new(fg: :yellow, attrs: [:bold]), else: Style.new(fg: :white)
+
+    title_style =
+      if is_active, do: Style.new(fg: :yellow, attrs: [:bold]), else: Style.new(fg: :white)
 
     # Active indicator in title
     title = if is_active, do: "[Beads] *", else: "[Beads]"
@@ -1079,14 +1167,23 @@ defmodule OrchestratorTui.App do
 
     stack(:vertical, [
       text(String.pad_trailing(title, width), title_style),
-      render_bordered_list(items, border_style, is_active, width, visible_lines, state.beads_scroll)
+      render_bordered_list(
+        items,
+        border_style,
+        is_active,
+        width,
+        visible_lines,
+        state.beads_scroll
+      )
     ])
   end
 
   defp render_detail_panel(state, width, visible_lines) do
     is_active = state.active_panel == :detail
     border_style = if is_active, do: Style.new(fg: :magenta), else: Style.new(fg: :white)
-    title_style = if is_active, do: Style.new(fg: :magenta, attrs: [:bold]), else: Style.new(fg: :white)
+
+    title_style =
+      if is_active, do: Style.new(fg: :magenta, attrs: [:bold]), else: Style.new(fg: :white)
 
     # Active indicator in title
     title = if is_active, do: "[Detail] *", else: "[Detail]"
@@ -1100,14 +1197,16 @@ defmodule OrchestratorTui.App do
 
   defp render_bordered_list(items, style, is_active, width, visible_lines, scroll_offset) do
     border_char = if is_active, do: "=", else: "-"
-    inner_width = width - 2  # Account for | borders
+    # Account for | borders
+    inner_width = width - 2
 
     # Clamp scroll to valid range
     max_scroll = max(0, length(items) - visible_lines)
     effective_scroll = min(scroll_offset, max_scroll)
 
     # Get visible items
-    visible_items = items
+    visible_items =
+      items
       |> Enum.drop(effective_scroll)
       |> Enum.take(visible_lines)
 
@@ -1119,20 +1218,24 @@ defmodule OrchestratorTui.App do
     bottom = "+" <> String.duplicate(border_char, inner_width) <> "+"
 
     # Add scroll indicator to bottom border if scrollable
-    bottom = if length(items) > visible_lines do
-      indicator = " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, length(items))}/#{length(items)}] "
-      indicator_start = div(inner_width - String.length(indicator), 2)
-      if indicator_start > 0 do
-        prefix = String.duplicate(border_char, indicator_start)
-        suffix_len = inner_width - indicator_start - String.length(indicator)
-        suffix = String.duplicate(border_char, max(0, suffix_len))
-        "+" <> prefix <> indicator <> suffix <> "+"
+    bottom =
+      if length(items) > visible_lines do
+        indicator =
+          " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, length(items))}/#{length(items)}] "
+
+        indicator_start = div(inner_width - String.length(indicator), 2)
+
+        if indicator_start > 0 do
+          prefix = String.duplicate(border_char, indicator_start)
+          suffix_len = inner_width - indicator_start - String.length(indicator)
+          suffix = String.duplicate(border_char, max(0, suffix_len))
+          "+" <> prefix <> indicator <> suffix <> "+"
+        else
+          bottom
+        end
       else
         bottom
       end
-    else
-      bottom
-    end
 
     item_lines =
       padded_items
@@ -1149,10 +1252,12 @@ defmodule OrchestratorTui.App do
   end
 
   defp render_bordered_content(content, style, width, visible_lines, scroll_offset) do
-    inner_width = width - 2  # Account for | borders
+    # Account for | borders
+    inner_width = width - 2
 
     # Split content and wrap lines
-    lines = content
+    lines =
+      content
       |> String.split("\n")
       |> Enum.flat_map(fn line ->
         if String.length(line) > inner_width do
@@ -1167,7 +1272,8 @@ defmodule OrchestratorTui.App do
     effective_scroll = min(scroll_offset, max_scroll)
 
     # Get visible lines
-    visible_content = lines
+    visible_content =
+      lines
       |> Enum.drop(effective_scroll)
       |> Enum.take(visible_lines)
 
@@ -1179,20 +1285,24 @@ defmodule OrchestratorTui.App do
     bottom = "+" <> String.duplicate("-", inner_width) <> "+"
 
     # Add scroll indicator if scrollable
-    bottom = if length(lines) > visible_lines do
-      indicator = " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, length(lines))}/#{length(lines)}] "
-      indicator_start = div(inner_width - String.length(indicator), 2)
-      if indicator_start > 0 do
-        prefix = String.duplicate("-", indicator_start)
-        suffix_len = inner_width - indicator_start - String.length(indicator)
-        suffix = String.duplicate("-", max(0, suffix_len))
-        "+" <> prefix <> indicator <> suffix <> "+"
+    bottom =
+      if length(lines) > visible_lines do
+        indicator =
+          " [#{effective_scroll + 1}-#{min(effective_scroll + visible_lines, length(lines))}/#{length(lines)}] "
+
+        indicator_start = div(inner_width - String.length(indicator), 2)
+
+        if indicator_start > 0 do
+          prefix = String.duplicate("-", indicator_start)
+          suffix_len = inner_width - indicator_start - String.length(indicator)
+          suffix = String.duplicate("-", max(0, suffix_len))
+          "+" <> prefix <> indicator <> suffix <> "+"
+        else
+          bottom
+        end
       else
         bottom
       end
-    else
-      bottom
-    end
 
     content_lines =
       padded_content

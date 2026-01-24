@@ -4,7 +4,8 @@ defmodule Orchestrator.DAGTest do
 
   alias Orchestrator.DAG
 
-  @test_project_dir System.tmp_dir!() |> Path.join("orchestrator_dag_test_#{:rand.uniform(100_000)}")
+  @test_project_dir System.tmp_dir!()
+                    |> Path.join("orchestrator_dag_test_#{:rand.uniform(100_000)}")
 
   setup do
     File.mkdir_p!(Path.join(@test_project_dir, ".i-love-you-3000/skills"))
@@ -24,6 +25,7 @@ defmodule Orchestrator.DAGTest do
         "nodes" => [%{"id" => "test", "skill" => "test.md"}],
         "edges" => [%{"from" => "test", "to" => nil}]
       }
+
       dag_path = Path.join(@test_project_dir, ".i-love-you-3000/dag.json")
       File.write!(dag_path, Jason.encode!(dag_content))
 
@@ -64,7 +66,8 @@ defmodule Orchestrator.DAGTest do
       }
 
       items = DAG.list_items(dag)
-      assert length(items) == 4  # a, fan_out, b, fan_in
+      # a, fan_out, b, fan_in
+      assert length(items) == 4
       assert Enum.at(items, 0).type == :node
       assert Enum.at(items, 1).type == :fan_out
       assert Enum.at(items, 2).type == :node
@@ -248,9 +251,10 @@ defmodule Orchestrator.DAGTest do
       fan_marker_id = "fan_out_node-a"
       node_id = String.replace_prefix(fan_marker_id, "fan_out_", "")
 
-      edges = Enum.map(dag.edges, fn edge ->
-        if edge.from == node_id, do: %{edge | fan_out: false}, else: edge
-      end)
+      edges =
+        Enum.map(dag.edges, fn edge ->
+          if edge.from == node_id, do: %{edge | fan_out: false}, else: edge
+        end)
 
       updated_dag = %{dag | edges: edges}
       DAG.save(tmp_dir, updated_dag)
@@ -285,9 +289,10 @@ defmodule Orchestrator.DAGTest do
       fan_marker_id = "fan_in_node-a"
       node_id = String.replace_prefix(fan_marker_id, "fan_in_", "")
 
-      edges = Enum.map(dag.edges, fn edge ->
-        if edge.from == node_id, do: %{edge | fan_in: false}, else: edge
-      end)
+      edges =
+        Enum.map(dag.edges, fn edge ->
+          if edge.from == node_id, do: %{edge | fan_in: false}, else: edge
+        end)
 
       updated_dag = %{dag | edges: edges}
       DAG.save(tmp_dir, updated_dag)

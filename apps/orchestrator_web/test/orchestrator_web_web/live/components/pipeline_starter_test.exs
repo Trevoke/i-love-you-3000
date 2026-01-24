@@ -4,7 +4,9 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
   import Phoenix.LiveViewTest
 
   setup do
-    test_base_dir = Path.join(System.tmp_dir!(), "pipeline_starter_test_#{System.unique_integer([:positive])}")
+    test_base_dir =
+      Path.join(System.tmp_dir!(), "pipeline_starter_test_#{System.unique_integer([:positive])}")
+
     project_dir = Path.join(test_base_dir, "test-project")
 
     # Create project structure
@@ -13,8 +15,15 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
     File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
 
     # Create design docs
-    File.write!(Path.join(project_dir, "docs/plans/2026-01-19-feature-a-design.md"), "# Feature A")
-    File.write!(Path.join(project_dir, "docs/plans/2026-01-19-feature-b-design.md"), "# Feature B")
+    File.write!(
+      Path.join(project_dir, "docs/plans/2026-01-19-feature-a-design.md"),
+      "# Feature A"
+    )
+
+    File.write!(
+      Path.join(project_dir, "docs/plans/2026-01-19-feature-b-design.md"),
+      "# Feature B"
+    )
 
     Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 

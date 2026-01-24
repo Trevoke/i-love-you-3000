@@ -7,24 +7,41 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
   import TermUI.Component.Helpers, only: [text: 2, stack: 2]
 
-  defstruct [:recent, :selected, :input_mode, :input_buffer, :error, :completions, :completion_index, :completion_base, :scroll_offset]
+  defstruct [
+    :recent,
+    :selected,
+    :input_mode,
+    :input_buffer,
+    :error,
+    :completions,
+    :completion_index,
+    :completion_base,
+    :scroll_offset
+  ]
 
   # Layout constants
-  @header_lines 3       # Title + divider + blank
-  @footer_lines 3       # Blank + divider + footer
-  @list_overhead 4      # "Select a project:" + blank + "New path" + blank
+  # Title + divider + blank
+  @header_lines 3
+  # Blank + divider + footer
+  @footer_lines 3
+  # "Select a project:" + blank + "New path" + blank
+  @list_overhead 4
   @min_visible_items 3
 
   # Get terminal dimensions
   defp terminal_dimensions do
-    cols = case :io.columns() do
-      {:ok, c} -> max(40, c)
-      _ -> 80
-    end
-    rows = case :io.rows() do
-      {:ok, r} -> max(10, r)
-      _ -> 24
-    end
+    cols =
+      case :io.columns() do
+        {:ok, c} -> max(40, c)
+        _ -> 80
+      end
+
+    rows =
+      case :io.rows() do
+        {:ok, r} -> max(10, r)
+        _ -> 24
+      end
+
     {cols, rows}
   end
 
@@ -55,11 +72,13 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
     # Adjust scroll to keep selection visible
     visible = visible_items_count()
-    new_scroll = if new_selected >= state.scroll_offset + visible do
-      new_selected - visible + 1
-    else
-      state.scroll_offset
-    end
+
+    new_scroll =
+      if new_selected >= state.scroll_offset + visible do
+        new_selected - visible + 1
+      else
+        state.scroll_offset
+      end
 
     {%{state | selected: new_selected, scroll_offset: new_scroll}, []}
   end
@@ -68,11 +87,12 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
     new_selected = max(state.selected - 1, 0)
 
     # Adjust scroll to keep selection visible
-    new_scroll = if new_selected < state.scroll_offset do
-      new_selected
-    else
-      state.scroll_offset
-    end
+    new_scroll =
+      if new_selected < state.scroll_offset do
+        new_selected
+      else
+        state.scroll_offset
+      end
 
     {%{state | selected: new_selected, scroll_offset: new_scroll}, []}
   end
@@ -93,12 +113,25 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
   end
 
   def update({:input_char, char}, state) do
-    {%{state | input_buffer: state.input_buffer <> char, completions: [], completion_index: nil, completion_base: nil}, []}
+    {%{
+       state
+       | input_buffer: state.input_buffer <> char,
+         completions: [],
+         completion_index: nil,
+         completion_base: nil
+     }, []}
   end
 
   def update(:backspace, state) do
     new_buffer = String.slice(state.input_buffer, 0..-2//1)
-    {%{state | input_buffer: new_buffer, completions: [], completion_index: nil, completion_base: nil}, []}
+
+    {%{
+       state
+       | input_buffer: new_buffer,
+         completions: [],
+         completion_index: nil,
+         completion_base: nil
+     }, []}
   end
 
   def update(:tab_complete, state) do
@@ -113,18 +146,32 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
         {new_buffer, [_single]} ->
           # Single completion - just use it
-          {%{state | input_buffer: new_buffer, completions: [], completion_index: nil, completion_base: nil}, []}
+          {%{
+             state
+             | input_buffer: new_buffer,
+               completions: [],
+               completion_index: nil,
+               completion_base: nil
+           }, []}
 
         {new_buffer, candidates} ->
           # Multiple completions - show them and store base directory
           base = state.input_buffer |> Path.expand() |> Path.dirname()
-          {%{state | input_buffer: new_buffer, completions: candidates, completion_index: nil, completion_base: base}, []}
+
+          {%{
+             state
+             | input_buffer: new_buffer,
+               completions: candidates,
+               completion_index: nil,
+               completion_base: base
+           }, []}
       end
     end
   end
 
   def update(:submit_path, state) do
     path = String.trim(state.input_buffer)
+
     if path != "" do
       {%{state | input_mode: false}, [{:project_selected, path}]}
     else
@@ -186,6 +233,7 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
   defp longest_common_prefix([]), do: ""
   defp longest_common_prefix([single]), do: single
+
   defp longest_common_prefix([first | rest]) do
     Enum.reduce(rest, first, fn str, acc ->
       common_prefix(acc, str)
@@ -204,10 +252,11 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
   end
 
   defp cycle_completion(state) do
-    next_index = case state.completion_index do
-      nil -> 0
-      idx -> rem(idx + 1, length(state.completions))
-    end
+    next_index =
+      case state.completion_index do
+        nil -> 0
+        idx -> rem(idx + 1, length(state.completions))
+      end
 
     selected = Enum.at(state.completions, next_index)
 
@@ -222,26 +271,36 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
     visible = visible_items_count()
 
     # Calculate padding to fill screen
-    content_lines = @header_lines + @list_overhead + min(visible, length(state.recent)) + @footer_lines
+    content_lines =
+      @header_lines + @list_overhead + min(visible, length(state.recent)) + @footer_lines
+
     padding_lines = max(0, height - content_lines - 1)
     padding = List.duplicate(text("", nil), padding_lines)
 
     # Pad text lines to full width to prevent old content bleeding through
-    stack(:vertical, [
-      text(String.pad_trailing("Orchestrator TUI", width), Style.new(fg: :cyan, attrs: [:bold])),
-      text(String.duplicate("-", width), Style.new(fg: :blue)),
-      text(String.pad_trailing("", width), nil),
-      text(String.pad_trailing("  Select a project:", width), Style.new(attrs: [:bold])),
-      text(String.pad_trailing("", width), nil),
-      render_recent_list(state, visible, width),
-      text(String.pad_trailing("", width), nil),
-      render_new_path_option(state, width),
-      text(String.pad_trailing("", width), nil),
-      render_error(state, width)
-    ] ++ padding ++ [
-      text(String.duplicate("-", width), Style.new(fg: :blue)),
-      render_footer(state, width)
-    ])
+    stack(
+      :vertical,
+      [
+        text(
+          String.pad_trailing("Orchestrator TUI", width),
+          Style.new(fg: :cyan, attrs: [:bold])
+        ),
+        text(String.duplicate("-", width), Style.new(fg: :blue)),
+        text(String.pad_trailing("", width), nil),
+        text(String.pad_trailing("  Select a project:", width), Style.new(attrs: [:bold])),
+        text(String.pad_trailing("", width), nil),
+        render_recent_list(state, visible, width),
+        text(String.pad_trailing("", width), nil),
+        render_new_path_option(state, width),
+        text(String.pad_trailing("", width), nil),
+        render_error(state, width)
+      ] ++
+        padding ++
+        [
+          text(String.duplicate("-", width), Style.new(fg: :blue)),
+          render_footer(state, width)
+        ]
+    )
   end
 
   defp render_recent_list(state, visible_count, width) do
@@ -249,7 +308,8 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
       text(String.pad_trailing("  (no recent projects)", width), Style.new(fg: :white))
     else
       # Apply scroll offset and limit to visible count
-      visible_items = state.recent
+      visible_items =
+        state.recent
         |> Enum.drop(state.scroll_offset)
         |> Enum.take(visible_count)
 
@@ -261,9 +321,12 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
         |> Enum.with_index(state.scroll_offset)
         |> Enum.map(fn {project, idx} ->
           prefix = if idx == state.selected and not state.input_mode, do: "> ", else: "  "
-          style = if idx == state.selected and not state.input_mode,
-                    do: Style.new(fg: :green),
-                    else: Style.new(fg: :white)
+
+          style =
+            if idx == state.selected and not state.input_mode,
+              do: Style.new(fg: :green),
+              else: Style.new(fg: :white)
+
           line = "#{prefix}#{project.path}"
           text(String.pad_trailing(line, width), style)
         end)
@@ -272,12 +335,18 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
       # Add scroll indicator if list is scrollable
       total = length(state.recent)
-      scroll_indicator = if total > visible_count do
-        end_idx = min(state.scroll_offset + visible_count, total)
-        text(String.pad_trailing("  [#{state.scroll_offset + 1}-#{end_idx}/#{total}]", width), Style.new(fg: :white))
-      else
-        text(String.pad_trailing("", width), nil)
-      end
+
+      scroll_indicator =
+        if total > visible_count do
+          end_idx = min(state.scroll_offset + visible_count, total)
+
+          text(
+            String.pad_trailing("  [#{state.scroll_offset + 1}-#{end_idx}/#{total}]", width),
+            Style.new(fg: :white)
+          )
+        else
+          text(String.pad_trailing("", width), nil)
+        end
 
       stack(:vertical, items ++ padding ++ [scroll_indicator])
     end
@@ -290,11 +359,12 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
         text(String.pad_trailing("  > #{state.input_buffer}_", width), Style.new(fg: :green))
       ]
 
-      elements = if state.completions != [] do
-        elements ++ [render_completions(state, width)]
-      else
-        elements
-      end
+      elements =
+        if state.completions != [] do
+          elements ++ [render_completions(state, width)]
+        else
+          elements
+        end
 
       stack(:vertical, elements)
     else
@@ -308,21 +378,29 @@ defmodule OrchestratorTui.Screens.ProjectSelector do
 
     # Build completions line and pad to width
     completions_content = "  " <> Enum.map_join(shown, "  ", &(&1 <> "/"))
-    completions_content = if rest != [], do: completions_content <> "  (+#{length(rest)} more)", else: completions_content
+
+    completions_content =
+      if rest != [],
+        do: completions_content <> "  (+#{length(rest)} more)",
+        else: completions_content
+
     text(String.pad_trailing(completions_content, width), Style.new(fg: :white))
   end
 
   defp render_error(%{error: nil}, width), do: text(String.pad_trailing("", width), nil)
+
   defp render_error(%{error: error}, width) do
     text(String.pad_trailing("  Error: #{error}", width), Style.new(fg: :red))
   end
 
   defp render_footer(state, width) do
-    content = if state.input_mode do
-      "Enter:submit  Tab:complete  Esc:cancel"
-    else
-      "j/k:navigate  Enter:select  n:new path  q:quit"
-    end
+    content =
+      if state.input_mode do
+        "Enter:submit  Tab:complete  Esc:cancel"
+      else
+        "j/k:navigate  Enter:select  n:new path  q:quit"
+      end
+
     text(String.pad_trailing(content, width), Style.new(fg: :cyan))
   end
 end

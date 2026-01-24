@@ -36,7 +36,9 @@ defmodule Orchestrator.AgentConfigTest do
     end
 
     test "loads agent config with requires_approval field", %{project_path: project_path} do
-      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "checkpoint-agent.json"])
+      config_path =
+        Path.join([project_path, ".i-love-you-3000", "agents", "checkpoint-agent.json"])
+
       File.write!(config_path, ~s|{
         "name": "checkpoint-agent",
         "type": "worker",
@@ -103,10 +105,12 @@ defmodule Orchestrator.AgentConfigTest do
     test "returns all agent configs", %{project_path: project_path} do
       # Create two configs
       agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
+
       File.write!(
         Path.join(agents_dir, "alpha.json"),
         ~s|{"name": "alpha", "type": "lead", "skills": []}|
       )
+
       File.write!(
         Path.join(agents_dir, "beta.json"),
         ~s|{"name": "beta", "type": "worker", "skills": []}|

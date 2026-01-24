@@ -87,6 +87,7 @@ defmodule Orchestrator.BeadsCoordinator do
     |> Enum.take(to_spawn)
     |> Enum.each(fn bead ->
       Logger.info("Spawning worker for bead #{bead.id}")
+
       SandboxSupervisor.spawn_worker(state.supervisor,
         project_id: state.project_id,
         codebase_path: state.codebase_path,

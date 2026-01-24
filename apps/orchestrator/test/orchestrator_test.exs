@@ -4,7 +4,9 @@ defmodule OrchestratorTest do
   describe "start_project/2" do
     setup do
       # Create a temp directory for the test
-      tmp_dir = Path.join(System.tmp_dir!(), "orchestrator_test_#{System.unique_integer([:positive])}")
+      tmp_dir =
+        Path.join(System.tmp_dir!(), "orchestrator_test_#{System.unique_integer([:positive])}")
+
       beads_dir = Path.join(tmp_dir, ".beads")
       File.mkdir_p!(beads_dir)
 

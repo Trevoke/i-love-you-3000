@@ -11,17 +11,21 @@ defmodule Orchestrator.BeadsCoordinatorTest do
         %Bead{id: "2", status: :pending, blocked_by: []},
         %Bead{id: "3", status: :in_progress, blocked_by: []}
       ]
+
       current_workers = []
       max_workers = 5
 
       count = BeadsCoordinator.compute_workers_to_spawn(beads, current_workers, max_workers)
-      assert count == 2  # 2 ready beads (pending with no blockers), no current workers
+      # 2 ready beads (pending with no blockers), no current workers
+      assert count == 2
     end
 
     test "respects max_workers limit" do
-      beads = Enum.map(1..10, fn i ->
-        %Bead{id: "#{i}", status: :pending, blocked_by: []}
-      end)
+      beads =
+        Enum.map(1..10, fn i ->
+          %Bead{id: "#{i}", status: :pending, blocked_by: []}
+        end)
+
       current_workers = []
       max_workers = 3
 
@@ -34,11 +38,13 @@ defmodule Orchestrator.BeadsCoordinatorTest do
         %Bead{id: "1", status: :pending, blocked_by: []},
         %Bead{id: "2", status: :pending, blocked_by: []}
       ]
+
       current_workers = [%{id: "w1", status: :running}]
       max_workers = 5
 
       count = BeadsCoordinator.compute_workers_to_spawn(beads, current_workers, max_workers)
-      assert count == 1  # 2 ready - 1 existing = 1 needed
+      # 2 ready - 1 existing = 1 needed
+      assert count == 1
     end
 
     test "excludes beads with blockers" do
@@ -46,11 +52,13 @@ defmodule Orchestrator.BeadsCoordinatorTest do
         %Bead{id: "1", status: :pending, blocked_by: []},
         %Bead{id: "2", status: :pending, blocked_by: ["1"]}
       ]
+
       current_workers = []
       max_workers = 5
 
       count = BeadsCoordinator.compute_workers_to_spawn(beads, current_workers, max_workers)
-      assert count == 1  # Only bead 1 is ready
+      # Only bead 1 is ready
+      assert count == 1
     end
   end
 end

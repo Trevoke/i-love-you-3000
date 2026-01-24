@@ -121,14 +121,24 @@ defmodule OrchestratorTui.Screens.ProjectSelectorTest do
     end
 
     test "tab_complete with single match completes fully", %{test_dir: test_dir} do
-      state = %{ProjectSelector.init(recent: []) | input_mode: true, input_buffer: "#{test_dir}/o"}
+      state = %{
+        ProjectSelector.init(recent: [])
+        | input_mode: true,
+          input_buffer: "#{test_dir}/o"
+      }
+
       {new_state, _} = ProjectSelector.update(:tab_complete, state)
       assert new_state.input_buffer == "#{test_dir}/other/"
       assert new_state.completions == []
     end
 
     test "tab_complete with multiple matches shows candidates", %{test_dir: test_dir} do
-      state = %{ProjectSelector.init(recent: []) | input_mode: true, input_buffer: "#{test_dir}/pro"}
+      state = %{
+        ProjectSelector.init(recent: [])
+        | input_mode: true,
+          input_buffer: "#{test_dir}/pro"
+      }
+
       {new_state, _} = ProjectSelector.update(:tab_complete, state)
       assert new_state.input_buffer == "#{test_dir}/pro"
       assert "programs" in new_state.completions
@@ -137,13 +147,15 @@ defmodule OrchestratorTui.Screens.ProjectSelectorTest do
     end
 
     test "tab_complete cycles through completions", %{test_dir: test_dir} do
-      state = %{ProjectSelector.init(recent: []) |
-        input_mode: true,
-        input_buffer: "#{test_dir}/pro",
-        completions: ["programs", "projects"],
-        completion_index: nil,
-        completion_base: test_dir
+      state = %{
+        ProjectSelector.init(recent: [])
+        | input_mode: true,
+          input_buffer: "#{test_dir}/pro",
+          completions: ["programs", "projects"],
+          completion_index: nil,
+          completion_base: test_dir
       }
+
       {new_state, _} = ProjectSelector.update(:tab_complete, state)
       assert new_state.completion_index == 0
       assert String.ends_with?(new_state.input_buffer, "programs/")
@@ -154,13 +166,15 @@ defmodule OrchestratorTui.Screens.ProjectSelectorTest do
     end
 
     test "input_char clears completions", %{test_dir: test_dir} do
-      state = %{ProjectSelector.init(recent: []) |
-        input_mode: true,
-        input_buffer: "#{test_dir}/pro",
-        completions: ["programs", "projects"],
-        completion_index: 0,
-        completion_base: test_dir
+      state = %{
+        ProjectSelector.init(recent: [])
+        | input_mode: true,
+          input_buffer: "#{test_dir}/pro",
+          completions: ["programs", "projects"],
+          completion_index: 0,
+          completion_base: test_dir
       }
+
       {new_state, _} = ProjectSelector.update({:input_char, "g"}, state)
       assert new_state.completions == []
       assert new_state.completion_index == nil
@@ -168,14 +182,24 @@ defmodule OrchestratorTui.Screens.ProjectSelectorTest do
     end
 
     test "tab_complete with no matches does nothing" do
-      state = %{ProjectSelector.init(recent: []) | input_mode: true, input_buffer: "/nonexistent/path/xyz"}
+      state = %{
+        ProjectSelector.init(recent: [])
+        | input_mode: true,
+          input_buffer: "/nonexistent/path/xyz"
+      }
+
       {new_state, _} = ProjectSelector.update(:tab_complete, state)
       assert new_state.input_buffer == "/nonexistent/path/xyz"
       assert new_state.completions == []
     end
 
     test "tab_complete only shows directories not files", %{test_dir: test_dir} do
-      state = %{ProjectSelector.init(recent: []) | input_mode: true, input_buffer: "#{test_dir}/pro"}
+      state = %{
+        ProjectSelector.init(recent: [])
+        | input_mode: true,
+          input_buffer: "#{test_dir}/pro"
+      }
+
       {new_state, _} = ProjectSelector.update(:tab_complete, state)
       # profile.txt starts with "pro" but should not be in completions
       refute "profile.txt" in new_state.completions

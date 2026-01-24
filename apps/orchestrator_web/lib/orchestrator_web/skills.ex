@@ -64,6 +64,7 @@ defmodule OrchestratorWeb.Skills do
     case String.split(content, ~r/^---\s*$/m, parts: 3) do
       ["", frontmatter, body] ->
         meta = parse_frontmatter(frontmatter)
+
         %Skill{
           filename: filename,
           name: Map.get(meta, "name", filename),

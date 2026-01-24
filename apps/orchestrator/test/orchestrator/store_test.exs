@@ -20,12 +20,13 @@ defmodule Orchestrator.StoreTest do
 
   describe "save_container/2 and load_containers/1" do
     test "saves and loads a container" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
-      |> Container.set_session_id("session-123")
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
+        |> Container.set_session_id("session-123")
 
       assert :ok = Store.save_container(@test_project_path, container)
 
@@ -39,11 +40,12 @@ defmodule Orchestrator.StoreTest do
     end
 
     test "creates .i-love-you-3000 directory with .gitignore" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
 
       Store.save_container(@test_project_path, container)
 
@@ -56,11 +58,12 @@ defmodule Orchestrator.StoreTest do
     end
 
     test "marks running containers as unknown on load" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
 
       {:ok, started} = Container.start(container, "docker-123")
       assert started.status == :running
@@ -72,11 +75,12 @@ defmodule Orchestrator.StoreTest do
     end
 
     test "preserves terminated status on load" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
 
       {:ok, started} = Container.start(container, "docker-123")
       {:ok, terminated} = Container.terminate(started, :completed)
@@ -89,18 +93,20 @@ defmodule Orchestrator.StoreTest do
     end
 
     test "saves multiple containers" do
-      container1 = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
+      container1 =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
 
-      container2 = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :worker,
-        bead_id: "bead-1"
-      )
+      container2 =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :worker,
+          bead_id: "bead-1"
+        )
 
       Store.save_container(@test_project_path, container1)
       Store.save_container(@test_project_path, container2)
@@ -110,11 +116,12 @@ defmodule Orchestrator.StoreTest do
     end
 
     test "updates existing container" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
 
       Store.save_container(@test_project_path, container)
       assert [loaded] = Store.load_containers(@test_project_path)
@@ -130,11 +137,12 @@ defmodule Orchestrator.StoreTest do
 
   describe "delete_container/2" do
     test "deletes a container from the store" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
 
       Store.save_container(@test_project_path, container)
       assert length(Store.load_containers(@test_project_path)) == 1
@@ -146,12 +154,13 @@ defmodule Orchestrator.StoreTest do
 
   describe "get_container/2" do
     test "gets a specific container by ID" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
-      |> Container.set_session_id("session-abc")
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
+        |> Container.set_session_id("session-abc")
 
       Store.save_container(@test_project_path, container)
 
@@ -178,13 +187,14 @@ defmodule Orchestrator.StoreTest do
 
   describe "conversation history persistence" do
     test "saves and loads messages with container" do
-      container = Container.new(
-        project_id: "test-project",
-        codebase_path: @test_project_path,
-        type: :lead
-      )
-      |> Container.add_message(:user, "Hello")
-      |> Container.add_message(:assistant, "Hi there!")
+      container =
+        Container.new(
+          project_id: "test-project",
+          codebase_path: @test_project_path,
+          type: :lead
+        )
+        |> Container.add_message(:user, "Hello")
+        |> Container.add_message(:assistant, "Hi there!")
 
       Store.save_container(@test_project_path, container)
 

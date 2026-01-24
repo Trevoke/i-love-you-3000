@@ -42,10 +42,11 @@ defmodule Orchestrator.PipelineRunsTest do
     test "updates pipeline run fields", %{project_path: project_path} do
       {:ok, run} = PipelineRuns.create(project_path, "docs/plans/test.md", [])
 
-      {:ok, updated} = PipelineRuns.update(project_path, run.id, %{
-        current_node: "write-plan",
-        completed_nodes: ["brainstorming"]
-      })
+      {:ok, updated} =
+        PipelineRuns.update(project_path, run.id, %{
+          current_node: "write-plan",
+          completed_nodes: ["brainstorming"]
+        })
 
       assert updated.current_node == "write-plan"
       assert updated.completed_nodes == ["brainstorming"]

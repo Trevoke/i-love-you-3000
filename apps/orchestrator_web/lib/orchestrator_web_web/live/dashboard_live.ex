@@ -355,6 +355,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
       case extract_chat_message(output) do
         {:ok, content} ->
           send_update(ChatPanel, id: "chat-panel", new_message: %{role: :lead, content: content})
+
         :skip ->
           :ok
       end

@@ -87,14 +87,21 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
       FROM orchestrator-agent
       RUN echo "test project image"
       """
+
       File.write!(Path.join(dockerfile_dir, "Dockerfile"), dockerfile_content)
 
       on_exit(fn -> File.rm_rf!(test_dir) end)
 
-      %{project_path: test_dir, project_name: "test-project-#{System.unique_integer([:positive])}"}
+      %{
+        project_path: test_dir,
+        project_name: "test-project-#{System.unique_integer([:positive])}"
+      }
     end
 
-    test "builds project image from project Dockerfile", %{project_path: project_path, project_name: project_name} do
+    test "builds project image from project Dockerfile", %{
+      project_path: project_path,
+      project_name: project_name
+    } do
       # Clean up any existing image first
       image_name = ImageManager.project_image_name(project_name)
       System.cmd("docker", ["rmi", "-f", image_name], stderr_to_stdout: true)
@@ -108,7 +115,7 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
 
     test "returns error when Dockerfile doesn't exist" do
       assert {:error, :dockerfile_not_found} =
-        ImageManager.build_project_image("/nonexistent/path", "fake-project")
+               ImageManager.build_project_image("/nonexistent/path", "fake-project")
     end
   end
 end

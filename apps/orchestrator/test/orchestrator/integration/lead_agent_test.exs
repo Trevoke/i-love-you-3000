@@ -14,11 +14,12 @@ defmodule Orchestrator.Integration.LeadAgentTest do
 
   setup do
     # Start a fresh SandboxSupervisor for this test
-    {:ok, supervisor} = SandboxSupervisor.start_link(
-      name: nil,
-      runner: Orchestrator.Sandbox.PortRunner,
-      pubsub: nil
-    )
+    {:ok, supervisor} =
+      SandboxSupervisor.start_link(
+        name: nil,
+        runner: Orchestrator.Sandbox.PortRunner,
+        pubsub: nil
+      )
 
     on_exit(fn ->
       # Cleanup: stop all containers only if supervisor is still alive
@@ -26,6 +27,7 @@ defmodule Orchestrator.Integration.LeadAgentTest do
         for container <- SandboxSupervisor.list_containers(supervisor) do
           SandboxSupervisor.stop_container(supervisor, container.id)
         end
+
         GenServer.stop(supervisor)
       end
     end)
@@ -38,12 +40,13 @@ defmodule Orchestrator.Integration.LeadAgentTest do
     # Use project directory as workspace (should be shared in Docker)
     codebase_path = Path.expand("~") |> Path.join("src/projects/i-love-you-3000")
 
-    {:ok, container} = SandboxSupervisor.spawn_lead(supervisor,
-      project_id: "integration-test",
-      codebase_path: codebase_path,
-      initial_message: "Say exactly: INTEGRATION_TEST_SUCCESS",
-      env: []
-    )
+    {:ok, container} =
+      SandboxSupervisor.spawn_lead(supervisor,
+        project_id: "integration-test",
+        codebase_path: codebase_path,
+        initial_message: "Say exactly: INTEGRATION_TEST_SUCCESS",
+        env: []
+      )
 
     assert container.id != nil
     assert container.type == :lead
@@ -65,12 +68,13 @@ defmodule Orchestrator.Integration.LeadAgentTest do
     # This test validates the PTY spawn works even if auth fails
     codebase_path = Path.expand("~") |> Path.join("src/projects/i-love-you-3000")
 
-    result = SandboxSupervisor.spawn_lead(supervisor,
-      project_id: "integration-test-2",
-      codebase_path: codebase_path,
-      initial_message: "Hello",
-      env: []
-    )
+    result =
+      SandboxSupervisor.spawn_lead(supervisor,
+        project_id: "integration-test-2",
+        codebase_path: codebase_path,
+        initial_message: "Hello",
+        env: []
+      )
 
     # Should succeed in spawning (even if Claude auth fails later)
     assert {:ok, container} = result

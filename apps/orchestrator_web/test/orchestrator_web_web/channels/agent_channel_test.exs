@@ -6,12 +6,13 @@ defmodule OrchestratorWebWeb.AgentChannelTest do
 
   setup do
     # Spawn a lead container to get a valid agent_id
-    {:ok, container} = SandboxSupervisor.spawn_lead(
-      Orchestrator.SandboxSupervisor,
-      project_id: "test-project",
-      codebase_path: "/tmp/test",
-      initial_message: "Test message"
-    )
+    {:ok, container} =
+      SandboxSupervisor.spawn_lead(
+        Orchestrator.SandboxSupervisor,
+        project_id: "test-project",
+        codebase_path: "/tmp/test",
+        initial_message: "Test message"
+      )
 
     {:ok, _, socket} =
       OrchestratorWebWeb.UserSocket

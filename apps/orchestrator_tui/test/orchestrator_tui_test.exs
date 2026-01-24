@@ -123,7 +123,8 @@ defmodule OrchestratorTuiTest do
 
       assert length(new_state.agents) == 1
       assert hd(new_state.agents).id == "agent-2"
-      assert new_state.selected_agent == 0  # Adjusted since removed agent was before selection
+      # Adjusted since removed agent was before selection
+      assert new_state.selected_agent == 0
     end
 
     test "agent_stopped handles empty result" do

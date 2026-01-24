@@ -6,7 +6,9 @@ defmodule OrchestratorTui.WsClientTest do
   describe "build_url/1" do
     test "builds WebSocket URL from options" do
       opts = [host: "localhost", port: 4000, project_id: "my-project"]
-      assert "ws://localhost:4000/socket/websocket?project_id=my-project" = WsClient.build_url(opts)
+
+      assert "ws://localhost:4000/socket/websocket?project_id=my-project" =
+               WsClient.build_url(opts)
     end
 
     test "uses defaults" do
@@ -40,11 +42,12 @@ defmodule OrchestratorTui.WsClientTest do
 
   describe "decode_message/1" do
     test "decodes Phoenix channel response" do
-      raw = Jason.encode!(%{
-        "topic" => "project:test",
-        "event" => "bead_updated",
-        "payload" => %{"id" => "bd-1", "status" => "completed"}
-      })
+      raw =
+        Jason.encode!(%{
+          "topic" => "project:test",
+          "event" => "bead_updated",
+          "payload" => %{"id" => "bd-1", "status" => "completed"}
+        })
 
       assert {:ok, msg} = WsClient.decode_message(raw)
       assert msg.topic == "project:test"

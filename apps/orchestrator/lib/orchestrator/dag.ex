@@ -29,6 +29,7 @@ defmodule Orchestrator.DAG do
           {:ok, data} -> from_map(data)
           _ -> %__MODULE__{}
         end
+
       _ ->
         %__MODULE__{}
     end

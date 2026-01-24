@@ -5,7 +5,9 @@ defmodule Orchestrator.ProjectSettingsTest do
 
   setup do
     # Use runtime path generation for test isolation
-    test_project = Path.join(System.tmp_dir!(), "project_settings_test_#{System.unique_integer([:positive])}")
+    test_project =
+      Path.join(System.tmp_dir!(), "project_settings_test_#{System.unique_integer([:positive])}")
+
     File.mkdir_p!(Path.join(test_project, ".i-love-you-3000"))
     on_exit(fn -> File.rm_rf!(test_project) end)
     %{project_path: test_project}

@@ -41,7 +41,10 @@ defmodule OrchestratorWebWeb.ActivityFormattingTest do
         "message" => %{
           "role" => "assistant",
           "content" => [
-            %{"type" => "text", "text" => "I'll help you debug that issue. Let me check the code."}
+            %{
+              "type" => "text",
+              "text" => "I'll help you debug that issue. Let me check the code."
+            }
           ]
         }
       }
@@ -58,7 +61,12 @@ defmodule OrchestratorWebWeb.ActivityFormattingTest do
           "role" => "assistant",
           "content" => [
             %{"type" => "text", "text" => "Let me read that file."},
-            %{"type" => "tool_use", "id" => "toolu_123", "name" => "Read", "input" => %{"file_path" => "/app/lib/auth.ex"}}
+            %{
+              "type" => "tool_use",
+              "id" => "toolu_123",
+              "name" => "Read",
+              "input" => %{"file_path" => "/app/lib/auth.ex"}
+            }
           ]
         }
       }
@@ -89,7 +97,11 @@ defmodule OrchestratorWebWeb.ActivityFormattingTest do
         "message" => %{
           "role" => "assistant",
           "content" => [
-            %{"type" => "tool_use", "name" => "Read", "input" => %{"file_path" => "/very/long/path/to/some/file.ex"}}
+            %{
+              "type" => "tool_use",
+              "name" => "Read",
+              "input" => %{"file_path" => "/very/long/path/to/some/file.ex"}
+            }
           ]
         }
       }
@@ -171,7 +183,9 @@ defmodule OrchestratorWebWeb.ActivityFormattingTest do
     end
 
     test "formats Grep tool with pattern" do
-      result = ActivityFormatter.format_tool_input("Grep", %{"pattern" => "defmodule.*Controller"})
+      result =
+        ActivityFormatter.format_tool_input("Grep", %{"pattern" => "defmodule.*Controller"})
+
       assert result =~ "defmodule.*Controller"
     end
 
@@ -186,12 +200,19 @@ defmodule OrchestratorWebWeb.ActivityFormattingTest do
     end
 
     test "formats Write tool with file path" do
-      result = ActivityFormatter.format_tool_input("Write", %{"file_path" => "/app/lib/new_module.ex"})
+      result =
+        ActivityFormatter.format_tool_input("Write", %{"file_path" => "/app/lib/new_module.ex"})
+
       assert result =~ "new_module.ex"
     end
 
     test "formats Task tool with description" do
-      result = ActivityFormatter.format_tool_input("Task", %{"description" => "Search for auth code", "prompt" => "..."})
+      result =
+        ActivityFormatter.format_tool_input("Task", %{
+          "description" => "Search for auth code",
+          "prompt" => "..."
+        })
+
       assert result =~ "Search for auth code"
     end
 

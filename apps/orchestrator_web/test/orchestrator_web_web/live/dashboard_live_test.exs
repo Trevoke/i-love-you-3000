@@ -181,14 +181,15 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       # Render the component module directly to check its structure
       # The flash component should have phx-hook for auto-dismiss and a close button
       assigns = %{flash: %{"info" => "Test message"}, kind: :info}
-      html = Phoenix.LiveViewTest.rendered_to_string(
-        OrchestratorWebWeb.CoreComponents.flash(assigns)
-      )
+
+      html =
+        Phoenix.LiveViewTest.rendered_to_string(OrchestratorWebWeb.CoreComponents.flash(assigns))
 
       assert html =~ "AutoDismissFlash"
       assert html =~ "phx-click"
       assert html =~ "lv:clear-flash"
-      assert html =~ "✕"  # Close button
+      # Close button
+      assert html =~ "✕"
     end
   end
 
