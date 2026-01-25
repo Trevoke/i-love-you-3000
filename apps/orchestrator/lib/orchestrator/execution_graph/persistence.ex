@@ -119,6 +119,23 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
   end
 
   @doc """
+  Gets the currently active (running) execution graph, if any.
+  """
+  @spec get_active(String.t()) :: {:ok, ExecutionGraph.t()} | :none
+  def get_active(project_path) do
+    runs = list_runs(project_path)
+
+    case Enum.find(runs, &has_running_node?/1) do
+      nil -> :none
+      graph -> {:ok, graph}
+    end
+  end
+
+  defp has_running_node?(%ExecutionGraph{nodes: nodes}) do
+    Enum.any?(nodes, fn {_id, node} -> node.status == :running end)
+  end
+
+  @doc """
   Lists all runs for a project.
   Returns list of ExecutionGraph structs (summary only - nodes/edges loaded).
   """

@@ -90,4 +90,39 @@ defmodule Orchestrator.ExecutionGraph.PersistenceTest do
       assert Persistence.list_runs(project_path) == []
     end
   end
+
+  describe "get_active/1" do
+    test "returns running graph", %{project_path: project_path} do
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "step-1", to: nil}]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> hd()
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+
+      :ok = Persistence.save(project_path, graph)
+
+      assert {:ok, active} = Persistence.get_active(project_path)
+      assert active.id == graph.id
+    end
+
+    test "returns :none when no active runs", %{project_path: project_path} do
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "step-1", to: nil}]
+      }
+
+      # Create and complete a run
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> hd()
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+      graph = ExecutionGraph.mark_completed(graph, step1.id, %{})
+
+      :ok = Persistence.save(project_path, graph)
+
+      assert :none = Persistence.get_active(project_path)
+    end
+  end
 end
