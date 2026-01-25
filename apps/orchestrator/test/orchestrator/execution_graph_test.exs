@@ -4,6 +4,7 @@ defmodule Orchestrator.ExecutionGraphTest do
   alias Orchestrator.ExecutionGraph
   alias Orchestrator.ExecutionGraph.Node
   alias Orchestrator.ExecutionGraph.Edge
+  alias Orchestrator.DAG
 
   describe "Node struct" do
     test "creates node with required fields" do
@@ -54,6 +55,63 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert graph.nodes == %{}
       assert graph.edges == []
       assert graph.root_node == nil
+    end
+  end
+
+  describe "from_template/1" do
+    test "creates execution graph from DAG template" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "write-plan", name: "Write Plan", agent_config: "planner"},
+          %DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "bead-creator"}
+        ],
+        edges: [
+          %DAG.Edge{from: "write-plan", to: "create-beads"},
+          %DAG.Edge{from: "create-beads", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag, template_source: "dag.json")
+
+      # Should have 2 nodes
+      assert map_size(graph.nodes) == 2
+
+      # All nodes should be pending
+      assert Enum.all?(graph.nodes, fn {_id, node} -> node.status == :pending end)
+
+      # All nodes should have UUIDs
+      assert Enum.all?(graph.nodes, fn {id, node} -> id == node.id end)
+      assert Enum.all?(graph.nodes, fn {id, _node} -> id =~ ~r/^exec-/ end)
+
+      # Should preserve node_type from template
+      node_types = graph.nodes |> Map.values() |> Enum.map(& &1.node_type) |> Enum.sort()
+      assert node_types == ["create-beads", "write-plan"]
+
+      # Should have edges connecting the execution nodes
+      assert length(graph.edges) == 2
+
+      # Should have a root node
+      assert graph.root_node != nil
+      root = graph.nodes[graph.root_node]
+      assert root.node_type == "write-plan"
+    end
+
+    test "preserves fan_out on edges" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "bead-creator"},
+          %DAG.Node{id: "worker", name: "Worker", agent_config: "worker"}
+        ],
+        edges: [
+          %DAG.Edge{from: "create-beads", to: "worker", fan_out: true},
+          %DAG.Edge{from: "worker", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag, template_source: "dag.json")
+
+      fan_out_edge = Enum.find(graph.edges, & &1.fan_out)
+      assert fan_out_edge != nil
     end
   end
 end

@@ -7,6 +7,8 @@ defmodule Orchestrator.ExecutionGraph do
   with a UUID. Failures can trigger graph expansion with recovery nodes.
   """
 
+  alias Orchestrator.DAG
+
   defmodule Node do
     @moduledoc """
     A concrete execution node in the graph.
@@ -85,5 +87,66 @@ defmodule Orchestrator.ExecutionGraph do
 
   defp generate_id do
     "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+  end
+
+  @doc """
+  Creates an execution graph from a DAG template.
+
+  Each template node becomes an ExecutionNode with a UUID.
+  Edges are mapped from template node IDs to execution node UUIDs.
+  """
+  @spec from_template(DAG.t(), keyword()) :: t()
+  def from_template(%DAG{nodes: dag_nodes, edges: dag_edges}, opts \\ []) do
+    # Create mapping from template node ID to execution node UUID
+    id_mapping =
+      dag_nodes
+      |> Enum.map(fn dag_node ->
+        {dag_node.id, generate_node_id()}
+      end)
+      |> Map.new()
+
+    # Create execution nodes
+    nodes =
+      dag_nodes
+      |> Enum.map(fn dag_node ->
+        exec_id = Map.fetch!(id_mapping, dag_node.id)
+
+        node = %Node{
+          id: exec_id,
+          node_type: dag_node.id,
+          agent_config: dag_node.agent_config,
+          status: :pending
+        }
+
+        {exec_id, node}
+      end)
+      |> Map.new()
+
+    # Map edges to use execution node UUIDs
+    edges =
+      dag_edges
+      |> Enum.map(fn dag_edge ->
+        %Edge{
+          from: Map.fetch!(id_mapping, dag_edge.from),
+          to: if(dag_edge.to, do: Map.get(id_mapping, dag_edge.to)),
+          fan_out: dag_edge.fan_out || false
+        }
+      end)
+
+    # Find root node (no incoming edges)
+    all_tos = edges |> Enum.map(& &1.to) |> Enum.reject(&is_nil/1) |> MapSet.new()
+    root_node = Enum.find_value(nodes, fn {id, _node} -> if id not in all_tos, do: id end)
+
+    %__MODULE__{
+      id: generate_id(),
+      template_source: Keyword.get(opts, :template_source),
+      nodes: nodes,
+      edges: edges,
+      root_node: root_node
+    }
+  end
+
+  defp generate_node_id do
+    "exec-#{:crypto.strong_rand_bytes(6) |> Base.encode16(case: :lower)}"
   end
 end
