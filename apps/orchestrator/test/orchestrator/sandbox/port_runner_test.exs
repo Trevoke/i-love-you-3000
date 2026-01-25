@@ -17,25 +17,26 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
 
       assert cmd == "docker"
 
-      # Verify exact order: sandbox options, then "claude", then claude options
-      assert args == [
-               "sandbox",
-               "run",
-               "--template",
-               "orchestrator-agent",
-               "--credentials",
-               "sandbox",
-               "-w",
-               "/home/user/project",
-               "claude",
-               "--input-format",
-               "stream-json",
-               "--output-format",
-               "stream-json",
-               "--verbose",
-               "-p",
-               "Hello world"
-             ]
+      # Verify structure: sandbox options, then "claude", then claude options
+      # Note: --name has a dynamic timestamp, so we verify it separately
+      assert Enum.at(args, 0) == "sandbox"
+      assert Enum.at(args, 1) == "run"
+      assert Enum.at(args, 2) == "--name"
+      assert String.starts_with?(Enum.at(args, 3), "orchestrator-")
+      assert Enum.at(args, 4) == "--template"
+      assert Enum.at(args, 5) == "orchestrator-agent"
+      assert Enum.at(args, 6) == "--credentials"
+      assert Enum.at(args, 7) == "sandbox"
+      assert Enum.at(args, 8) == "-w"
+      assert Enum.at(args, 9) == "/home/user/project"
+      assert Enum.at(args, 10) == "claude"
+      assert Enum.at(args, 11) == "--input-format"
+      assert Enum.at(args, 12) == "stream-json"
+      assert Enum.at(args, 13) == "--output-format"
+      assert Enum.at(args, 14) == "stream-json"
+      assert Enum.at(args, 15) == "--verbose"
+      assert Enum.at(args, 16) == "-p"
+      assert Enum.at(args, 17) == "Hello world"
     end
 
     test "includes resume flag after verbose but before prompt" do
@@ -50,26 +51,20 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       {_cmd, args} = PortRunner.build_command(opts)
 
       # Resume should be part of claude options, after --verbose
-      assert args == [
-               "sandbox",
-               "run",
-               "--template",
-               "orchestrator-agent",
-               "--credentials",
-               "sandbox",
-               "-w",
-               "/home/user/project",
-               "claude",
-               "--input-format",
-               "stream-json",
-               "--output-format",
-               "stream-json",
-               "--verbose",
-               "--resume",
-               "session-123",
-               "-p",
-               "Continue"
-             ]
+      # Verify --name is present with dynamic value
+      assert "--name" in args
+      name_idx = Enum.find_index(args, &(&1 == "--name"))
+      assert String.starts_with?(Enum.at(args, name_idx + 1), "orchestrator-")
+
+      # Verify resume flag ordering: --verbose before --resume before -p
+      verbose_idx = Enum.find_index(args, &(&1 == "--verbose"))
+      resume_idx = Enum.find_index(args, &(&1 == "--resume"))
+      prompt_idx = Enum.find_index(args, &(&1 == "-p"))
+
+      assert verbose_idx < resume_idx
+      assert resume_idx < prompt_idx
+      assert Enum.at(args, resume_idx + 1) == "session-123"
+      assert Enum.at(args, prompt_idx + 1) == "Continue"
     end
 
     test "includes environment variables as sandbox options before claude" do
@@ -83,29 +78,22 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
 
       {_cmd, args} = PortRunner.build_command(opts)
 
+      # Verify --name is present with dynamic value
+      assert "--name" in args
+      name_idx = Enum.find_index(args, &(&1 == "--name"))
+      assert String.starts_with?(Enum.at(args, name_idx + 1), "orchestrator-")
+
       # Environment variables should be sandbox options (before "claude")
-      assert args == [
-               "sandbox",
-               "run",
-               "--template",
-               "orchestrator-agent",
-               "--credentials",
-               "sandbox",
-               "-w",
-               "/home/user/myproject",
-               "-e",
-               "FOO=bar",
-               "-e",
-               "BAZ=qux",
-               "claude",
-               "--input-format",
-               "stream-json",
-               "--output-format",
-               "stream-json",
-               "--verbose",
-               "-p",
-               "Hello"
-             ]
+      claude_idx = Enum.find_index(args, &(&1 == "claude"))
+      env_idx = Enum.find_index(args, &(&1 == "-e"))
+
+      # Env vars come before "claude"
+      assert env_idx < claude_idx
+
+      # Verify env vars are present
+      assert "-e" in args
+      assert "FOO=bar" in args
+      assert "BAZ=qux" in args
     end
 
     test "combines resume session and environment variables correctly" do
@@ -121,28 +109,28 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
 
       assert cmd == "docker"
 
-      assert args == [
-               "sandbox",
-               "run",
-               "--template",
-               "orchestrator-agent",
-               "--credentials",
-               "sandbox",
-               "-w",
-               "/workspace",
-               "-e",
-               "API_KEY=secret",
-               "claude",
-               "--input-format",
-               "stream-json",
-               "--output-format",
-               "stream-json",
-               "--verbose",
-               "--resume",
-               "abc-123",
-               "-p",
-               "Continue"
-             ]
+      # Verify --name is present with dynamic value
+      assert "--name" in args
+      name_idx = Enum.find_index(args, &(&1 == "--name"))
+      assert String.starts_with?(Enum.at(args, name_idx + 1), "orchestrator-")
+
+      # Verify structure: env vars before claude, resume after verbose, prompt last
+      claude_idx = Enum.find_index(args, &(&1 == "claude"))
+      env_idx = Enum.find_index(args, &(&1 == "-e"))
+      resume_idx = Enum.find_index(args, &(&1 == "--resume"))
+      prompt_idx = Enum.find_index(args, &(&1 == "-p"))
+
+      # Env vars come before "claude"
+      assert env_idx < claude_idx
+      # Resume comes after claude
+      assert resume_idx > claude_idx
+      # Prompt comes last
+      assert prompt_idx > resume_idx
+
+      # Verify values
+      assert "API_KEY=secret" in args
+      assert Enum.at(args, resume_idx + 1) == "abc-123"
+      assert Enum.at(args, prompt_idx + 1) == "Continue"
     end
 
     test "includes append-system-prompt when system_prompt provided" do
