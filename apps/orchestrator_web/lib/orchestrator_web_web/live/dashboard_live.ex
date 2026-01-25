@@ -57,7 +57,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:lead_container, lead_container)
        |> assign(:chat_messages, [])
        |> assign(:pipeline_run, nil)
-       |> assign(:pipeline_executor, nil)}
+       |> assign(:pipeline_executor, nil)
+       |> assign(:pipeline_cost, 0.0)}
     end
   end
 
@@ -133,15 +134,30 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
           <%!-- Activity Feed (larger, right side) --%>
           <div class="flex-1">
-            <.panel title="Activity" class="h-full">
+            <.panel title="" class="h-full">
+              <%!-- Header with design doc and cost --%>
+              <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
+                <div :if={@pipeline_run} class="text-gray-100 font-medium">
+                  <a href={"#{@project_path}/#{@pipeline_run.design_doc}"} class="hover:text-cyan-400">
+                    <%= Path.basename(@pipeline_run.design_doc) %>
+                  </a>
+                </div>
+                <div :if={@pipeline_run == nil} class="text-gray-400">
+                  Activity
+                </div>
+                <div :if={@pipeline_cost > 0} class="text-green-400 font-mono text-sm">
+                  $<%= Float.round(@pipeline_cost, 2) %>
+                </div>
+              </div>
+
               <div :if={@activity == []} class="text-gray-400 italic">
                 No activity yet
               </div>
-              <div :if={@activity != []} class="space-y-2 overflow-y-auto" style="max-height: calc(100vh - 200px);">
+              <div :if={@activity != []} class="space-y-2 overflow-y-auto" style="max-height: calc(100vh - 250px);">
                 <div :for={event <- @activity} class="text-sm font-mono">
-                  <span class="text-gray-500">{event.time}</span>
-                  <span class="text-cyan-400">[{event.agent}]</span>
-                  <span class="text-gray-300">{event.message}</span>
+                  <span class="text-gray-500"><%= event.time %></span>
+                  <span class="text-cyan-400">[<%= event.agent %>]</span>
+                  <span class={activity_message_class(event.message)}><%= event.message %></span>
                 </div>
               </div>
             </.panel>
@@ -252,6 +268,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
          |> assign(:pipeline_starter_open, false)
          |> assign(:pipeline_executor, pid)
          |> assign(:pipeline_run, run)
+         |> assign(:pipeline_cost, 0.0)
+         |> assign(:activity, [])
          |> put_flash(:info, "Pipeline started: #{Path.basename(design_doc)}")}
 
       {:error, reason} ->
@@ -346,11 +364,29 @@ defmodule OrchestratorWebWeb.DashboardLive do
   # PubSub handlers
   @impl true
   def handle_info({:sandbox_output, container_id, output}, socket) do
-    event = %{
-      time: format_time(),
-      agent: String.slice(container_id, 0..7),
-      message: ActivityFormatter.format_output(output)
-    }
+    # Accumulate cost from result messages
+    socket =
+      case output do
+        %{"type" => "result", "total_cost_usd" => cost} when is_number(cost) ->
+          assign(socket, :pipeline_cost, socket.assigns.pipeline_cost + cost)
+
+        _ ->
+          socket
+      end
+
+    # Only add to activity if it's a milestone
+    socket =
+      if ActivityFormatter.is_milestone?(output) do
+        event = %{
+          time: format_time(),
+          agent: String.slice(container_id, 0..7),
+          message: ActivityFormatter.format_output(output)
+        }
+
+        assign(socket, :activity, [event | socket.assigns.activity] |> Enum.take(100))
+      else
+        socket
+      end
 
     # If chat is open, update status and/or add messages
     if socket.assigns.chat_open do
@@ -367,7 +403,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
       end
     end
 
-    {:noreply, assign(socket, :activity, [event | socket.assigns.activity] |> Enum.take(100))}
+    {:noreply, socket}
   end
 
   @impl true
@@ -486,4 +522,12 @@ defmodule OrchestratorWebWeb.DashboardLive do
   end
 
   defp extract_chat_message(_), do: :skip
+
+  defp activity_message_class(message) do
+    cond do
+      String.contains?(message, "Error") or String.contains?(message, "error") -> "text-red-400"
+      String.starts_with?(message, "Completed") -> "text-green-400"
+      true -> "text-gray-300"
+    end
+  end
 end
