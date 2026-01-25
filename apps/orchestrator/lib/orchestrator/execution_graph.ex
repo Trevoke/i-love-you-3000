@@ -123,12 +123,14 @@ defmodule Orchestrator.ExecutionGraph do
       |> Map.new()
 
     # Map edges to use execution node UUIDs
+    # Note: DAG.Edge has a fan_in field that we don't preserve here.
+    # Fan-in behavior is not yet implemented in execution graphs.
     edges =
       dag_edges
       |> Enum.map(fn dag_edge ->
         %Edge{
           from: Map.fetch!(id_mapping, dag_edge.from),
-          to: if(dag_edge.to, do: Map.get(id_mapping, dag_edge.to)),
+          to: if(dag_edge.to, do: Map.fetch!(id_mapping, dag_edge.to), else: nil),
           fan_out: dag_edge.fan_out || false
         }
       end)
