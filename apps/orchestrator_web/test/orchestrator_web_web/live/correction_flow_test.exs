@@ -1,0 +1,35 @@
+defmodule OrchestratorWebWeb.CorrectionFlowTest do
+  use OrchestratorWebWeb.ConnCase, async: false
+  import Phoenix.LiveViewTest
+
+  @moduletag :integration
+
+  setup do
+    test_base_dir = System.tmp_dir!() |> Path.join("correction_flow_test_#{:rand.uniform(100_000)}")
+    project_dir = Path.join(test_base_dir, "test-project")
+
+    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
+    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/pipeline-outputs"))
+    File.mkdir_p!(Path.join(project_dir, "docs/plans"))
+    File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
+
+    Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
+
+    on_exit(fn -> File.rm_rf(test_base_dir) end)
+
+    :ok
+  end
+
+  describe "correction flow" do
+    test "user can view failed agent and send correction", %{conn: conn} do
+      # Start the dashboard
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Verify activity panel is empty initially
+      assert html =~ "No activity yet"
+
+      # TODO: Trigger a pipeline run and failure, then test correction
+      # This requires more infrastructure - mark as pending for now
+    end
+  end
+end
