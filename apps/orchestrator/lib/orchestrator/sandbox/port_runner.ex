@@ -154,9 +154,15 @@ defmodule Orchestrator.Sandbox.PortRunner do
     # Uses "sandbox" credentials - user must run `/login` once per project first
     template = opts[:image] || @default_template
 
+    # Generate unique sandbox name to prevent reusing old sandboxes with different templates
+    timestamp = System.system_time(:millisecond)
+    sandbox_name = "orchestrator-#{timestamp}"
+
     sandbox_args = [
       "sandbox",
       "run",
+      "--name",
+      sandbox_name,
       "--template",
       template,
       "--credentials",
