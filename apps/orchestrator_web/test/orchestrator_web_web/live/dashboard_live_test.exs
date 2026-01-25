@@ -246,4 +246,75 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Hello there"
     end
   end
+
+  describe "handle_info {:agent_spawned, ...}" do
+    test "tracks node-to-agent mapping for pipeline containers", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Create a container with pipeline bead format
+      container = %Orchestrator.Container{
+        id: "agent-abc123",
+        docker_id: "ref-123",
+        project_id: "test-project",
+        codebase_path: "/tmp/test",
+        started_at: DateTime.utc_now(),
+        current_bead: "pipeline-run-0123456789abcdef-write-plan",
+        status: :running,
+        type: :worker,
+        messages: []
+      }
+
+      # Send agent_spawned message
+      send(view.pid, {:agent_spawned, container})
+
+      # Give LiveView time to process
+      _ = render(view)
+
+      # Verify activity shows agent spawned
+      assert render(view) =~ "Agent spawned: worker"
+    end
+
+    test "handles non-pipeline containers gracefully", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      container = %Orchestrator.Container{
+        id: "agent-xyz789",
+        docker_id: "ref-456",
+        project_id: "test-project",
+        codebase_path: "/tmp/test",
+        started_at: DateTime.utc_now(),
+        current_bead: "bd-123",  # Not a pipeline bead
+        status: :running,
+        type: :worker,
+        messages: []
+      }
+
+      send(view.pid, {:agent_spawned, container})
+      _ = render(view)
+
+      # Should not crash, activity shows spawned
+      assert render(view) =~ "Agent spawned: worker"
+    end
+
+    test "handles nil current_bead gracefully", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      container = %Orchestrator.Container{
+        id: "agent-lead123",
+        docker_id: "ref-789",
+        project_id: "test-project",
+        codebase_path: "/tmp/test",
+        started_at: DateTime.utc_now(),
+        current_bead: nil,
+        status: :running,
+        type: :lead,
+        messages: []
+      }
+
+      send(view.pid, {:agent_spawned, container})
+      _ = render(view)
+
+      assert render(view) =~ "Agent spawned: lead"
+    end
+  end
 end

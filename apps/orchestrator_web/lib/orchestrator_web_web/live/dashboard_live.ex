@@ -508,9 +508,24 @@ defmodule OrchestratorWebWeb.DashboardLive do
           socket.assigns.node_agents
       end
 
+    # Extract node_id for pipeline containers
+    node_id =
+      case container.current_bead do
+        "pipeline-" <> rest ->
+          case Regex.run(~r/^run-[a-f0-9]{16}-(.+)$/, rest) do
+            [_, nid] -> nid
+            _ -> nil
+          end
+
+        _ ->
+          nil
+      end
+
     event = %{
       time: format_time(),
       agent: "system",
+      node_id: node_id,
+      container_id: container.id,
       message: "Agent spawned: #{container.type}"
     }
 
@@ -523,9 +538,17 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   @impl true
   def handle_info({:agent_stopped, container_id}, socket) do
+    # Look up which node this agent was for
+    node_id =
+      Enum.find_value(socket.assigns.node_agents, fn {nid, cid} ->
+        if cid == container_id, do: nid, else: nil
+      end)
+
     event = %{
       time: format_time(),
       agent: "system",
+      node_id: node_id,
+      container_id: container_id,
       message: "Agent stopped: #{String.slice(container_id, 0..7)}"
     }
 
