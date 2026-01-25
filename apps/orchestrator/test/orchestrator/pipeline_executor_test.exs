@@ -669,6 +669,34 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "ExecutionGraph integration - init" do
+    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+    test "init creates ExecutionGraph from DAG template", %{project_path: project_path} do
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
+
+      state = PipelineExecutor.get_state(pid)
+
+      # Graph should have execution nodes matching DAG
+      assert map_size(state.graph.nodes) == 2
+
+      # All nodes should have exec- prefixed UUIDs
+      assert Enum.all?(state.graph.nodes, fn {id, _} -> String.starts_with?(id, "exec-") end)
+
+      # Node types should match original DAG node IDs
+      node_types = state.graph.nodes |> Map.values() |> Enum.map(& &1.node_type) |> Enum.sort()
+      assert node_types == ["step-1", "step-2"]
+
+      # Graph should be persisted
+      {:ok, loaded} = GraphPersistence.load(project_path, state.graph.id)
+      assert loaded.id == state.graph.id
+    end
+  end
+
   describe "agent success with missing_tool in output" do
     @moduledoc """
     Tests the scenario where an agent exits successfully (follows Missing Tool Protocol)

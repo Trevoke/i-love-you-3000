@@ -9,6 +9,7 @@ defmodule Orchestrator.PipelineExecutor do
   require Logger
 
   alias Orchestrator.{AgentConfig, ExecutionGraph, PipelineRuns, ProjectImageBuilder, SandboxSupervisor}
+  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   defstruct [
     :project_path,
@@ -241,6 +242,11 @@ defmodule Orchestrator.PipelineExecutor do
 
     # Create ExecutionGraph from DAG template
     graph = ExecutionGraph.from_template(dag, template_source: design_doc)
+
+    # Ensure runs directory exists and persist initial graph state
+    runs_dir = Path.join([project_path, ".i-love-you-3000", "runs"])
+    File.mkdir_p!(runs_dir)
+    :ok = GraphPersistence.save(project_path, graph)
 
     # Ensure pipeline outputs directory exists
     outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
