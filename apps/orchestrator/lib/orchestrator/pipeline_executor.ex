@@ -497,6 +497,32 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  # Graph-based failure handler - matches when container is in active_nodes
+  # This handler is placed BEFORE the legacy current_agent_id handler
+  @impl true
+  def handle_info(
+        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => subtype}},
+        %{active_nodes: active_nodes} = state
+      )
+      when map_size(active_nodes) > 0 and
+             subtype in ["error_max_turns", "error_during_execution"] do
+    case find_exec_node_by_container(active_nodes, agent_id) do
+      {:ok, exec_node_id} ->
+        # Found in active_nodes - use graph-based failure handling
+        handle_graph_node_failure(state, exec_node_id, subtype)
+
+      :error ->
+        # Not in active_nodes - fall through to legacy handler behavior
+        if agent_id == state.current_agent_id do
+          handle_agent_failure(state, subtype)
+        else
+          {:noreply, state}
+        end
+    end
+  end
+
+  # Legacy handler - kept for backward compatibility
+  # Will be removed once graph-based execution is fully migrated
   @impl true
   def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => subtype}}, state)
       when agent_id == state.current_agent_id and
@@ -810,8 +836,16 @@ defmodule Orchestrator.PipelineExecutor do
     PipelineRuns.update(state.project_path, state.run_id, %{status: :running})
     broadcast_state_change(state, :rebuild_complete)
 
-    # Schedule restart of the failed node
-    send(self(), {:restart_node, state.failed_node})
+    # Decide how to restart based on whether we're using graph-based recovery
+    # Graph-based: failed_node is exec_node_id (starts with "exec-")
+    # Legacy: failed_node is node_type (e.g., "step-1", "worker")
+    if is_binary(state.failed_node) and String.starts_with?(state.failed_node, "exec-") do
+      # Graph-based recovery: image-builder node is now runnable
+      send(self(), :start_next_runnable)
+    else
+      # Legacy: restart the specific node type
+      send(self(), {:restart_node, state.failed_node})
+    end
 
     {:noreply, new_state}
   end
@@ -920,6 +954,73 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  # Graph-based failure handling
+  defp handle_graph_node_failure(state, exec_node_id, error_subtype) do
+    node = ExecutionGraph.get_node(state.graph, exec_node_id)
+
+    # Check for missing_tool in output
+    case capture_node_output_by_type(state, node.node_type) |> detect_missing_tool() do
+      {:missing_tool, tool, context} = missing_info ->
+        # Mark node as failed with missing_tool error
+        new_graph = ExecutionGraph.mark_failed(state.graph, exec_node_id, missing_info)
+
+        # Add recovery path to the graph
+        new_graph = ExecutionGraph.add_recovery_path(new_graph, exec_node_id, :missing_tool)
+
+        # Remove from active_nodes (it failed)
+        new_active = Map.delete(state.active_nodes, exec_node_id)
+
+        # Persist
+        :ok = GraphPersistence.save(state.project_path, new_graph)
+
+        # Update requirements.txt for the rebuild
+        handle_missing_tool(state, missing_info)
+
+        # Start image rebuild
+        # Note: Use exec_node_id instead of state.current_node for failed_node tracking
+        start_graph_image_rebuild(%{state | graph: new_graph, active_nodes: new_active}, exec_node_id, tool, context)
+
+      nil ->
+        # Not a missing tool - mark as failed and continue
+        new_graph = ExecutionGraph.mark_failed(state.graph, exec_node_id, {:error, error_subtype})
+        new_active = Map.delete(state.active_nodes, exec_node_id)
+        :ok = GraphPersistence.save(state.project_path, new_graph)
+
+        broadcast_state_change(state, {:node_failed, node.node_type, error_subtype})
+        {:noreply, %{state | graph: new_graph, active_nodes: new_active, status: :failed}}
+    end
+  end
+
+  defp start_graph_image_rebuild(state, failed_exec_node_id, tool, context) do
+    Logger.info("Starting image rebuild for missing tool: #{tool}")
+
+    # Update persistent state
+    PipelineRuns.update(state.project_path, state.run_id, %{status: :rebuilding})
+    broadcast_state_change(state, {:rebuilding, tool, context})
+
+    # Spawn async task for image building
+    project_name = Path.basename(state.project_path)
+
+    task =
+      Task.async(fn ->
+        ProjectImageBuilder.build_with_retry(
+          state.supervisor,
+          state.project_path,
+          project_name,
+          max_retries: 3
+        )
+      end)
+
+    new_state = %{
+      state
+      | status: :rebuilding,
+        rebuild_task: task,
+        failed_node: failed_exec_node_id
+    }
+
+    {:noreply, new_state}
+  end
+
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok
 
   defp broadcast_state_change(state, event) do
@@ -991,6 +1092,13 @@ defmodule Orchestrator.PipelineExecutor do
     """
     def test_handle_graph_node_completion(state, container_id) do
       handle_graph_node_completion(state, container_id)
+    end
+
+    @doc """
+    Test helper: Simulates graph-based node failure handling.
+    """
+    def test_handle_graph_node_failure(state, exec_node_id, error_subtype) do
+      handle_graph_node_failure(state, exec_node_id, error_subtype)
     end
   end
 end

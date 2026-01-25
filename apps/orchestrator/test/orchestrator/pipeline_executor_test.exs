@@ -1049,4 +1049,279 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert result == :not_found
     end
   end
+
+  describe "ExecutionGraph integration - recovery" do
+    alias Orchestrator.ExecutionGraph
+    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+    setup do
+      test_dir =
+        Path.join(System.tmp_dir!(), "graph_recovery_#{System.unique_integer([:positive])}")
+
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      runs_dir = Path.join(orchestrator_dir, "runs")
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(runs_dir)
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      # Create minimal files
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+      File.write!(
+        Path.join(agents_dir, "test-agent.json"),
+        ~s|{"name": "test-agent", "type": "worker", "skills": []}|
+      )
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "missing_tool failure marks node failed and adds recovery path", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Create an ExecutionGraph with two nodes
+      graph = ExecutionGraph.new(template_source: "test")
+
+      # Create nodes manually for controlled test
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "step-2",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1, "exec-node2" => node2},
+        edges: [%ExecutionGraph.Edge{from: "exec-node1", to: "exec-node2"}],
+        root_node: "exec-node1"
+      }
+
+      # Write missing_tool output file (keyed by node_type)
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{
+          "status" => "failed",
+          "error" => "missing_tool",
+          "tool" => "jq",
+          "context" => "parsing JSON"
+        })
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-node1" => "container-abc"},
+        run_id: "test-run-recovery",
+        status: :running,
+        current_node: "step-1",
+        current_agent_id: "container-abc",
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate graph-based failure handling
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_graph_node_failure(state, "exec-node1", "error_during_execution")
+
+      # Node should be marked failed in graph
+      failed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
+      assert failed_node.status == :failed
+      assert failed_node.error == {:missing_tool, "jq", "parsing JSON"}
+
+      # Node should be removed from active_nodes
+      refute Map.has_key?(new_state.active_nodes, "exec-node1")
+
+      # Recovery path should be added (image-builder + retry nodes)
+      # Original graph had 2 nodes, now should have 4 (+ image-builder + retry)
+      assert map_size(new_state.graph.nodes) == 4
+
+      # image-builder node should be pending and ready to run
+      runnable = ExecutionGraph.next_runnable(new_state.graph)
+      assert length(runnable) == 1
+      [next_node] = runnable
+      assert next_node.node_type == "image-builder"
+
+      # Status should be :rebuilding
+      assert new_state.status == :rebuilding
+
+      # Should have rebuild_task spawned
+      assert new_state.rebuild_task != nil
+
+      # failed_node should be the exec_node_id
+      assert new_state.failed_node == "exec-node1"
+
+      # Graph should be persisted
+      {:ok, loaded_graph} = GraphPersistence.load(project_path, new_state.graph.id)
+      assert map_size(loaded_graph.nodes) == 4
+
+      # Clean up the spawned task
+      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
+    end
+
+    test "non-missing_tool failure marks node failed without recovery path", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1},
+        edges: [%ExecutionGraph.Edge{from: "exec-node1", to: nil}],
+        root_node: "exec-node1"
+      }
+
+      # Write regular error output (no missing_tool)
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"status" => "failed", "error" => "syntax_error"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-node1" => "container-abc"},
+        run_id: "test-run-regular-fail",
+        status: :running,
+        current_node: "step-1",
+        current_agent_id: "container-abc",
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_graph_node_failure(state, "exec-node1", "error_during_execution")
+
+      # Node should be marked failed
+      failed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
+      assert failed_node.status == :failed
+      assert failed_node.error == {:error, "error_during_execution"}
+
+      # Node should be removed from active_nodes
+      refute Map.has_key?(new_state.active_nodes, "exec-node1")
+
+      # No recovery nodes added (still just 1 node)
+      assert map_size(new_state.graph.nodes) == 1
+
+      # Status should be :failed
+      assert new_state.status == :failed
+
+      # No rebuild task
+      assert new_state.rebuild_task == nil
+    end
+
+    test "rebuild completion triggers :start_next_runnable for graph-based recovery", %{
+      project_path: project_path
+    } do
+      # Create graph with recovery path already added
+      graph = ExecutionGraph.new(template_source: "test")
+
+      failed_node = %ExecutionGraph.Node{
+        id: "exec-failed",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :failed,
+        error: {:missing_tool, "jq", "parsing JSON"}
+      }
+
+      image_builder = %ExecutionGraph.Node{
+        id: "exec-image-builder",
+        node_type: "image-builder",
+        agent_config: "image-builder",
+        status: :pending
+      }
+
+      retry_node = %ExecutionGraph.Node{
+        id: "exec-retry",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{
+          "exec-failed" => failed_node,
+          "exec-image-builder" => image_builder,
+          "exec-retry" => retry_node
+        },
+        edges: [
+          %ExecutionGraph.Edge{from: "exec-failed", to: "exec-image-builder"},
+          %ExecutionGraph.Edge{from: "exec-image-builder", to: "exec-retry"},
+          %ExecutionGraph.Edge{from: "exec-retry", to: nil}
+        ],
+        root_node: "exec-failed"
+      }
+
+      task = Task.async(fn -> :ok end)
+      Task.await(task)
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{},
+        run_id: "test-run-rebuild-graph",
+        status: :rebuilding,
+        current_node: "step-1",
+        current_agent_id: nil,
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: task,
+        failed_node: "exec-failed"  # Using exec_node_id
+      }
+
+      {:noreply, new_state} = PipelineExecutor.test_handle_task_result(state, task.ref, :ok)
+
+      assert new_state.status == :running
+      assert new_state.rebuild_task == nil
+      assert new_state.failed_node == nil
+
+      # For graph-based recovery, should receive :start_next_runnable
+      # (image-builder is next runnable after failed node)
+      assert_receive :start_next_runnable
+    end
+  end
 end
