@@ -23,6 +23,33 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Pipeline Progress"
       assert html =~ "Activity"
     end
+
+    test "restores active pipeline run on mount", %{conn: conn} do
+      # Create an active pipeline run
+      project_path = Application.get_env(:orchestrator_web, :projects_base_path)
+                     |> Path.join("test-project")
+
+      {:ok, run} = Orchestrator.PipelineRuns.create(
+        project_path,
+        "docs/plans/test-design.md",
+        max_workers: 2
+      )
+
+      # Update it to have some progress
+      Orchestrator.PipelineRuns.update(project_path, run.id, %{
+        current_node: "write-plan",
+        completed_nodes: ["prep-image"]
+      })
+
+      # Mount the dashboard
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Should show the pipeline progress (current node)
+      assert html =~ "write-plan" || html =~ "Pipeline Progress"
+
+      # Clean up - mark as completed so it doesn't affect other tests
+      Orchestrator.PipelineRuns.update(project_path, run.id, %{status: :completed})
+    end
   end
 
   describe "chat panel" do

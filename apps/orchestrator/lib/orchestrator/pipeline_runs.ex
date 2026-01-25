@@ -81,6 +81,19 @@ defmodule Orchestrator.PipelineRuns do
   end
 
   @doc """
+  Gets the most recent running or paused pipeline run, if any.
+  """
+  @spec get_active(String.t()) :: {:ok, Run.t()} | :none
+  def get_active(project_path) do
+    runs = load_runs(project_path)
+
+    case Enum.find(runs, &(&1.status in [:running, :paused, :rebuilding])) do
+      nil -> :none
+      run -> {:ok, run}
+    end
+  end
+
+  @doc """
   Lists available design docs for pipeline runs.
   """
   @spec list_available_designs(String.t()) :: [String.t()]

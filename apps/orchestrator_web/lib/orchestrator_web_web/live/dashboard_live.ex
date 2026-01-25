@@ -44,6 +44,13 @@ defmodule OrchestratorWebWeb.DashboardLive do
         |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
         |> List.first()
 
+      # Restore active pipeline run if any
+      pipeline_run =
+        case Orchestrator.PipelineRuns.get_active(project_path) do
+          {:ok, run} -> run
+          :none -> nil
+        end
+
       {:ok,
        socket
        |> assign(:project_name, project_name)
@@ -57,7 +64,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:lead_container_id, nil)
        |> assign(:lead_container, lead_container)
        |> assign(:chat_messages, [])
-       |> assign(:pipeline_run, nil)
+       |> assign(:pipeline_run, pipeline_run)
        |> assign(:pipeline_executor, nil)
        |> assign(:pipeline_cost, 0.0)
        |> assign(:node_agents, %{})
