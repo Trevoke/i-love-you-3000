@@ -61,14 +61,14 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       # Open chat
       view |> element("button", "Chat") |> render_click()
       html = render(view)
-      # Panel visible - should NOT have translate-x-full
-      refute html =~ "translate-x-full"
+      # Panel visible - chat panel container should NOT have translate-x-full
+      refute html =~ ~r/chat-panel-container[^>]*translate-x-full/
 
       # Click X button in chat panel (button with phx-click="close")
       view |> element("#chat-panel-container button[phx-click=close]") |> render_click()
 
-      # Chat panel closed - should have translate-x-full
-      assert render(view) =~ "translate-x-full"
+      # Chat panel closed - chat panel container should have translate-x-full
+      assert render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
     end
 
     test "empty message submission does nothing", %{conn: conn} do
@@ -129,13 +129,13 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       {:ok, view, html} = live(conn, "/projects/test-project")
 
       # Chat panel hidden initially (has translate-x-full class)
-      assert html =~ "translate-x-full"
+      assert html =~ ~r/chat-panel-container[^>]*translate-x-full/
 
       # Click Chat button
       view |> element("button", "Chat") |> render_click()
 
       # Chat panel now visible (no translate-x-full class)
-      refute render(view) =~ "translate-x-full"
+      refute render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
     end
 
     test "clicking Chat button again closes chat panel", %{conn: conn} do
@@ -143,11 +143,11 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
-      refute render(view) =~ "translate-x-full"
+      refute render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
 
       # Close chat
       view |> element("button", "Chat") |> render_click()
-      assert render(view) =~ "translate-x-full"
+      assert render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
     end
 
     test "clicking Edit Pipeline button opens DAG editor", %{conn: conn} do

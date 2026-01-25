@@ -1,6 +1,7 @@
 defmodule OrchestratorWebWeb.DashboardLive do
   use OrchestratorWebWeb, :live_view
 
+  alias OrchestratorWebWeb.Components.AgentDetailPanel
   alias OrchestratorWebWeb.Components.DAGEditor
   alias OrchestratorWebWeb.Components.ChatPanel
   alias OrchestratorWebWeb.Components.PipelineStarter
@@ -179,6 +180,17 @@ defmodule OrchestratorWebWeb.DashboardLive do
         visible={@chat_open}
       />
 
+      <%!-- Agent Detail Panel (for pipeline agents) --%>
+      <.live_component
+        module={AgentDetailPanel}
+        id="agent-detail-panel"
+        project_path={@project_path}
+        node_id={@agent_panel_node}
+        container_id={@agent_panel_container}
+        status={get_node_status(@pipeline_run, @agent_panel_node)}
+        visible={@agent_panel_open}
+      />
+
       <%!-- DAG Editor Modal --%>
       <.live_component
         :if={@dag_editor_open}
@@ -340,6 +352,46 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_info(:close_chat, socket) do
     {:noreply, assign(socket, :chat_open, false)}
+  end
+
+  @impl true
+  def handle_info(:close_agent_panel, socket) do
+    {:noreply, assign(socket, :agent_panel_open, false)}
+  end
+
+  @impl true
+  def handle_info({:send_correction, node_id, container_id, message}, socket) do
+    # Prepend failure context
+    full_message = "[Previous attempt failed. User correction follows.]\n\n#{message}"
+
+    # Resume the agent session
+    case Orchestrator.SandboxSupervisor.resume_agent(
+           Orchestrator.SandboxSupervisor,
+           container_id,
+           full_message
+         ) do
+      :ok ->
+        {:noreply, put_flash(socket, :info, "Correction sent to #{node_id}")}
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to send correction: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_info({:retry_node, node_id}, socket) do
+    # Clear output file and restart node
+    output_path = Path.join([socket.assigns.project_path, ".i-love-you-3000", "pipeline-outputs", "#{node_id}.json"])
+    File.rm(output_path)
+
+    # Tell pipeline executor to restart this node
+    if socket.assigns.pipeline_executor do
+      send(socket.assigns.pipeline_executor, {:restart_node, node_id})
+    end
+
+    {:noreply,
+     socket
+     |> assign(:agent_panel_open, false)
+     |> put_flash(:info, "Retrying #{node_id}...")}
   end
 
   @impl true
@@ -568,5 +620,16 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   defp get_agent_for_node(socket, node_id) do
     Map.get(socket.assigns.node_agents, node_id)
+  end
+
+  defp get_node_status(nil, _node_id), do: nil
+  defp get_node_status(run, node_id) do
+    cond do
+      node_id == run.current_node and run.status == :running -> :running
+      node_id == run.current_node and run.status == :failed -> :failed
+      node_id == run.current_node and run.status == :rebuilding -> :rebuilding
+      node_id in run.completed_nodes -> :completed
+      true -> :pending
+    end
   end
 end
