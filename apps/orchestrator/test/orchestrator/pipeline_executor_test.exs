@@ -669,6 +669,34 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "ExecutionGraph integration - node execution" do
+    test "first node is marked running after init", %{project_path: project_path} do
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
+
+      # Give it a moment to start first node
+      Process.sleep(50)
+
+      state = PipelineExecutor.get_state(pid)
+
+      # First node should be running
+      running_nodes = state.graph.nodes
+        |> Map.values()
+        |> Enum.filter(& &1.status == :running)
+
+      assert length(running_nodes) == 1
+      [running] = running_nodes
+      assert running.node_type == "step-1"
+      assert running.container_id != nil
+
+      # Should be tracked in active_nodes
+      assert Map.has_key?(state.active_nodes, running.id)
+    end
+  end
+
   describe "ExecutionGraph integration - init" do
     alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 

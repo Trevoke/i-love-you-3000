@@ -279,10 +279,8 @@ defmodule Orchestrator.PipelineExecutor do
       Phoenix.PubSub.subscribe(pubsub, "sandbox:#{project_id}")
     end
 
-    # Start first node (async to not block init)
-    if first_node do
-      send(self(), :start_current_node)
-    end
+    # Start first runnable node (async to not block init)
+    send(self(), :start_next_runnable)
 
     {:ok, state}
   end
@@ -344,6 +342,47 @@ defmodule Orchestrator.PipelineExecutor do
         PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
         broadcast_state_change(state, {:node_failed, state.current_node, reason})
         {:noreply, %{state | status: :failed}}
+    end
+  end
+
+  @impl true
+  def handle_info(:start_next_runnable, state) do
+    case ExecutionGraph.next_runnable(state.graph) do
+      [] ->
+        # No runnable nodes - check if pipeline is done
+        handle_pipeline_done(state)
+
+      [node | _] ->
+        # Start the first runnable node
+        case start_execution_node(state, node) do
+          {:ok, container_id, new_graph} ->
+            # Persist updated graph
+            :ok = GraphPersistence.save(state.project_path, new_graph)
+
+            # Track in active_nodes
+            active_nodes = Map.put(state.active_nodes, node.id, container_id)
+
+            # Update legacy fields for backward compatibility
+            new_state = %{state |
+              graph: new_graph,
+              active_nodes: active_nodes,
+              current_node: node.node_type,
+              current_agent_id: container_id
+            }
+
+            broadcast_state_change(new_state, {:node_started, node.node_type})
+            {:noreply, new_state}
+
+          {:error, reason} ->
+            Logger.error("Failed to start node #{node.id}: #{inspect(reason)}")
+            # Mark node as failed in graph
+            new_graph = ExecutionGraph.mark_failed(state.graph, node.id, reason)
+            :ok = GraphPersistence.save(state.project_path, new_graph)
+
+            PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+            broadcast_state_change(state, {:node_failed, node.node_type, reason})
+            {:noreply, %{state | graph: new_graph, status: :failed}}
+        end
     end
   end
 
@@ -536,6 +575,45 @@ defmodule Orchestrator.PipelineExecutor do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp start_execution_node(state, %ExecutionGraph.Node{} = node) do
+    context = build_context_prompt(state)
+
+    case SandboxSupervisor.spawn_worker(
+           state.supervisor,
+           project_id: Path.basename(state.project_path),
+           codebase_path: state.project_path,
+           bead_id: "pipeline-#{state.graph.id}-#{node.id}",
+           bead_title: node.node_type,
+           agent_config: node.agent_config,
+           context_prompt: context,
+           env: []
+         ) do
+      {:ok, container} ->
+        new_graph = ExecutionGraph.mark_running(state.graph, node.id, container.id)
+        {:ok, container.id, new_graph}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp handle_pipeline_done(state) do
+    case ExecutionGraph.status(state.graph) do
+      :completed ->
+        broadcast_state_change(state, :completed)
+        {:noreply, %{state | status: :completed}}
+
+      :failed ->
+        broadcast_state_change(state, :failed)
+        {:noreply, %{state | status: :failed}}
+
+      _ ->
+        # Still pending but nothing runnable - shouldn't happen
+        Logger.warning("No runnable nodes but graph not complete/failed")
+        {:noreply, state}
     end
   end
 
