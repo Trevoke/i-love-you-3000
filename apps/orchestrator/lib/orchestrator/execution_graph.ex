@@ -52,4 +52,38 @@ defmodule Orchestrator.ExecutionGraph do
             fan_out: boolean()
           }
   end
+
+  defstruct [
+    :id,
+    :template_source,
+    nodes: %{},       # %{uuid => Node}
+    edges: [],        # [Edge]
+    root_node: nil    # UUID of first node
+  ]
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          template_source: String.t() | nil,
+          nodes: %{String.t() => Node.t()},
+          edges: [Edge.t()],
+          root_node: String.t() | nil
+        }
+
+  @doc """
+  Creates a new empty execution graph.
+  """
+  @spec new(keyword()) :: t()
+  def new(opts \\ []) do
+    %__MODULE__{
+      id: generate_id(),
+      template_source: Keyword.get(opts, :template_source),
+      nodes: %{},
+      edges: [],
+      root_node: nil
+    }
+  end
+
+  defp generate_id do
+    "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+  end
 end

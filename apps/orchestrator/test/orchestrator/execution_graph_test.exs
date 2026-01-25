@@ -1,6 +1,7 @@
 defmodule Orchestrator.ExecutionGraphTest do
   use ExUnit.Case, async: true
 
+  alias Orchestrator.ExecutionGraph
   alias Orchestrator.ExecutionGraph.Node
   alias Orchestrator.ExecutionGraph.Edge
 
@@ -41,6 +42,18 @@ defmodule Orchestrator.ExecutionGraphTest do
     test "fan_out defaults to false" do
       edge = %Edge{from: "a", to: "b"}
       assert edge.fan_out == false
+    end
+  end
+
+  describe "ExecutionGraph struct" do
+    test "new/1 creates empty graph with id and template_source" do
+      graph = ExecutionGraph.new(template_source: "dag.json")
+
+      assert graph.id =~ ~r/^run-[a-f0-9]+$/
+      assert graph.template_source == "dag.json"
+      assert graph.nodes == %{}
+      assert graph.edges == []
+      assert graph.root_node == nil
     end
   end
 end
