@@ -159,7 +159,13 @@ defmodule OrchestratorWebWeb.DashboardLive do
                 No activity yet
               </div>
               <div :if={@activity != []} class="space-y-2 overflow-y-auto" style="max-height: calc(100vh - 250px);">
-                <div :for={event <- @activity} class="text-sm font-mono">
+                <div
+                  :for={event <- @activity}
+                  class="text-sm font-mono cursor-pointer hover:bg-gray-700/50 px-2 py-1 rounded"
+                  phx-click="open_agent_from_activity"
+                  phx-value-node={event.node_id}
+                  phx-value-container={event.container_id}
+                >
                   <span class="text-gray-500"><%= event.time %></span>
                   <span class="text-cyan-400">[<%= event.agent %>]</span>
                   <span class={activity_message_class(event.message)}><%= event.message %></span>
@@ -223,6 +229,15 @@ defmodule OrchestratorWebWeb.DashboardLive do
   @impl true
   def handle_event("toggle_pipeline_starter", _params, socket) do
     {:noreply, assign(socket, :pipeline_starter_open, !socket.assigns.pipeline_starter_open)}
+  end
+
+  @impl true
+  def handle_event("open_agent_from_activity", %{"node" => node_id, "container" => container_id}, socket) do
+    {:noreply,
+     socket
+     |> assign(:agent_panel_open, true)
+     |> assign(:agent_panel_node, node_id)
+     |> assign(:agent_panel_container, container_id)}
   end
 
   @impl true
@@ -433,9 +448,17 @@ defmodule OrchestratorWebWeb.DashboardLive do
     # Only add to activity if it's a milestone
     socket =
       if ActivityFormatter.is_milestone?(output) do
+        # Look up which node this agent is for
+        node_id =
+          Enum.find_value(socket.assigns.node_agents, fn {nid, cid} ->
+            if cid == container_id, do: nid, else: nil
+          end)
+
         event = %{
           time: format_time(),
           agent: String.slice(container_id, 0..7),
+          node_id: node_id,
+          container_id: container_id,
           message: ActivityFormatter.format_output(output)
         }
 
