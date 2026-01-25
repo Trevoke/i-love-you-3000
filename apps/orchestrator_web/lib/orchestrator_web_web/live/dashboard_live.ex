@@ -59,7 +59,10 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:pipeline_run, nil)
        |> assign(:pipeline_executor, nil)
        |> assign(:pipeline_cost, 0.0)
-       |> assign(:node_agents, %{})}
+       |> assign(:node_agents, %{})
+       |> assign(:agent_panel_open, false)
+       |> assign(:agent_panel_node, nil)
+       |> assign(:agent_panel_container, nil)}
     end
   end
 
@@ -492,6 +495,17 @@ defmodule OrchestratorWebWeb.DashboardLive do
     end
 
     {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info({:open_agent_panel, node_id}, socket) do
+    container_id = get_agent_for_node(socket, node_id)
+
+    {:noreply,
+     socket
+     |> assign(:agent_panel_open, true)
+     |> assign(:agent_panel_node, node_id)
+     |> assign(:agent_panel_container, container_id)}
   end
 
   @impl true

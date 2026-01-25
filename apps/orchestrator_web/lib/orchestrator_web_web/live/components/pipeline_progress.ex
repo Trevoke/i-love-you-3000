@@ -128,6 +128,8 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
     cond do
       node_id == run.current_node and run.status == :running -> :running
       node_id == run.current_node and run.status == :paused -> :awaiting_approval
+      node_id == run.current_node and run.status == :failed -> :failed
+      node_id == run.current_node and run.status == :rebuilding -> :rebuilding
       node_id in run.completed_nodes -> :completed
       true -> :pending
     end
@@ -141,6 +143,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
       :completed -> "#{base} bg-green-900/30"
       :awaiting_approval -> "#{base} bg-yellow-900/30 animate-pulse"
       :failed -> "#{base} bg-red-900/30"
+      :rebuilding -> "#{base} bg-yellow-900/30"
       _ -> "#{base} bg-gray-700"
     end
   end
@@ -149,6 +152,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   defp status_dot_color(:completed), do: "bg-green-500"
   defp status_dot_color(:awaiting_approval), do: "bg-yellow-500"
   defp status_dot_color(:failed), do: "bg-red-500"
+  defp status_dot_color(:rebuilding), do: "bg-yellow-500 animate-spin"
   defp status_dot_color(_), do: "bg-gray-500"
 
   defp status_color(:running), do: "bg-blue-600 text-blue-100"
@@ -168,6 +172,8 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
 
   @impl true
   def handle_event("select_node", %{"id" => id}, socket) do
+    # Send to parent to open detail panel
+    send(self(), {:open_agent_panel, id})
     {:noreply, assign(socket, :selected_node, id)}
   end
 
