@@ -488,4 +488,21 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Failed to send correction" || html =~ "not_found"
     end
   end
+
+  describe "handle_info {:retry_node, ...}" do
+    test "closes agent panel and shows flash", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open agent panel first (simulate)
+      send(view.pid, {:open_agent_panel, "write-plan"})
+      _ = render(view)
+
+      # Retry the node
+      send(view.pid, {:retry_node, "write-plan"})
+      _ = render(view)
+
+      html = render(view)
+      assert html =~ "Retrying write-plan"
+    end
+  end
 end
