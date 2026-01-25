@@ -30,7 +30,8 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       {:ok, %{
         calls: [],
         spawn_count: 0,
-        fail_on_spawn: nil  # Set to spawn number to fail on
+        fail_on_spawn: nil,  # Set to spawn number to fail on
+        containers: %{}  # Track spawned containers by id
       }}
     end
 
@@ -69,7 +70,8 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         }
         {:reply, {:ok, container}, %{state |
           calls: [{:spawn_worker, opts, :ok} | state.calls],
-          spawn_count: new_count
+          spawn_count: new_count,
+          containers: Map.put(state.containers, container.id, container)
         }}
       end
     end
@@ -85,8 +87,21 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         type: :lead
       }
       {:reply, {:ok, container}, %{state |
-        calls: [{:spawn_image_builder, opts, :ok} | state.calls]
+        calls: [{:spawn_image_builder, opts, :ok} | state.calls],
+        containers: Map.put(state.containers, container.id, container)
       }}
+    end
+
+    def handle_call({:get_container, container_id}, _from, state) do
+      case Map.get(state.containers, container_id) do
+        nil -> {:reply, {:error, :not_found}, state}
+        container -> {:reply, {:ok, container}, state}
+      end
+    end
+
+    # Ignore stop_container calls during cleanup
+    def handle_call({:stop_container, _container_id}, _from, state) do
+      {:reply, :ok, state}
     end
   end
 
@@ -436,6 +451,122 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       })
 
       assert {:missing_tool, "wget", ""} = result
+    end
+  end
+
+  describe "GenServer message handling for successful agent with missing_tool output" do
+    @moduledoc """
+    Tests the critical path: agent exits successfully but its output file contains
+    a missing_tool error. The GenServer must detect this and trigger rebuild.
+
+    This is a real GenServer test, not using test helpers.
+    """
+
+    test "GenServer receives success message and triggers rebuild when output has missing_tool", ctx do
+      %{project_path: project_path, outputs_dir: outputs_dir, mock_supervisor: mock_sup} = ctx
+
+      # Start pipeline executor with mock supervisor
+      {:ok, pid} = PipelineExecutor.start_link(
+        project_path: project_path,
+        design_doc: "docs/plans/test-design.md",
+        supervisor: mock_sup,
+        pubsub: nil
+      )
+
+      # Wait for initial spawn
+      Process.sleep(50)
+
+      state = PipelineExecutor.get_state(pid)
+      assert state.status == :running
+      assert state.current_node == "step-1"
+
+      # Get the container_id that was spawned
+      calls = MockSupervisor.get_calls(mock_sup)
+      assert [{:spawn_worker, _opts, :ok}] = calls
+
+      # The container_id is stored as current_agent_id
+      # We need to get it from the GenServer state - it's set after spawn returns
+      # Looking at handle_info(:start_current_node) -> start_node -> returns {:ok, container.id}
+      # Then state is updated with current_agent_id: agent_id
+      # The mock returns "container-1" as the first container id
+
+      container_id = "container-1"
+
+      # Write the missing_tool output BEFORE sending the success message
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{
+          "status" => "failed",
+          "error" => "missing_tool",
+          "tool" => "bd",
+          "context" => "beads CLI required"
+        })
+      )
+
+      # Send the success message directly to the GenServer
+      # This is what the sandbox supervisor broadcasts via PubSub
+      send(pid, {:sandbox_output, container_id, %{"type" => "result", "subtype" => "success"}})
+
+      # Wait for the GenServer to process the message
+      Process.sleep(100)
+
+      # Check the state - should be rebuilding
+      new_state = PipelineExecutor.get_state(pid)
+
+      assert new_state.status == :rebuilding,
+        "Expected status to be :rebuilding, got #{inspect(new_state.status)}. " <>
+        "The GenServer should detect missing_tool in output and trigger rebuild."
+
+      assert new_state.failed_node == "step-1"
+      assert new_state.rebuild_task != nil
+
+      # Verify requirements.txt was updated
+      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      assert req_content =~ "bd"
+
+      # Clean up - just stop the GenServer, it will clean up its own task
+      GenServer.stop(pid)
+    end
+
+    test "GenServer advances normally when output has no missing_tool", ctx do
+      %{project_path: project_path, outputs_dir: outputs_dir, mock_supervisor: mock_sup} = ctx
+
+      {:ok, pid} = PipelineExecutor.start_link(
+        project_path: project_path,
+        design_doc: "docs/plans/test-design.md",
+        supervisor: mock_sup,
+        pubsub: nil
+      )
+
+      Process.sleep(50)
+
+      container_id = "container-1"
+
+      # Write normal success output
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{
+          "status" => "success",
+          "result" => "all good"
+        })
+      )
+
+      # Send success message
+      send(pid, {:sandbox_output, container_id, %{"type" => "result", "subtype" => "success"}})
+
+      Process.sleep(100)
+
+      # Should complete (step-1 is the only node, it goes to nil)
+      new_state = PipelineExecutor.get_state(pid)
+
+      # The pipeline should have completed since step-1 -> nil
+      assert new_state.status == :completed,
+        "Expected status to be :completed, got #{inspect(new_state.status)}"
+
+      assert "step-1" in new_state.completed_nodes
+      assert new_state.rebuild_task == nil
+
+      GenServer.stop(pid)
     end
   end
 end

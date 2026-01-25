@@ -472,6 +472,33 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "first.ex"
       assert html =~ "second.ex"
     end
+
+    test "messages are forwarded to agent detail panel when open", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Open agent panel for a specific container
+      render_click(view, "open_agent_from_activity", %{
+        "node" => "write-plan",
+        "container" => "agent-test-123"
+      })
+
+      # Send an assistant message from that container (must be >10 chars to pass filter)
+      output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "text", "text" => "Here is my detailed response to your question about implementation."}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "agent-test-123", output})
+      _ = render(view)
+
+      # The message should appear in the agent panel
+      html = render(view)
+      assert html =~ "detailed response"
+    end
   end
 
   describe "handle_info {:send_correction, ...}" do

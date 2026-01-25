@@ -25,6 +25,7 @@ defmodule Orchestrator.PipelineExecutor do
     status: :running,
     completed_nodes: [],
     node_outputs: %{},
+    worker_outputs: %{},
     active_workers: %{},
     pending_beads: []
   ]
@@ -201,6 +202,28 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  @doc """
+  Reads the output file for a completed worker bead.
+  """
+  @spec read_worker_output(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def read_worker_output(project_path, bead_id) do
+    path = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs", "worker-#{bead_id}.json"])
+
+    case File.read(path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, data} -> {:ok, data}
+          {:error, reason} -> {:error, {:invalid_json, reason}}
+        end
+
+      {:error, :enoent} ->
+        {:error, :not_found}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   # Server callbacks
 
   @impl true
@@ -262,6 +285,7 @@ defmodule Orchestrator.PipelineExecutor do
       status: state.status,
       max_workers: state.max_workers,
       node_outputs: state.node_outputs,
+      worker_outputs: state.worker_outputs,
       active_workers: state.active_workers,
       pending_beads: state.pending_beads,
       rebuild_task: state.rebuild_task,
@@ -365,25 +389,37 @@ defmodule Orchestrator.PipelineExecutor do
     node_outputs = capture_node_output(state)
     state = %{state | node_outputs: node_outputs}
 
-    # Continue with fan-out/checkpoint/advance logic
-    node = find_node(state.dag, state.current_node)
-    edge = find_edge_from(state.dag, state.current_node)
+    # Check if the output indicates a missing tool (agent followed Missing Tool Protocol)
+    current_output = Map.get(node_outputs, state.current_node, %{})
 
-    cond do
-      # Check if this is a fan-out point
-      edge && edge.fan_out ->
-        handle_fan_out(state)
+    case detect_missing_tool(current_output) do
+      {:missing_tool, tool, context} = missing_info ->
+        # Agent reported missing tool - trigger rebuild
+        Logger.warning("Agent reported missing tool in output: #{tool}")
+        handle_missing_tool(state, missing_info)
+        start_image_rebuild(state, tool, context)
 
-      # Check if checkpoint required
-      requires_checkpoint?(state, node) ->
-        PipelineRuns.update(state.project_path, state.run_id, %{status: :paused})
-        broadcast_state_change(state, :awaiting_approval)
-        {:noreply, %{state | status: :paused}}
+      nil ->
+        # Continue with fan-out/checkpoint/advance logic
+        node = find_node(state.dag, state.current_node)
+        edge = find_edge_from(state.dag, state.current_node)
 
-      # Auto-advance
-      true ->
-        send(self(), :advance_to_next_node)
-        {:noreply, state}
+        cond do
+          # Check if this is a fan-out point
+          edge && edge.fan_out ->
+            handle_fan_out(state)
+
+          # Check if checkpoint required
+          requires_checkpoint?(state, node) ->
+            PipelineRuns.update(state.project_path, state.run_id, %{status: :paused})
+            broadcast_state_change(state, :awaiting_approval)
+            {:noreply, %{state | status: :paused}}
+
+          # Auto-advance
+          true ->
+            send(self(), :advance_to_next_node)
+            {:noreply, state}
+        end
     end
   end
 
@@ -569,6 +605,9 @@ defmodule Orchestrator.PipelineExecutor do
   defp handle_bead_completion(state, bead_id, _container_id) do
     Logger.info("Bead #{bead_id} completed")
 
+    # Capture worker output
+    worker_outputs = capture_worker_output(state, bead_id)
+
     # Remove from active
     active = Map.delete(state.active_workers, bead_id)
     completed = [bead_id | state.completed_nodes]
@@ -593,14 +632,17 @@ defmodule Orchestrator.PipelineExecutor do
       state
       | active_workers: active,
         pending_beads: pending,
-        completed_nodes: completed
+        completed_nodes: completed,
+        worker_outputs: worker_outputs
     }
 
     # Check if all beads done
     if map_size(active) == 0 and length(pending) == 0 do
       Logger.info("All beads completed, advancing to next node")
+      # Aggregate worker outputs into node_outputs before advancing
+      node_outputs = Map.put(state.node_outputs, "workers", worker_outputs)
       send(self(), :advance_to_next_node)
-      {:noreply, %{new_state | status: :running}}
+      {:noreply, %{new_state | status: :running, node_outputs: node_outputs}}
     else
       {:noreply, new_state}
     end
@@ -688,6 +730,17 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  defp capture_worker_output(state, bead_id) do
+    case read_worker_output(state.project_path, bead_id) do
+      {:ok, output} ->
+        Map.put(state.worker_outputs, bead_id, output)
+
+      {:error, _} ->
+        # Worker didn't write output - record minimal completion info
+        Map.put(state.worker_outputs, bead_id, %{"bead_id" => bead_id, "status" => "complete"})
+    end
+  end
+
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok
 
   defp broadcast_state_change(state, event) do
@@ -726,6 +779,31 @@ defmodule Orchestrator.PipelineExecutor do
         :exit, _ ->
           # Expected in test when supervisor is self()
           {:noreply, %{state | status: :failed}}
+      end
+    end
+
+    @doc """
+    Test helper: Simulates agent success but with output containing missing_tool error.
+    This tests the path where agent exits cleanly but reports a missing tool in its output file.
+    """
+    def test_handle_success_with_output(state) do
+      # Capture node output (caller should have written output file)
+      node_outputs = capture_node_output(state)
+      state = %{state | node_outputs: node_outputs}
+
+      # Check if the output indicates a missing tool
+      current_output = Map.get(node_outputs, state.current_node, %{})
+
+      case detect_missing_tool(current_output) do
+        {:missing_tool, tool, context} = missing_info ->
+          # Agent reported missing tool - trigger rebuild
+          Logger.warning("Agent reported missing tool in output: #{tool}")
+          handle_missing_tool(state, missing_info)
+          start_image_rebuild(state, tool, context)
+
+        nil ->
+          # No missing tool - would normally advance
+          {:noreply, %{state | node_outputs: node_outputs}, :would_advance}
       end
     end
   end

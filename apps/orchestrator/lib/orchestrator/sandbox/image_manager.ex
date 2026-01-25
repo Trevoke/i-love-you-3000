@@ -73,15 +73,22 @@ defmodule Orchestrator.Sandbox.ImageManager do
       image_name = project_image_name(project_name)
       Logger.info("Building project image '#{image_name}' from #{dockerfile_dir}")
 
-      case System.cmd("docker", ["build", "-t", image_name, dockerfile_dir],
-             stderr_to_stdout: true,
-             into: IO.stream(:stdio, :line)
-           ) do
-        {_, 0} ->
+      # Capture output as a string for error messages
+      # Use a collecting stream that both outputs to stdout and accumulates
+      {output, exit_code} =
+        System.cmd("docker", ["build", "-t", image_name, dockerfile_dir],
+          stderr_to_stdout: true
+        )
+
+      # Stream output to logs for visibility
+      if output != "", do: Logger.debug("Docker build output:\n#{output}")
+
+      case exit_code do
+        0 ->
           Logger.info("Project image '#{image_name}' built successfully")
           :ok
 
-        {output, exit_code} ->
+        _ ->
           Logger.error("Failed to build project image: exit code #{exit_code}")
           {:error, {:build_failed, exit_code, output}}
       end

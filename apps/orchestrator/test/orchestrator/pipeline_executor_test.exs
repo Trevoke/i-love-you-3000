@@ -648,4 +648,141 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert String.contains?(req_content, "prettier")
     end
   end
+
+  describe "agent success with missing_tool in output" do
+    @moduledoc """
+    Tests the scenario where an agent exits successfully (follows Missing Tool Protocol)
+    but writes a missing_tool error to its output file. The pipeline should detect this
+    and trigger an image rebuild rather than advancing to the next node.
+    """
+
+    setup do
+      test_dir =
+        Path.join(System.tmp_dir!(), "success_mt_#{System.unique_integer([:positive])}")
+
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      # Create minimal files
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+      File.write!(
+        Path.join(agents_dir, "create-beads.json"),
+        ~s|{"name": "create-beads", "type": "worker", "skills": []}|
+      )
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "detects missing_tool in successful agent output and triggers rebuild", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Agent wrote missing_tool error to output (following Missing Tool Protocol)
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{
+          "status" => "failed",
+          "error" => "missing_tool",
+          "tool" => "bd",
+          "context" => "The bd CLI command is required to create beads"
+        })
+      )
+
+      dag = %{
+        nodes: [
+          %{id: "create-beads", name: "Create Beads", agent_config: "create-beads"},
+          %{id: "worker", name: "Worker", agent_config: "worker"}
+        ],
+        edges: [%{from: "create-beads", to: "worker"}]
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-success-mt",
+        status: :running,
+        current_node: "create-beads",
+        pubsub: nil,
+        dag: dag,
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate what happens when agent reports success but output has missing_tool
+      result = PipelineExecutor.test_handle_success_with_output(state)
+
+      assert {:noreply, new_state} = result
+      assert new_state.status == :rebuilding
+      assert new_state.failed_node == "create-beads"
+      assert new_state.rebuild_task != nil
+
+      # Verify requirements.txt was updated
+      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      assert String.contains?(req_content, "bd")
+
+      # Clean up the spawned task
+      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
+    end
+
+    test "advances normally when output has no missing_tool error", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Agent wrote normal success output
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{
+          "status" => "success",
+          "beads" => ["bd-001", "bd-002"]
+        })
+      )
+
+      dag = %{
+        nodes: [
+          %{id: "create-beads", name: "Create Beads", agent_config: "create-beads"},
+          %{id: "worker", name: "Worker", agent_config: "worker"}
+        ],
+        edges: [%{from: "create-beads", to: "worker"}]
+      }
+
+      state = %Orchestrator.PipelineExecutor{
+        project_path: project_path,
+        supervisor: self(),
+        run_id: "test-success-normal",
+        status: :running,
+        current_node: "create-beads",
+        pubsub: nil,
+        dag: dag,
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      result = PipelineExecutor.test_handle_success_with_output(state)
+
+      # Should indicate it would advance (no rebuild triggered)
+      assert {:noreply, new_state, :would_advance} = result
+      assert new_state.status == :running
+      assert new_state.rebuild_task == nil
+      # Output should be captured
+      assert Map.has_key?(new_state.node_outputs, "create-beads")
+    end
+  end
 end

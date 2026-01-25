@@ -482,6 +482,21 @@ defmodule OrchestratorWebWeb.DashboardLive do
       end
     end
 
+    # If agent panel is open and this is from the displayed container, forward the message
+    if socket.assigns.agent_panel_open &&
+         socket.assigns.agent_panel_container == container_id do
+      case extract_chat_message(output) do
+        {:ok, content} ->
+          send_update(OrchestratorWebWeb.Components.AgentDetailPanel,
+            id: "agent-detail-panel",
+            new_message: %{role: :assistant, content: content}
+          )
+
+        :skip ->
+          :ok
+      end
+    end
+
     {:noreply, socket}
   end
 
