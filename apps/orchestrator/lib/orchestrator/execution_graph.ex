@@ -254,6 +254,21 @@ defmodule Orchestrator.ExecutionGraph do
   end
 
   @doc """
+  Returns the overall status of the execution graph.
+  """
+  @spec status(t()) :: :pending | :running | :completed | :failed
+  def status(%__MODULE__{nodes: nodes}) do
+    statuses = nodes |> Map.values() |> Enum.map(& &1.status)
+
+    cond do
+      :running in statuses -> :running
+      Enum.all?(statuses, &(&1 == :completed)) -> :completed
+      :failed in statuses -> :failed
+      true -> :pending
+    end
+  end
+
+  @doc """
   Adds a recovery path after a failed node.
 
   For :missing_tool recovery:

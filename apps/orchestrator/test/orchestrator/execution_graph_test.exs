@@ -393,4 +393,46 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert next.id != image_builder.id
     end
   end
+
+  describe "status/1" do
+    test "returns :pending when all nodes pending" do
+      graph = %ExecutionGraph{
+        nodes: %{
+          "a" => %Node{id: "a", status: :pending},
+          "b" => %Node{id: "b", status: :pending}
+        }
+      }
+      assert ExecutionGraph.status(graph) == :pending
+    end
+
+    test "returns :running when any node running" do
+      graph = %ExecutionGraph{
+        nodes: %{
+          "a" => %Node{id: "a", status: :completed},
+          "b" => %Node{id: "b", status: :running}
+        }
+      }
+      assert ExecutionGraph.status(graph) == :running
+    end
+
+    test "returns :completed when all nodes completed" do
+      graph = %ExecutionGraph{
+        nodes: %{
+          "a" => %Node{id: "a", status: :completed},
+          "b" => %Node{id: "b", status: :completed}
+        }
+      }
+      assert ExecutionGraph.status(graph) == :completed
+    end
+
+    test "returns :failed when any node failed and none running" do
+      graph = %ExecutionGraph{
+        nodes: %{
+          "a" => %Node{id: "a", status: :completed},
+          "b" => %Node{id: "b", status: :failed}
+        }
+      }
+      assert ExecutionGraph.status(graph) == :failed
+    end
+  end
 end
