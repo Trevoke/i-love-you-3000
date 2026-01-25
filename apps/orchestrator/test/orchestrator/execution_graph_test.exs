@@ -2,6 +2,7 @@ defmodule Orchestrator.ExecutionGraphTest do
   use ExUnit.Case, async: true
 
   alias Orchestrator.ExecutionGraph.Node
+  alias Orchestrator.ExecutionGraph.Edge
 
   describe "Node struct" do
     test "creates node with required fields" do
@@ -21,6 +22,25 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert node.completed_at == nil
       assert node.output == nil
       assert node.error == nil
+    end
+  end
+
+  describe "Edge struct" do
+    test "creates edge with required fields" do
+      edge = %Edge{
+        from: "exec-abc123",
+        to: "exec-def456",
+        fan_out: false
+      }
+
+      assert edge.from == "exec-abc123"
+      assert edge.to == "exec-def456"
+      assert edge.fan_out == false
+    end
+
+    test "fan_out defaults to false" do
+      edge = %Edge{from: "a", to: "b"}
+      assert edge.fan_out == false
     end
   end
 end

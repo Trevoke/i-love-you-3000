@@ -35,4 +35,21 @@ defmodule Orchestrator.ExecutionGraph do
             error: term() | nil
           }
   end
+
+  defmodule Edge do
+    @moduledoc """
+    An edge connecting two execution nodes.
+    """
+    defstruct [
+      :from,       # UUID of source node
+      :to,         # UUID of target node
+      fan_out: false
+    ]
+
+    @type t :: %__MODULE__{
+            from: String.t(),
+            to: String.t() | nil,
+            fan_out: boolean()
+          }
+  end
 end
