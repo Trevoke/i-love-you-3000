@@ -432,6 +432,27 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  # Graph-based completion handler - matches when container is in active_nodes
+  # This handler is placed BEFORE the legacy current_agent_id handler
+  @impl true
+  def handle_info(
+        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
+        %{active_nodes: active_nodes} = state
+      )
+      when map_size(active_nodes) > 0 do
+    case handle_graph_node_completion(state, agent_id) do
+      {:noreply, _new_state} = result ->
+        result
+
+      :not_found ->
+        # Not in active_nodes - fall through to legacy handler behavior
+        # This shouldn't happen in normal operation but provides safety
+        {:noreply, state}
+    end
+  end
+
+  # Legacy handler - kept for backward compatibility
+  # Will be removed once graph-based execution is fully migrated
   @impl true
   def handle_info(
         {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
@@ -833,6 +854,72 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  @doc """
+  Finds the execution node ID from a container ID.
+
+  Used by the graph-based completion handler to look up which exec_node
+  corresponds to a completing container.
+  """
+  @spec find_exec_node_by_container(map(), String.t()) :: {:ok, String.t()} | :error
+  def find_exec_node_by_container(active_nodes, container_id) do
+    case Enum.find(active_nodes, fn {_exec_id, cid} -> cid == container_id end) do
+      {exec_id, _} -> {:ok, exec_id}
+      nil -> :error
+    end
+  end
+
+  @doc """
+  Captures node output by node_type (not exec_id).
+
+  Output files are stored by node_type (e.g., "step-1.json"), not by execution ID.
+  This helper reads the output for a specific node_type.
+  """
+  @spec capture_node_output_by_type(map(), String.t()) :: map()
+  def capture_node_output_by_type(state, node_type) do
+    case read_node_output(state.project_path, node_type) do
+      {:ok, output} -> output
+      {:error, _} -> %{}
+    end
+  end
+
+  # Handles graph-based node completion
+  defp handle_graph_node_completion(state, container_id) do
+    case find_exec_node_by_container(state.active_nodes, container_id) do
+      {:ok, exec_node_id} ->
+        # Get the node from the graph
+        node = ExecutionGraph.get_node(state.graph, exec_node_id)
+
+        # Capture output by node_type (file key is node_type, not exec_id)
+        output = capture_node_output_by_type(state, node.node_type)
+
+        # Mark the node as completed in the graph
+        new_graph = ExecutionGraph.mark_completed(state.graph, exec_node_id, output)
+
+        # Remove from active_nodes
+        new_active_nodes = Map.delete(state.active_nodes, exec_node_id)
+
+        # Persist the updated graph
+        :ok = GraphPersistence.save(state.project_path, new_graph)
+
+        # Update node_outputs for backward compatibility
+        new_node_outputs = Map.put(state.node_outputs, node.node_type, output)
+
+        new_state = %{state |
+          graph: new_graph,
+          active_nodes: new_active_nodes,
+          node_outputs: new_node_outputs
+        }
+
+        # Trigger next runnable node
+        send(self(), :start_next_runnable)
+
+        {:noreply, new_state}
+
+      :error ->
+        :not_found
+    end
+  end
+
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok
 
   defp broadcast_state_change(state, event) do
@@ -897,6 +984,13 @@ defmodule Orchestrator.PipelineExecutor do
           # No missing tool - would normally advance
           {:noreply, %{state | node_outputs: node_outputs}, :would_advance}
       end
+    end
+
+    @doc """
+    Test helper: Simulates graph-based node completion.
+    """
+    def test_handle_graph_node_completion(state, container_id) do
+      handle_graph_node_completion(state, container_id)
     end
   end
 end

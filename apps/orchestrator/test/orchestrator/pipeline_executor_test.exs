@@ -861,4 +861,192 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert Map.has_key?(new_state.node_outputs, "create-beads")
     end
   end
+
+  describe "ExecutionGraph integration - completion" do
+    alias Orchestrator.ExecutionGraph
+    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+    setup do
+      test_dir =
+        Path.join(System.tmp_dir!(), "graph_completion_#{System.unique_integer([:positive])}")
+
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      runs_dir = Path.join(orchestrator_dir, "runs")
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(runs_dir)
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      # Create minimal files
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+      File.write!(
+        Path.join(agents_dir, "test-agent.json"),
+        ~s|{"name": "test-agent", "type": "worker", "skills": []}|
+      )
+
+      # Create a simple DAG
+      dag = %Orchestrator.DAG{
+        nodes: [
+          %Orchestrator.DAG.Node{id: "step-1", name: "Step 1", agent_config: "test-agent"},
+          %Orchestrator.DAG.Node{id: "step-2", name: "Step 2", agent_config: "test-agent"}
+        ],
+        edges: [
+          %Orchestrator.DAG.Edge{from: "step-1", to: "step-2"},
+          %Orchestrator.DAG.Edge{from: "step-2", to: nil}
+        ]
+      }
+
+      Orchestrator.DAG.save(test_dir, dag)
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "find_exec_node_by_container finds exec_id from container_id" do
+      active_nodes = %{
+        "exec-abc123" => "container-xyz",
+        "exec-def456" => "container-uvw"
+      }
+
+      assert {:ok, "exec-abc123"} =
+               PipelineExecutor.find_exec_node_by_container(active_nodes, "container-xyz")
+
+      assert {:ok, "exec-def456"} =
+               PipelineExecutor.find_exec_node_by_container(active_nodes, "container-uvw")
+
+      assert :error = PipelineExecutor.find_exec_node_by_container(active_nodes, "nonexistent")
+    end
+
+    test "capture_node_output_by_type reads output by node_type", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Write output file keyed by node_type
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"result" => "success", "data" => "test"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        node_outputs: %{}
+      }
+
+      output = PipelineExecutor.capture_node_output_by_type(state, "step-1")
+      assert output == %{"result" => "success", "data" => "test"}
+
+      # Non-existent returns empty map
+      empty = PipelineExecutor.capture_node_output_by_type(state, "nonexistent")
+      assert empty == %{}
+    end
+
+    test "node completion updates graph and triggers next runnable", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Create an ExecutionGraph with two nodes
+      graph = ExecutionGraph.new(template_source: "test")
+
+      # Create nodes manually for controlled test
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "step-2",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1, "exec-node2" => node2},
+        edges: [%ExecutionGraph.Edge{from: "exec-node1", to: "exec-node2"}],
+        root_node: "exec-node1"
+      }
+
+      # Write output file (keyed by node_type, not exec_id)
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"result" => "completed"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-node1" => "container-abc"},
+        run_id: "test-run-completion",
+        status: :running,
+        current_node: "step-1",
+        current_agent_id: "container-abc",
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate node completion via test helper
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_graph_node_completion(state, "container-abc")
+
+      # Node should be marked completed in graph
+      completed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
+      assert completed_node.status == :completed
+      assert completed_node.output == %{"result" => "completed"}
+
+      # Node should be removed from active_nodes
+      refute Map.has_key?(new_state.active_nodes, "exec-node1")
+
+      # Graph should be persisted
+      {:ok, loaded_graph} = GraphPersistence.load(project_path, new_state.graph.id)
+      loaded_node = ExecutionGraph.get_node(loaded_graph, "exec-node1")
+      assert loaded_node.status == :completed
+
+      # Should receive :start_next_runnable message
+      assert_receive :start_next_runnable
+    end
+
+    test "completion handler handles missing active_node gracefully", %{project_path: project_path} do
+      graph = ExecutionGraph.new(template_source: "test")
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{},  # Empty - no active nodes
+        run_id: "test-run-missing",
+        status: :running,
+        current_node: nil,
+        current_agent_id: nil,
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Should return :not_found when container_id not in active_nodes
+      result = PipelineExecutor.test_handle_graph_node_completion(state, "unknown-container")
+      assert result == :not_found
+    end
+  end
 end
