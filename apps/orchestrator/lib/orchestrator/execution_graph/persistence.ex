@@ -1,0 +1,128 @@
+defmodule Orchestrator.ExecutionGraph.Persistence do
+  @moduledoc """
+  Persists execution graphs to disk.
+
+  Storage layout:
+    .i-love-you-3000/runs/<run-id>/graph.json
+  """
+
+  alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ExecutionGraph.{Node, Edge}
+
+  @runs_dir ".i-love-you-3000/runs"
+
+  @doc """
+  Saves an execution graph to disk.
+  """
+  @spec save(String.t(), ExecutionGraph.t()) :: :ok
+  def save(project_path, %ExecutionGraph{id: run_id} = graph) do
+    run_dir = Path.join([project_path, @runs_dir, run_id])
+    File.mkdir_p!(run_dir)
+
+    graph_path = Path.join(run_dir, "graph.json")
+    content = Jason.encode!(to_map(graph), pretty: true)
+    File.write!(graph_path, content)
+    :ok
+  end
+
+  @doc """
+  Loads an execution graph from disk.
+  """
+  @spec load(String.t(), String.t()) :: {:ok, ExecutionGraph.t()} | {:error, :not_found | :invalid_json}
+  def load(project_path, run_id) do
+    graph_path = Path.join([project_path, @runs_dir, run_id, "graph.json"])
+
+    case File.read(graph_path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, data} -> {:ok, from_map(data)}
+          {:error, _} -> {:error, :invalid_json}
+        end
+
+      {:error, :enoent} ->
+        {:error, :not_found}
+
+      {:error, _reason} ->
+        {:error, :not_found}
+    end
+  end
+
+  defp to_map(%ExecutionGraph{} = graph) do
+    %{
+      "id" => graph.id,
+      "template_source" => graph.template_source,
+      "root_node" => graph.root_node,
+      "nodes" => graph.nodes |> Enum.map(fn {_id, node} -> node_to_map(node) end),
+      "edges" => Enum.map(graph.edges, &edge_to_map/1)
+    }
+  end
+
+  defp node_to_map(%Node{} = node) do
+    %{
+      "id" => node.id,
+      "node_type" => node.node_type,
+      "agent_config" => node.agent_config,
+      "status" => Atom.to_string(node.status),
+      "container_id" => node.container_id,
+      "started_at" => if(node.started_at, do: DateTime.to_iso8601(node.started_at)),
+      "completed_at" => if(node.completed_at, do: DateTime.to_iso8601(node.completed_at)),
+      "output" => node.output,
+      "error" => if(node.error, do: inspect(node.error))
+    }
+  end
+
+  defp edge_to_map(%Edge{} = edge) do
+    %{
+      "from" => edge.from,
+      "to" => edge.to,
+      "fan_out" => edge.fan_out
+    }
+  end
+
+  defp from_map(data) do
+    nodes =
+      data["nodes"]
+      |> Enum.map(&node_from_map/1)
+      |> Map.new(fn node -> {node.id, node} end)
+
+    edges = Enum.map(data["edges"], &edge_from_map/1)
+
+    %ExecutionGraph{
+      id: data["id"],
+      template_source: data["template_source"],
+      root_node: data["root_node"],
+      nodes: nodes,
+      edges: edges
+    }
+  end
+
+  defp node_from_map(data) do
+    %Node{
+      id: data["id"],
+      node_type: data["node_type"],
+      agent_config: data["agent_config"],
+      status: String.to_existing_atom(data["status"]),
+      container_id: data["container_id"],
+      started_at: parse_datetime(data["started_at"]),
+      completed_at: parse_datetime(data["completed_at"]),
+      output: data["output"],
+      error: data["error"]
+    }
+  end
+
+  defp edge_from_map(data) do
+    %Edge{
+      from: data["from"],
+      to: data["to"],
+      fan_out: data["fan_out"] || false
+    }
+  end
+
+  defp parse_datetime(nil), do: nil
+  defp parse_datetime(str) do
+    case DateTime.from_iso8601(str) do
+      {:ok, dt, _} -> dt
+      _ -> nil
+    end
+  end
+end

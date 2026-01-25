@@ -1,0 +1,66 @@
+defmodule Orchestrator.ExecutionGraph.PersistenceTest do
+  use ExUnit.Case, async: true
+
+  alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ExecutionGraph.Persistence
+  alias Orchestrator.DAG
+
+  setup do
+    test_dir = Path.join(System.tmp_dir!(), "eg_persist_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(test_dir)
+    on_exit(fn -> File.rm_rf!(test_dir) end)
+    %{project_path: test_dir}
+  end
+
+  describe "save/2 and load/2" do
+    test "round-trips execution graph", %{project_path: project_path} do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"},
+          %DAG.Node{id: "step-2", name: "Step 2", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: "step-2"},
+          %DAG.Edge{from: "step-2", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag, template_source: "dag.json")
+
+      # Mark first node as completed
+      step1 = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "step-1")
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+      graph = ExecutionGraph.mark_completed(graph, step1.id, %{"result" => "ok"})
+
+      # Save
+      :ok = Persistence.save(project_path, graph)
+
+      # Load
+      {:ok, loaded} = Persistence.load(project_path, graph.id)
+
+      assert loaded.id == graph.id
+      assert loaded.template_source == graph.template_source
+      assert map_size(loaded.nodes) == 2
+      assert length(loaded.edges) == 2
+
+      # Verify node state was preserved
+      loaded_step1 = loaded.nodes[step1.id]
+      assert loaded_step1.status == :completed
+      assert loaded_step1.output == %{"result" => "ok"}
+    end
+
+    test "returns error for unknown run", %{project_path: project_path} do
+      assert {:error, :not_found} = Persistence.load(project_path, "run-unknown")
+    end
+
+    test "returns error for corrupted JSON", %{project_path: project_path} do
+      # Create run directory with corrupted JSON
+      run_id = "run-corrupted"
+      run_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id])
+      File.mkdir_p!(run_dir)
+      File.write!(Path.join(run_dir, "graph.json"), "{ invalid json")
+
+      assert {:error, :invalid_json} = Persistence.load(project_path, run_id)
+    end
+  end
+end
