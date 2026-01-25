@@ -151,4 +151,20 @@ defmodule Orchestrator.ExecutionGraph do
   defp generate_node_id do
     "exec-#{:crypto.strong_rand_bytes(6) |> Base.encode16(case: :lower)}"
   end
+
+  @doc """
+  Gets a node by its UUID.
+  """
+  @spec get_node(t(), String.t()) :: Node.t() | nil
+  def get_node(%__MODULE__{nodes: nodes}, node_id) do
+    Map.get(nodes, node_id)
+  end
+
+  @doc """
+  Adds or updates a node in the graph.
+  """
+  @spec put_node(t(), Node.t()) :: t()
+  def put_node(%__MODULE__{nodes: nodes} = graph, %Node{id: id} = node) do
+    %{graph | nodes: Map.put(nodes, id, node)}
+  end
 end

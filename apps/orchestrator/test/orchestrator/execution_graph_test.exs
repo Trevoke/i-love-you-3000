@@ -114,4 +114,29 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert fan_out_edge != nil
     end
   end
+
+  describe "get_node/2" do
+    test "returns node by id" do
+      node = %Node{id: "exec-123", node_type: "test", status: :pending}
+      graph = %ExecutionGraph{nodes: %{"exec-123" => node}}
+
+      assert ExecutionGraph.get_node(graph, "exec-123") == node
+    end
+
+    test "returns nil for unknown id" do
+      graph = %ExecutionGraph{nodes: %{}}
+      assert ExecutionGraph.get_node(graph, "unknown") == nil
+    end
+  end
+
+  describe "put_node/2" do
+    test "adds or updates node in graph" do
+      graph = %ExecutionGraph{nodes: %{}}
+      node = %Node{id: "exec-456", node_type: "test", status: :pending}
+
+      updated = ExecutionGraph.put_node(graph, node)
+
+      assert updated.nodes["exec-456"] == node
+    end
+  end
 end
