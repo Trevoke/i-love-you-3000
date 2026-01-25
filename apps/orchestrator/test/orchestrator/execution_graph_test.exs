@@ -183,4 +183,93 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert failed_node.completed_at != nil
     end
   end
+
+  describe "next_runnable/1" do
+    test "returns root node when all nodes are pending" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"},
+          %DAG.Node{id: "step-2", name: "Step 2", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: "step-2"},
+          %DAG.Edge{from: "step-2", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      runnable = ExecutionGraph.next_runnable(graph)
+
+      assert length(runnable) == 1
+      [node] = runnable
+      assert node.node_type == "step-1"
+      assert node.status == :pending
+    end
+
+    test "returns next pending node after predecessor completes" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"},
+          %DAG.Node{id: "step-2", name: "Step 2", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: "step-2"},
+          %DAG.Edge{from: "step-2", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+
+      # Find and complete step-1
+      step1 = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "step-1")
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+      graph = ExecutionGraph.mark_completed(graph, step1.id, %{})
+
+      runnable = ExecutionGraph.next_runnable(graph)
+
+      assert length(runnable) == 1
+      [node] = runnable
+      assert node.node_type == "step-2"
+    end
+
+    test "returns empty list when all nodes completed" do
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "step-1", to: nil}]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> hd()
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+      graph = ExecutionGraph.mark_completed(graph, step1.id, %{})
+
+      assert ExecutionGraph.next_runnable(graph) == []
+    end
+
+    test "returns empty list when current node is running" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"},
+          %DAG.Node{id: "step-2", name: "Step 2", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: "step-2"},
+          %DAG.Edge{from: "step-2", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "step-1")
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+
+      # step-2 can't run yet (step-1 still running)
+      runnable = ExecutionGraph.next_runnable(graph)
+      assert runnable == []
+    end
+
+    test "returns empty list for empty graph" do
+      graph = ExecutionGraph.new()
+      assert ExecutionGraph.next_runnable(graph) == []
+    end
+  end
 end

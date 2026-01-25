@@ -215,4 +215,38 @@ defmodule Orchestrator.ExecutionGraph do
 
     put_node(graph, updated_node)
   end
+
+  @doc """
+  Returns list of nodes that are ready to run.
+
+  A node is runnable if:
+  - Its status is :pending
+  - All predecessor nodes are :completed
+  """
+  @spec next_runnable(t()) :: [Node.t()]
+  def next_runnable(%__MODULE__{nodes: nodes, edges: edges} = _graph) do
+    # Build map of node_id -> list of predecessor node_ids
+    predecessors =
+      edges
+      |> Enum.reject(&is_nil(&1.to))
+      |> Enum.group_by(& &1.to, & &1.from)
+
+    # Find pending nodes whose predecessors are all completed
+    nodes
+    |> Map.values()
+    |> Enum.filter(fn node ->
+      node.status == :pending and all_predecessors_completed?(node.id, predecessors, nodes)
+    end)
+  end
+
+  defp all_predecessors_completed?(node_id, predecessors, nodes) do
+    preds = Map.get(predecessors, node_id, [])
+
+    Enum.all?(preds, fn pred_id ->
+      case Map.get(nodes, pred_id) do
+        %Node{status: :completed} -> true
+        _ -> false
+      end
+    end)
+  end
 end
