@@ -244,9 +244,67 @@ defmodule Orchestrator.ExecutionGraph do
 
     Enum.all?(preds, fn pred_id ->
       case Map.get(nodes, pred_id) do
+        # Completed is the normal success case
         %Node{status: :completed} -> true
+        # Failed nodes also "complete" for recovery paths (image-builder follows failed)
+        %Node{status: :failed} -> true
         _ -> false
       end
     end)
+  end
+
+  @doc """
+  Adds a recovery path after a failed node.
+
+  For :missing_tool recovery:
+  1. Creates an image-builder node
+  2. Creates a retry node (same type as failed)
+  3. Wires: failed -> image-builder -> retry -> (original successors)
+  """
+  @spec add_recovery_path(t(), String.t(), atom()) :: t()
+  def add_recovery_path(graph, failed_node_id, :missing_tool) do
+    failed_node = get_node(graph, failed_node_id)
+
+    # Create image-builder node
+    image_builder = %Node{
+      id: generate_node_id(),
+      node_type: "image-builder",
+      agent_config: "image-builder",
+      status: :pending
+    }
+
+    # Create retry node (same type as failed)
+    retry_node = %Node{
+      id: generate_node_id(),
+      node_type: failed_node.node_type,
+      agent_config: failed_node.agent_config,
+      status: :pending
+    }
+
+    # Find edges FROM the failed node (to reconnect to retry)
+    {outgoing_edges, other_edges} =
+      Enum.split_with(graph.edges, fn e -> e.from == failed_node_id end)
+
+    # Create new edges:
+    # 1. failed -> image-builder
+    # 2. image-builder -> retry
+    # 3. retry -> (original successors, with original properties like fan_out)
+    new_edges = [
+      %Edge{from: failed_node_id, to: image_builder.id, fan_out: false},
+      %Edge{from: image_builder.id, to: retry_node.id, fan_out: false}
+    ]
+
+    # Reconnect outgoing edges from retry instead of failed
+    reconnected_edges =
+      Enum.map(outgoing_edges, fn edge ->
+        %{edge | from: retry_node.id}
+      end)
+
+    %{graph |
+      nodes: graph.nodes
+        |> Map.put(image_builder.id, image_builder)
+        |> Map.put(retry_node.id, retry_node),
+      edges: other_edges ++ new_edges ++ reconnected_edges
+    }
   end
 end

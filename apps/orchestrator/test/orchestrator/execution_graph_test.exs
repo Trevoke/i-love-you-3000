@@ -272,4 +272,125 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert ExecutionGraph.next_runnable(graph) == []
     end
   end
+
+  describe "add_recovery_path/3" do
+    test "inserts image-builder and retry node after failed node" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "bead-creator"},
+          %DAG.Node{id: "worker", name: "Worker", agent_config: "worker"}
+        ],
+        edges: [
+          %DAG.Edge{from: "create-beads", to: "worker", fan_out: true},
+          %DAG.Edge{from: "worker", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+
+      # Find and fail create-beads
+      failed_node = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "create-beads")
+      graph = ExecutionGraph.mark_running(graph, failed_node.id, "agent-1")
+      graph = ExecutionGraph.mark_failed(graph, failed_node.id, {:missing_tool, "bd", "needs CLI"})
+
+      # Add recovery path
+      graph = ExecutionGraph.add_recovery_path(graph, failed_node.id, :missing_tool)
+
+      # Should have 4 nodes now (original 2 + image-builder + retry)
+      assert map_size(graph.nodes) == 4
+
+      # Should have image-builder node
+      image_builder = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "image-builder")
+      assert image_builder != nil
+      assert image_builder.status == :pending
+
+      # Should have retry node (create-beads again)
+      retry_node = graph.nodes
+        |> Map.values()
+        |> Enum.filter(& &1.node_type == "create-beads")
+        |> Enum.find(& &1.status == :pending)
+      assert retry_node != nil
+      assert retry_node.id != failed_node.id
+
+      # Edge from failed -> image-builder should exist
+      edge_to_builder = Enum.find(graph.edges, fn e ->
+        e.from == failed_node.id and e.to == image_builder.id
+      end)
+      assert edge_to_builder != nil
+
+      # Edge from image-builder -> retry should exist
+      edge_to_retry = Enum.find(graph.edges, fn e ->
+        e.from == image_builder.id and e.to == retry_node.id
+      end)
+      assert edge_to_retry != nil
+
+      # Edge from retry -> worker should exist (with fan_out preserved)
+      worker_node = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "worker")
+      edge_to_worker = Enum.find(graph.edges, fn e ->
+        e.from == retry_node.id and e.to == worker_node.id
+      end)
+      assert edge_to_worker != nil
+      assert edge_to_worker.fan_out == true
+    end
+
+    test "next_runnable returns image-builder after adding recovery path" do
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "bead-creator"}],
+        edges: [%DAG.Edge{from: "create-beads", to: nil}]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      failed_node = graph.nodes |> Map.values() |> hd()
+      graph = ExecutionGraph.mark_running(graph, failed_node.id, "agent-1")
+      graph = ExecutionGraph.mark_failed(graph, failed_node.id, {:missing_tool, "bd", "needs CLI"})
+      graph = ExecutionGraph.add_recovery_path(graph, failed_node.id, :missing_tool)
+
+      runnable = ExecutionGraph.next_runnable(graph)
+
+      assert length(runnable) == 1
+      [node] = runnable
+      assert node.node_type == "image-builder"
+    end
+
+    test "handles consecutive failures (retry also fails)" do
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "bead-creator"}],
+        edges: [%DAG.Edge{from: "create-beads", to: nil}]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+
+      # First failure
+      failed_node = graph.nodes |> Map.values() |> hd()
+      graph = ExecutionGraph.mark_running(graph, failed_node.id, "agent-1")
+      graph = ExecutionGraph.mark_failed(graph, failed_node.id, {:missing_tool, "bd", "needs CLI"})
+      graph = ExecutionGraph.add_recovery_path(graph, failed_node.id, :missing_tool)
+
+      # Complete image-builder
+      image_builder = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "image-builder")
+      graph = ExecutionGraph.mark_running(graph, image_builder.id, "agent-2")
+      graph = ExecutionGraph.mark_completed(graph, image_builder.id, %{})
+
+      # Retry node also fails (different missing tool)
+      retry_node = graph.nodes
+        |> Map.values()
+        |> Enum.filter(& &1.node_type == "create-beads")
+        |> Enum.find(& &1.status == :pending)
+      graph = ExecutionGraph.mark_running(graph, retry_node.id, "agent-3")
+      graph = ExecutionGraph.mark_failed(graph, retry_node.id, {:missing_tool, "curl", "HTTP requests"})
+
+      # Add second recovery path
+      graph = ExecutionGraph.add_recovery_path(graph, retry_node.id, :missing_tool)
+
+      # Should now have 5 nodes total: original + 2x(image-builder + retry)
+      assert map_size(graph.nodes) == 5
+
+      # Next runnable should be new image-builder
+      runnable = ExecutionGraph.next_runnable(graph)
+      assert length(runnable) == 1
+      [next] = runnable
+      assert next.node_type == "image-builder"
+      assert next.id != image_builder.id
+    end
+  end
 end
