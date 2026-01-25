@@ -167,4 +167,20 @@ defmodule Orchestrator.ExecutionGraph do
   def put_node(%__MODULE__{nodes: nodes} = graph, %Node{id: id} = node) do
     %{graph | nodes: Map.put(nodes, id, node)}
   end
+
+  @doc """
+  Marks a node as running with the given container_id.
+  """
+  @spec mark_running(t(), String.t(), String.t()) :: t()
+  def mark_running(graph, node_id, container_id) do
+    node = get_node(graph, node_id)
+
+    updated_node = %{node |
+      status: :running,
+      container_id: container_id,
+      started_at: DateTime.utc_now()
+    }
+
+    put_node(graph, updated_node)
+  end
 end

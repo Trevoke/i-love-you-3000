@@ -139,4 +139,18 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert updated.nodes["exec-456"] == node
     end
   end
+
+  describe "mark_running/3" do
+    test "updates node to running with container_id and timestamp" do
+      node = %Node{id: "exec-123", node_type: "test", status: :pending}
+      graph = %ExecutionGraph{nodes: %{"exec-123" => node}}
+
+      updated = ExecutionGraph.mark_running(graph, "exec-123", "agent-xyz")
+
+      running_node = updated.nodes["exec-123"]
+      assert running_node.status == :running
+      assert running_node.container_id == "agent-xyz"
+      assert running_node.started_at != nil
+    end
+  end
 end
