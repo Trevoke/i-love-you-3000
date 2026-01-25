@@ -118,6 +118,31 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
     }
   end
 
+  @doc """
+  Lists all runs for a project.
+  Returns list of ExecutionGraph structs (summary only - nodes/edges loaded).
+  """
+  @spec list_runs(String.t()) :: [ExecutionGraph.t()]
+  def list_runs(project_path) do
+    runs_dir = Path.join(project_path, @runs_dir)
+
+    case File.ls(runs_dir) do
+      {:ok, dirs} ->
+        dirs
+        |> Enum.filter(&String.starts_with?(&1, "run-"))
+        |> Enum.map(fn run_id ->
+          case load(project_path, run_id) do
+            {:ok, graph} -> graph
+            {:error, _} -> nil
+          end
+        end)
+        |> Enum.reject(&is_nil/1)
+
+      {:error, _} ->
+        []
+    end
+  end
+
   defp parse_datetime(nil), do: nil
   defp parse_datetime(str) do
     case DateTime.from_iso8601(str) do

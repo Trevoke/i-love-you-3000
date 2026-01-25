@@ -63,4 +63,31 @@ defmodule Orchestrator.ExecutionGraph.PersistenceTest do
       assert {:error, :invalid_json} = Persistence.load(project_path, run_id)
     end
   end
+
+  describe "list_runs/1" do
+    test "lists all runs for a project", %{project_path: project_path} do
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "step-1", to: nil}]
+      }
+
+      # Create two runs
+      graph1 = ExecutionGraph.from_template(dag)
+      graph2 = ExecutionGraph.from_template(dag)
+
+      :ok = Persistence.save(project_path, graph1)
+      :ok = Persistence.save(project_path, graph2)
+
+      runs = Persistence.list_runs(project_path)
+
+      assert length(runs) == 2
+      run_ids = Enum.map(runs, & &1.id)
+      assert graph1.id in run_ids
+      assert graph2.id in run_ids
+    end
+
+    test "returns empty list when no runs exist", %{project_path: project_path} do
+      assert Persistence.list_runs(project_path) == []
+    end
+  end
 end
