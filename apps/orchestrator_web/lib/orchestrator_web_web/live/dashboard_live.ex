@@ -58,7 +58,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:chat_messages, [])
        |> assign(:pipeline_run, nil)
        |> assign(:pipeline_executor, nil)
-       |> assign(:pipeline_cost, 0.0)}
+       |> assign(:pipeline_cost, 0.0)
+       |> assign(:node_agents, %{})}
     end
   end
 
@@ -410,6 +411,25 @@ defmodule OrchestratorWebWeb.DashboardLive do
   def handle_info({:agent_spawned, container}, socket) do
     agent = %{id: container.id, type: to_string(container.type), status: "running"}
 
+    # Track which node this agent is for (extract from bead_id like "pipeline-run-xxx-write-plan")
+    # bead_id format: "pipeline-{run_id}-{node_id}" where run_id is "run-{16 hex chars}"
+    # Extract node_id as everything after the run_id pattern
+    node_agents =
+      case container.bead_id do
+        "pipeline-" <> rest ->
+          # run_id is "run-{16 hex chars}" - extract node_id after it
+          case Regex.run(~r/^run-[a-f0-9]{16}-(.+)$/, rest) do
+            [_, node_id] ->
+              Map.put(socket.assigns.node_agents, node_id, container.id)
+
+            _ ->
+              socket.assigns.node_agents
+          end
+
+        _ ->
+          socket.assigns.node_agents
+      end
+
     event = %{
       time: format_time(),
       agent: "system",
@@ -419,6 +439,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
     {:noreply,
      socket
      |> assign(:agents, [agent | socket.assigns.agents])
+     |> assign(:node_agents, node_agents)
      |> assign(:activity, [event | socket.assigns.activity] |> Enum.take(100))}
   end
 
@@ -529,5 +550,9 @@ defmodule OrchestratorWebWeb.DashboardLive do
       String.starts_with?(message, "Completed") -> "text-green-400"
       true -> "text-gray-300"
     end
+  end
+
+  defp get_agent_for_node(socket, node_id) do
+    Map.get(socket.assigns.node_agents, node_id)
   end
 end
