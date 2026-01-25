@@ -317,4 +317,160 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "Agent spawned: lead"
     end
   end
+
+  describe "handle_info {:sandbox_output, ...}" do
+    test "milestone messages (Write tool) appear in activity log", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Send a milestone message (Write tool is a milestone)
+      output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "tool_use", "name" => "Write", "input" => %{"file_path" => "/app/foo.ex"}}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "agent-123", output})
+      _ = render(view)
+
+      # Activity should show the formatted output with truncated container_id (8 chars)
+      html = render(view)
+      assert html =~ "agent-12"
+      assert html =~ "Tool: Write (foo.ex)"
+    end
+
+    test "milestone messages (Edit tool) appear in activity log", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Edit is also a milestone tool
+      output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "tool_use", "name" => "Edit", "input" => %{"file_path" => "/app/bar.ex"}}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "container-456", output})
+      _ = render(view)
+
+      html = render(view)
+      assert html =~ "containe"
+      assert html =~ "Tool: Edit (bar.ex)"
+    end
+
+    test "non-milestone messages (Read tool) do not appear in activity log", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Read tool is not a milestone
+      output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "tool_use", "name" => "Read", "input" => %{"file_path" => "/app/foo.ex"}}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "agent-456", output})
+      _ = render(view)
+
+      # Activity should still show "No activity yet" since Read is not a milestone
+      assert render(view) =~ "No activity yet"
+    end
+
+    test "non-milestone messages (Grep tool) do not appear in activity log", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Grep tool is not a milestone
+      output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "tool_use", "name" => "Grep", "input" => %{"pattern" => "foo"}}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "agent-789", output})
+      _ = render(view)
+
+      assert render(view) =~ "No activity yet"
+    end
+
+    test "result messages are milestones and accumulate cost", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Result messages are milestones
+      output = %{
+        "type" => "result",
+        "subtype" => "success",
+        "num_turns" => 5,
+        "total_cost_usd" => 0.42
+      }
+
+      send(view.pid, {:sandbox_output, "agent-789", output})
+      _ = render(view)
+
+      html = render(view)
+      # Should show completion message with turns and cost
+      assert html =~ "Completed"
+      assert html =~ "5 turns"
+      assert html =~ "$0.42"
+    end
+
+    test "system init messages are milestones", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      output = %{
+        "type" => "system",
+        "subtype" => "init",
+        "session_id" => "sess-abc123def456"
+      }
+
+      send(view.pid, {:sandbox_output, "agent-111", output})
+      _ = render(view)
+
+      html = render(view)
+      assert html =~ "Session started"
+      assert html =~ "sess-abc"
+    end
+
+    test "multiple milestone messages accumulate in activity log", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # First milestone
+      output1 = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "tool_use", "name" => "Write", "input" => %{"file_path" => "/app/first.ex"}}
+          ]
+        }
+      }
+
+      # Second milestone
+      output2 = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "tool_use", "name" => "Edit", "input" => %{"file_path" => "/app/second.ex"}}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "agent-aaa", output1})
+      _ = render(view)
+
+      send(view.pid, {:sandbox_output, "agent-bbb", output2})
+      _ = render(view)
+
+      html = render(view)
+      assert html =~ "first.ex"
+      assert html =~ "second.ex"
+    end
+  end
 end
