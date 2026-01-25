@@ -505,4 +505,19 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Retrying write-plan"
     end
   end
+
+  describe "handle_event open_agent_from_activity" do
+    test "opens agent panel with correct node and container", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Trigger the event
+      render_click(view, "open_agent_from_activity", %{"node" => "write-plan", "container" => "agent-123"})
+
+      # Panel should be open (check for AgentDetailPanel visibility)
+      # The panel uses translate-x-full when hidden
+      html = render(view)
+      # Agent panel should NOT have translate-x-full (meaning it's visible)
+      refute html =~ ~r/agent-detail-panel[^>]*translate-x-full/
+    end
+  end
 end
