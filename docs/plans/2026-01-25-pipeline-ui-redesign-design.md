@@ -17,6 +17,22 @@ Every message from every agent: tool calls, results, assistant text, etc.
 ### New
 Focused milestone stream with expandable detail.
 
+### Header
+When a pipeline is running, the activity panel shows a header:
+
+```
+┌─────────────────────────────────────────────────┐
+│ narrative-continuity-design.md          $2.34  │
+├─────────────────────────────────────────────────┤
+│ [milestone stream...]                           │
+```
+
+- **Title:** Links to the design doc that started the run
+- **Cost:** Aggregate cost across all agents in the run (updates live)
+
+### Empty State
+When no pipeline is running, the activity log shows "No activity yet" (current behavior).
+
 ### Structure
 ```
 [timestamp] [agent-id] [milestone-type] [message]
@@ -88,9 +104,16 @@ Right side slide-out panel (same pattern as existing lead chat).
 - **Retry Node button:** Restarts node from scratch
 
 ### Behavior
-- Sending a correction resumes the agent with that message
+- Panel works for **all node states** (pending, running, completed, failed)
+- For completed nodes: view-only (no correction input, no retry)
+- For failed/stopped nodes: correction input enabled
+- Sending a correction **resumes the same session** (not a new agent)
+- Correction message is prefixed with failure context so agent knows what went wrong
 - After sending, input disables until agent stops again
 - Panel can stay open while agent works (updates live)
+
+### Resuming Crashed/Orphaned Runs
+If a pipeline crashes mid-run (e.g., PipelineExecutor dies), the agent may still be stopped but resumable. Opening the detail panel and sending a correction will resume the session, effectively unsticking the orphaned run.
 
 ---
 
@@ -183,11 +206,17 @@ Clicking [View] on a specific bead opens its individual chat.
 
 1. User types correction message (e.g., "The beads CLI is installed as 'beads' not 'bd'")
 2. Clicks send (or Enter)
-3. Agent **resumes** with that message injected as user input
-4. Input disables, spinner shows agent working
-5. Panel updates live with new messages
-6. If agent succeeds → pipeline continues to next node
-7. If agent fails again → back to correction-available state
+3. System sends message to agent with failure context prepended:
+   ```
+   [Previous attempt failed. User correction follows.]
+
+   The beads CLI is installed as 'beads' not 'bd'
+   ```
+4. Agent **resumes same session** with that message injected as user input
+5. Input disables, spinner shows agent working
+6. Panel updates live with new messages
+7. If agent succeeds → pipeline continues to next node
+8. If agent fails again → back to correction-available state
 
 ### Retry Node (Alternative)
 - Stops current agent (if still running)
@@ -210,6 +239,8 @@ Clicking [View] on a specific bead opens its individual chat.
 - `WorkerListPanel` - Fan-out worker list view
 
 ### Backend Support Needed
-- Endpoint to send correction message to stopped agent
-- Endpoint to retry a failed node
+- Endpoint to send correction message to stopped agent (resumes session via `--resume`)
+- Endpoint to retry a failed node (fresh start, clears output file)
 - Track which agent ran which node (for panel lookup)
+- Aggregate cost tracking per pipeline run
+- Store agent chat history for completed agents (already in Container store)
