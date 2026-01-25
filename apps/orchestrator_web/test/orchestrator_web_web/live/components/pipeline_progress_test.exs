@@ -4,6 +4,119 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
   alias Orchestrator.PipelineRuns.Run
   alias OrchestratorWebWeb.Components.PipelineProgress
+  alias Orchestrator.ExecutionGraph
+  alias Orchestrator.DAG
+
+  describe "rendering execution graph" do
+    test "renders nodes with correct status colors" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"},
+          %DAG.Node{id: "step-2", name: "Step 2", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: "step-2"},
+          %DAG.Edge{from: "step-2", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+      graph = ExecutionGraph.mark_completed(graph, step1.id, %{})
+
+      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+
+      # Completed node should have green indicator
+      assert html =~ "step-1"
+      assert html =~ "bg-green"
+
+      # Pending node should have gray indicator
+      assert html =~ "step-2"
+      assert html =~ "bg-gray"
+    end
+
+    test "renders running node with blue indicator" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+
+      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+
+      assert html =~ "step-1"
+      assert html =~ "bg-blue"
+    end
+
+    test "renders failed node with red indicator" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+      graph = ExecutionGraph.mark_failed(graph, step1.id, "some error")
+
+      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+
+      assert html =~ "step-1"
+      assert html =~ "bg-red"
+    end
+
+    test "shows overall graph status" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}
+        ],
+        edges: [
+          %DAG.Edge{from: "step-1", to: nil}
+        ]
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
+      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
+
+      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+
+      assert html =~ "Running"
+    end
+
+    test "shows no active pipeline when graph is nil" do
+      html = render_component(PipelineProgress, id: "pipeline-progress", graph: nil)
+
+      assert html =~ "No active pipeline"
+    end
+
+    test "renders empty graph without crashing" do
+      graph = %ExecutionGraph{
+        id: "test-run",
+        template_source: nil,
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+
+      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+
+      # Should render without crashing
+      assert html =~ "Pipeline Progress"
+    end
+  end
 
   describe "stop button visibility" do
     test "shows Stop button when status is :running" do

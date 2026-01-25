@@ -1,6 +1,8 @@
 defmodule OrchestratorWebWeb.Components.PipelineProgress do
   use OrchestratorWebWeb, :live_component
 
+  alias Orchestrator.ExecutionGraph
+
   @impl true
   def mount(socket) do
     {:ok,
@@ -20,19 +22,38 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
     <div class="bg-gray-800 rounded-lg border border-gray-700 p-4">
       <div class="flex justify-between items-center mb-4">
         <h3 class="text-lg font-semibold text-gray-100">Pipeline Progress</h3>
-        <div :if={@run} class="flex items-center gap-2 text-sm">
-          <span class={"px-2 py-1 rounded #{status_color(@run.status)}"}>
-            <%= status_label(@run.status) %>
-          </span>
-          <button
-            :if={@run.status in [:running, :paused]}
-            phx-click="request_stop_pipeline"
-            phx-target={@myself}
-            class="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs"
-          >
-            Stop
-          </button>
-        </div>
+        <%= if has_graph?(assigns) do %>
+          <% graph = get_graph(assigns) %>
+          <div class="flex items-center gap-2 text-sm">
+            <span class={"px-2 py-1 rounded #{status_color(ExecutionGraph.status(graph))}"}>
+              <%= status_label(ExecutionGraph.status(graph)) %>
+            </span>
+            <button
+              :if={ExecutionGraph.status(graph) == :running}
+              phx-click="request_stop_pipeline"
+              phx-target={@myself}
+              class="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs"
+            >
+              Stop
+            </button>
+          </div>
+        <% else %>
+          <%= if has_run?(assigns) do %>
+            <div class="flex items-center gap-2 text-sm">
+              <span class={"px-2 py-1 rounded #{status_color(@run.status)}"}>
+                <%= status_label(@run.status) %>
+              </span>
+              <button
+                :if={@run.status in [:running, :paused]}
+                phx-click="request_stop_pipeline"
+                phx-target={@myself}
+                class="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs"
+              >
+                Stop
+              </button>
+            </div>
+          <% end %>
+        <% end %>
       </div>
 
       <%!-- Stop Confirmation Modal --%>
@@ -61,39 +82,121 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
         </div>
       </div>
 
-      <%= if @run do %>
-        <div class="space-y-2">
-          <%= for item <- @items do %>
-            <%= if item.type == :node do %>
-              <.node_box
-                node={item.node}
-                status={node_status(item.node.id, @run)}
-                selected={@selected_node == item.node.id}
+      <%= cond do %>
+        <% has_graph?(assigns) -> %>
+          <div class="space-y-2">
+            <%= for node <- sorted_nodes(get_graph(assigns)), node != nil do %>
+              <.graph_node_box
+                node={node}
+                selected={@selected_node == node.id}
                 myself={@myself}
               />
-            <% else %>
-              <.fan_marker type={item.type} />
             <% end %>
-          <% end %>
-        </div>
+          </div>
 
-        <div :if={@run.status == :paused} class="mt-4 p-3 bg-yellow-900/50 rounded-lg border border-yellow-700">
-          <p class="text-yellow-200 text-sm mb-2">Awaiting approval for: <%= @run.current_node %></p>
-          <button
-            phx-click="approve_checkpoint"
-            phx-target={@myself}
-            class="px-3 py-1 rounded bg-yellow-600 hover:bg-yellow-700 text-white text-sm"
-          >
-            Approve & Continue
-          </button>
-        </div>
-      <% else %>
-        <p class="text-gray-400 italic">No active pipeline</p>
+        <% has_run?(assigns) -> %>
+          <div class="space-y-2">
+            <%= for item <- @items do %>
+              <%= if item.type == :node do %>
+                <.node_box
+                  node={item.node}
+                  status={node_status(item.node.id, @run)}
+                  selected={@selected_node == item.node.id}
+                  myself={@myself}
+                />
+              <% else %>
+                <.fan_marker type={item.type} />
+              <% end %>
+            <% end %>
+          </div>
+
+          <div :if={@run.status == :paused} class="mt-4 p-3 bg-yellow-900/50 rounded-lg border border-yellow-700">
+            <p class="text-yellow-200 text-sm mb-2">Awaiting approval for: <%= @run.current_node %></p>
+            <button
+              phx-click="approve_checkpoint"
+              phx-target={@myself}
+              class="px-3 py-1 rounded bg-yellow-600 hover:bg-yellow-700 text-white text-sm"
+            >
+              Approve & Continue
+            </button>
+          </div>
+
+        <% true -> %>
+          <p class="text-gray-400 italic">No active pipeline</p>
       <% end %>
     </div>
     """
   end
 
+  # Check if we have a graph (new mode)
+  defp has_graph?(assigns) do
+    case Map.get(assigns, :graph) do
+      %ExecutionGraph{} -> true
+      _ -> false
+    end
+  end
+
+  # Check if we have a run (legacy mode)
+  defp has_run?(assigns) do
+    Map.has_key?(assigns, :run) and assigns.run != nil
+  end
+
+  # Safe accessor for graph (returns nil if not present)
+  defp get_graph(assigns), do: Map.get(assigns, :graph)
+
+  # Sort execution graph nodes topologically for display
+  defp sorted_nodes(%ExecutionGraph{nodes: nodes, edges: edges, root_node: root_node}) do
+    # Build adjacency list (from -> [to])
+    adjacency =
+      edges
+      |> Enum.reject(&is_nil(&1.to))
+      |> Enum.group_by(& &1.from, & &1.to)
+
+    # Traverse from root in BFS order
+    traverse_topo([root_node], adjacency, nodes, [], MapSet.new())
+  end
+
+  defp traverse_topo([], _adjacency, _nodes, acc, _visited), do: Enum.reverse(acc)
+
+  defp traverse_topo([node_id | rest], adjacency, nodes, acc, visited) do
+    if node_id in visited do
+      traverse_topo(rest, adjacency, nodes, acc, visited)
+    else
+      node = Map.get(nodes, node_id)
+      successors = Map.get(adjacency, node_id, [])
+
+      traverse_topo(
+        rest ++ successors,
+        adjacency,
+        nodes,
+        [node | acc],
+        MapSet.put(visited, node_id)
+      )
+    end
+  end
+
+  # Graph node box - uses node.status directly
+  defp graph_node_box(assigns) do
+    ~H"""
+    <div
+      phx-click="select_node"
+      phx-value-id={@node.id}
+      phx-target={@myself}
+      class={"flex items-center gap-3 p-3 rounded-lg cursor-pointer border-2 transition-all #{node_classes(@node.status, @selected)}"}
+    >
+      <div class={"w-3 h-3 rounded-full #{status_dot_color(@node.status)}"}></div>
+      <div class="flex-1">
+        <div class="font-medium text-gray-100"><%= @node.node_type %></div>
+        <div class="text-sm text-gray-400"><%= @node.agent_config %></div>
+      </div>
+      <div :if={@node.status == :running} class="text-blue-400">
+        <span class="animate-pulse">*</span>
+      </div>
+    </div>
+    """
+  end
+
+  # Legacy node box - uses computed status from run
   defp node_box(assigns) do
     ~H"""
     <div
