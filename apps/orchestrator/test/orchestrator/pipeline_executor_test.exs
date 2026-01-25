@@ -1324,4 +1324,209 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert_receive :start_next_runnable
     end
   end
+
+  describe "ExecutionGraph integration - broadcasts" do
+    alias Orchestrator.ExecutionGraph
+    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+    setup do
+      test_dir =
+        Path.join(System.tmp_dir!(), "graph_broadcasts_#{System.unique_integer([:positive])}")
+
+      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      runs_dir = Path.join(orchestrator_dir, "runs")
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(runs_dir)
+      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
+
+      # Create minimal files
+      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
+      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
+      File.write!(
+        Path.join(agents_dir, "test-agent.json"),
+        ~s|{"name": "test-agent", "type": "worker", "skills": []}|
+      )
+
+      on_exit(fn -> File.rm_rf!(test_dir) end)
+      %{project_path: test_dir, outputs_dir: outputs_dir}
+    end
+
+    test "node_started broadcast includes exec_id and node_type", %{project_path: project_path} do
+      # Start PubSub for this test
+      pubsub_name = :"TestPubSub#{System.unique_integer([:positive])}"
+      start_supervised!({Phoenix.PubSub, name: pubsub_name})
+
+      # Subscribe to pipeline events
+      project_id = Path.basename(project_path)
+      Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
+
+      # Create an ExecutionGraph with a node
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-abc123",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-abc123" => node1},
+        edges: [%ExecutionGraph.Edge{from: "exec-abc123", to: nil}],
+        root_node: "exec-abc123"
+      }
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{},
+        run_id: "test-run-broadcast",
+        status: :running,
+        current_node: nil,
+        current_agent_id: nil,
+        pubsub: pubsub_name,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate broadcast_state_change for node_started
+      # Use the test helper to trigger broadcast
+      PipelineExecutor.test_broadcast_state_change(state, {:node_started, "exec-abc123", "step-1"})
+
+      # Verify we receive the new format with both exec_id and node_type
+      assert_receive {:pipeline_event, "test-run-broadcast", {:node_started, "exec-abc123", "step-1"}}
+    end
+
+    test "node_failed broadcast includes exec_id, node_type, and reason", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Start PubSub for this test
+      pubsub_name = :"TestPubSub#{System.unique_integer([:positive])}"
+      start_supervised!({Phoenix.PubSub, name: pubsub_name})
+
+      # Subscribe to pipeline events
+      project_id = Path.basename(project_path)
+      Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
+
+      # Create an ExecutionGraph with a node
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-def456",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-xyz"
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-def456" => node1},
+        edges: [%ExecutionGraph.Edge{from: "exec-def456", to: nil}],
+        root_node: "exec-def456"
+      }
+
+      # Write regular error output (no missing_tool) so failure handler takes non-recovery path
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"status" => "failed", "error" => "syntax_error"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-def456" => "container-xyz"},
+        run_id: "test-run-fail-broadcast",
+        status: :running,
+        current_node: "step-1",
+        current_agent_id: "container-xyz",
+        pubsub: pubsub_name,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate graph-based failure (non-missing_tool)
+      {:noreply, _new_state} =
+        PipelineExecutor.test_handle_graph_node_failure(state, "exec-def456", "error_during_execution")
+
+      # Verify we receive the new format with exec_id, node_type, and reason
+      assert_receive {:pipeline_event, "test-run-fail-broadcast",
+                     {:node_failed, "exec-def456", "step-1", "error_during_execution"}}
+    end
+
+    test "node_failed broadcast on start failure includes exec_id, node_type, and reason", %{
+      project_path: project_path
+    } do
+      # Start PubSub for this test
+      pubsub_name = :"TestPubSub#{System.unique_integer([:positive])}"
+      start_supervised!({Phoenix.PubSub, name: pubsub_name})
+
+      # Subscribe to pipeline events
+      project_id = Path.basename(project_path)
+      Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
+
+      # Create an ExecutionGraph with a node
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-ghi789",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-ghi789" => node1},
+        edges: [%ExecutionGraph.Edge{from: "exec-ghi789", to: nil}],
+        root_node: "exec-ghi789"
+      }
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{},
+        run_id: "test-run-start-fail",
+        status: :running,
+        current_node: nil,
+        current_agent_id: nil,
+        pubsub: pubsub_name,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate broadcast for start failure
+      PipelineExecutor.test_broadcast_state_change(state, {:node_failed, "exec-ghi789", "step-1", :container_start_failed})
+
+      # Verify we receive the new format
+      assert_receive {:pipeline_event, "test-run-start-fail",
+                     {:node_failed, "exec-ghi789", "step-1", :container_start_failed}}
+    end
+  end
 end

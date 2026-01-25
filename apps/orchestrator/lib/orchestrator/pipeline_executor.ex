@@ -370,7 +370,7 @@ defmodule Orchestrator.PipelineExecutor do
               current_agent_id: container_id
             }
 
-            broadcast_state_change(new_state, {:node_started, node.node_type})
+            broadcast_state_change(new_state, {:node_started, node.id, node.node_type})
             {:noreply, new_state}
 
           {:error, reason} ->
@@ -380,7 +380,7 @@ defmodule Orchestrator.PipelineExecutor do
             :ok = GraphPersistence.save(state.project_path, new_graph)
 
             PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
-            broadcast_state_change(state, {:node_failed, node.node_type, reason})
+            broadcast_state_change(state, {:node_failed, node.id, node.node_type, reason})
             {:noreply, %{state | graph: new_graph, status: :failed}}
         end
     end
@@ -986,7 +986,7 @@ defmodule Orchestrator.PipelineExecutor do
         new_active = Map.delete(state.active_nodes, exec_node_id)
         :ok = GraphPersistence.save(state.project_path, new_graph)
 
-        broadcast_state_change(state, {:node_failed, node.node_type, error_subtype})
+        broadcast_state_change(state, {:node_failed, node.id, node.node_type, error_subtype})
         {:noreply, %{state | graph: new_graph, active_nodes: new_active, status: :failed}}
     end
   end
@@ -1099,6 +1099,13 @@ defmodule Orchestrator.PipelineExecutor do
     """
     def test_handle_graph_node_failure(state, exec_node_id, error_subtype) do
       handle_graph_node_failure(state, exec_node_id, error_subtype)
+    end
+
+    @doc """
+    Test helper: Broadcasts a state change event for testing.
+    """
+    def test_broadcast_state_change(state, event) do
+      broadcast_state_change(state, event)
     end
   end
 end
