@@ -153,4 +153,34 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert running_node.started_at != nil
     end
   end
+
+  describe "mark_completed/3" do
+    test "updates node to completed with output and timestamp" do
+      node = %Node{id: "exec-123", node_type: "test", status: :running, started_at: DateTime.utc_now()}
+      graph = %ExecutionGraph{nodes: %{"exec-123" => node}}
+      output = %{"beads" => ["bd-001", "bd-002"]}
+
+      updated = ExecutionGraph.mark_completed(graph, "exec-123", output)
+
+      completed_node = updated.nodes["exec-123"]
+      assert completed_node.status == :completed
+      assert completed_node.output == output
+      assert completed_node.completed_at != nil
+    end
+  end
+
+  describe "mark_failed/3" do
+    test "updates node to failed with error and timestamp" do
+      node = %Node{id: "exec-123", node_type: "test", status: :running, started_at: DateTime.utc_now()}
+      graph = %ExecutionGraph{nodes: %{"exec-123" => node}}
+      error = {:missing_tool, "bd", "needs CLI"}
+
+      updated = ExecutionGraph.mark_failed(graph, "exec-123", error)
+
+      failed_node = updated.nodes["exec-123"]
+      assert failed_node.status == :failed
+      assert failed_node.error == error
+      assert failed_node.completed_at != nil
+    end
+  end
 end

@@ -183,4 +183,36 @@ defmodule Orchestrator.ExecutionGraph do
 
     put_node(graph, updated_node)
   end
+
+  @doc """
+  Marks a node as completed with the given output.
+  """
+  @spec mark_completed(t(), String.t(), map()) :: t()
+  def mark_completed(graph, node_id, output) do
+    node = get_node(graph, node_id)
+
+    updated_node = %{node |
+      status: :completed,
+      output: output,
+      completed_at: DateTime.utc_now()
+    }
+
+    put_node(graph, updated_node)
+  end
+
+  @doc """
+  Marks a node as failed with the given error.
+  """
+  @spec mark_failed(t(), String.t(), term()) :: t()
+  def mark_failed(graph, node_id, error) do
+    node = get_node(graph, node_id)
+
+    updated_node = %{node |
+      status: :failed,
+      error: error,
+      completed_at: DateTime.utc_now()
+    }
+
+    put_node(graph, updated_node)
+  end
 end
