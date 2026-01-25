@@ -126,6 +126,35 @@ defmodule OrchestratorWebWeb.ActivityFormatter do
 
   def format_output(_), do: "..."
 
+  @milestone_tools ["Write", "Edit", "NotebookEdit"]
+
+  @doc """
+  Determines if a message is a milestone worth showing in the activity log.
+
+  Milestones: session start, file writes/edits, errors, completion.
+  Non-milestones: reads, greps, assistant thinking, user messages.
+  """
+  @spec is_milestone?(map()) :: boolean()
+  def is_milestone?(nil), do: false
+  def is_milestone?(msg) when map_size(msg) == 0, do: false
+
+  # System init is a milestone
+  def is_milestone?(%{"type" => "system", "subtype" => "init"}), do: true
+
+  # All results are milestones (success, error, etc.)
+  def is_milestone?(%{"type" => "result"}), do: true
+
+  # Assistant messages with Write/Edit tools are milestones
+  def is_milestone?(%{"type" => "assistant", "message" => %{"content" => content}}) when is_list(content) do
+    Enum.any?(content, fn
+      %{"type" => "tool_use", "name" => name} -> name in @milestone_tools
+      _ -> false
+    end)
+  end
+
+  # Everything else is not a milestone
+  def is_milestone?(_), do: false
+
   @doc """
   Formats tool input parameters for display context.
   """

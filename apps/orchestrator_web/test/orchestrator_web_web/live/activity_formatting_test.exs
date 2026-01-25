@@ -221,4 +221,74 @@ defmodule OrchestratorWebWeb.ActivityFormattingTest do
       assert result == ""
     end
   end
+
+  describe "is_milestone?/1" do
+    test "Write tool is a milestone" do
+      msg = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [%{"type" => "tool_use", "name" => "Write", "input" => %{"file_path" => "/app/foo.ex"}}]
+        }
+      }
+      assert ActivityFormatter.is_milestone?(msg) == true
+    end
+
+    test "Edit tool is a milestone" do
+      msg = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [%{"type" => "tool_use", "name" => "Edit", "input" => %{"file_path" => "/app/foo.ex"}}]
+        }
+      }
+      assert ActivityFormatter.is_milestone?(msg) == true
+    end
+
+    test "Read tool is NOT a milestone" do
+      msg = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [%{"type" => "tool_use", "name" => "Read", "input" => %{"file_path" => "/app/foo.ex"}}]
+        }
+      }
+      assert ActivityFormatter.is_milestone?(msg) == false
+    end
+
+    test "Grep tool is NOT a milestone" do
+      msg = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [%{"type" => "tool_use", "name" => "Grep", "input" => %{"pattern" => "foo"}}]
+        }
+      }
+      assert ActivityFormatter.is_milestone?(msg) == false
+    end
+
+    test "system init is a milestone" do
+      msg = %{"type" => "system", "subtype" => "init", "session_id" => "abc"}
+      assert ActivityFormatter.is_milestone?(msg) == true
+    end
+
+    test "result success is a milestone" do
+      msg = %{"type" => "result", "subtype" => "success", "num_turns" => 5}
+      assert ActivityFormatter.is_milestone?(msg) == true
+    end
+
+    test "result error is a milestone" do
+      msg = %{"type" => "result", "subtype" => "error_during_execution"}
+      assert ActivityFormatter.is_milestone?(msg) == true
+    end
+
+    test "assistant text-only is NOT a milestone" do
+      msg = %{
+        "type" => "assistant",
+        "message" => %{"content" => [%{"type" => "text", "text" => "thinking..."}]}
+      }
+      assert ActivityFormatter.is_milestone?(msg) == false
+    end
+
+    test "user message is NOT a milestone" do
+      msg = %{"type" => "user", "message" => %{"content" => "hello"}}
+      assert ActivityFormatter.is_milestone?(msg) == false
+    end
+  end
 end
