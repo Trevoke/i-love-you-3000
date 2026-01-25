@@ -3,6 +3,56 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanelTest do
   import Phoenix.LiveViewTest
 
   alias OrchestratorWebWeb.Components.AgentDetailPanel
+  alias Orchestrator.{Container, Store}
+
+  setup do
+    # Create a temp project path for store tests
+    project_path = Path.join(System.tmp_dir!(), "agent_panel_test_#{:rand.uniform(100_000)}")
+    File.mkdir_p!(Path.join(project_path, ".i-love-you-3000"))
+
+    on_exit(fn -> File.rm_rf!(project_path) end)
+
+    {:ok, project_path: project_path}
+  end
+
+  describe "update/2 loads history" do
+    test "loads container messages from Store when container_id changes", %{project_path: project_path} do
+      # Create a container with messages in the Store
+      container = %Container{
+        id: "agent-history-test",
+        docker_id: "ref-123",
+        project_id: "test-project",
+        codebase_path: project_path,
+        started_at: DateTime.utc_now(),
+        current_bead: nil,
+        status: :terminated,
+        type: :worker,
+        messages: [
+          %{role: :user, content: "Hello agent", at: DateTime.utc_now()},
+          %{role: :assistant, content: "Hello! How can I help?", at: DateTime.utc_now()}
+        ]
+      }
+
+      Store.save_container(project_path, container)
+
+      # Render the panel with that container - messages should be loaded
+      html =
+        render_component(AgentDetailPanel,
+          id: "agent-panel",
+          visible: true,
+          node_id: "test-node",
+          container_id: "agent-history-test",
+          status: :terminated,
+          messages: [],
+          input: "",
+          project_path: project_path
+        )
+
+      # History should be loaded and displayed
+      assert html =~ "Hello agent"
+      assert html =~ "Hello! How can I help?"
+    end
+  end
 
   describe "render/1" do
     test "renders panel with node info" do

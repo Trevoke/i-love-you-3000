@@ -91,7 +91,9 @@
       "Bash(lsof:*)",
       "Bash(ss:*)",
       "Bash(git -C /home/stag/src/projects/i-love-you-3000 show cbbc00c:apps/orchestrator_web/lib/orchestrator_web_web/live/activity_formatter.ex)",
-      "Bash(git -C /home/stag/src/projects/i-love-you-3000 show 86c606b:apps/orchestrator_web/lib/orchestrator_web_web/live/activity_formatter.ex)"
+      "Bash(git -C /home/stag/src/projects/i-love-you-3000 show 86c606b:apps/orchestrator_web/lib/orchestrator_web_web/live/activity_formatter.ex)",
+      "Bash(ls:*)",
+      "Bash(docker logs:*)"
     ]
   },
   "enabledMcpjsonServers": [

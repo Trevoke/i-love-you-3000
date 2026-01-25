@@ -23,11 +23,12 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
 
   @impl true
   def update(assigns, socket) do
+    old_container_id = socket.assigns[:container_id]
     socket = assign(socket, assigns)
 
     # Load container history if container_id changed
     socket =
-      if socket.assigns[:container_id] && socket.assigns.container_id != assigns[:container_id] do
+      if assigns[:container_id] && assigns[:container_id] != old_container_id do
         load_container_history(socket, assigns.container_id)
       else
         socket
