@@ -125,4 +125,26 @@ defmodule Orchestrator.ExecutionGraph.PersistenceTest do
       assert :none = Persistence.get_active(project_path)
     end
   end
+
+  describe "list_available_designs/1" do
+    test "lists design documents from docs/plans", %{project_path: project_path} do
+      plans_dir = Path.join(project_path, "docs/plans")
+      File.mkdir_p!(plans_dir)
+
+      # Create some design docs
+      File.write!(Path.join(plans_dir, "2026-01-01-feature-a-design.md"), "# Feature A")
+      File.write!(Path.join(plans_dir, "2026-01-02-feature-b-design.md"), "# Feature B")
+      File.write!(Path.join(plans_dir, "2026-01-03-implementation-plan.md"), "# Plan")  # Not a design
+
+      designs = Persistence.list_available_designs(project_path)
+
+      assert length(designs) == 2
+      assert "docs/plans/2026-01-01-feature-a-design.md" in designs
+      assert "docs/plans/2026-01-02-feature-b-design.md" in designs
+    end
+
+    test "returns empty list when no designs exist", %{project_path: project_path} do
+      assert Persistence.list_available_designs(project_path) == []
+    end
+  end
 end

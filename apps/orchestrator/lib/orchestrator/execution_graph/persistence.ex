@@ -167,4 +167,23 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       _ -> nil
     end
   end
+
+  @doc """
+  Lists available design docs for pipeline runs.
+  Design docs are markdown files ending in `-design.md` in the docs/plans directory.
+  """
+  @spec list_available_designs(String.t()) :: [String.t()]
+  def list_available_designs(project_path) do
+    plans_dir = Path.join(project_path, "docs/plans")
+
+    case File.ls(plans_dir) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&String.ends_with?(&1, "-design.md"))
+        |> Enum.map(&"docs/plans/#{&1}")
+
+      {:error, _} ->
+        []
+    end
+  end
 end
