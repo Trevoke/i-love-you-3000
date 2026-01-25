@@ -493,7 +493,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
     # bead_id format: "pipeline-{run_id}-{node_id}" where run_id is "run-{16 hex chars}"
     # Extract node_id as everything after the run_id pattern
     node_agents =
-      case container.bead_id do
+      case container.current_bead do
         "pipeline-" <> rest ->
           # run_id is "run-{16 hex chars}" - extract node_id after it
           case Regex.run(~r/^run-[a-f0-9]{16}-(.+)$/, rest) do
