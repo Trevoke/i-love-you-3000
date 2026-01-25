@@ -1,7 +1,7 @@
 defmodule OrchestratorWebWeb.Components.PipelineStarter do
   use OrchestratorWebWeb, :live_component
 
-  alias Orchestrator.{PipelineRuns, ProjectSettings}
+  alias Orchestrator.{ExecutionGraph.Persistence, ProjectSettings}
 
   @impl true
   def mount(socket) do
@@ -14,7 +14,7 @@ defmodule OrchestratorWebWeb.Components.PipelineStarter do
 
   @impl true
   def update(%{project_path: project_path} = assigns, socket) do
-    designs = PipelineRuns.list_available_designs(project_path)
+    designs = Persistence.list_available_designs(project_path)
     settings = ProjectSettings.load(project_path)
 
     {:ok,
