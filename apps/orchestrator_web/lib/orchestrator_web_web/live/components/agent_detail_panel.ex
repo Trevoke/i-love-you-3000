@@ -100,8 +100,8 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
     dt |> DateTime.truncate(:second) |> DateTime.to_time() |> Time.to_string()
   end
 
-  defp can_correct?(status) do
-    status in [:failed, :stopped, nil]
+  defp can_correct?(status, node_id) do
+    node_id != nil and status in [:failed, :stopped, nil]
   end
 
   @impl true
@@ -119,7 +119,7 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
       <div class="px-4 py-3 border-b border-gray-700">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="font-semibold text-gray-100">{@node_id}</h3>
+            <h3 class="font-semibold text-gray-100">{@node_id || @container_id || "Agent"}</h3>
             <div class="text-sm text-gray-400">
               {if @container_id, do: String.slice(@container_id, 0..11), else: "Not started"}
             </div>
@@ -156,7 +156,7 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
       </div>
 
       <%!-- Correction Input --%>
-      <div :if={can_correct?(@status)} class="p-4 border-t border-gray-700">
+      <div :if={can_correct?(@status, @node_id)} class="p-4 border-t border-gray-700">
         <form phx-submit="send_correction" phx-target={@myself}>
           <div class="flex gap-2 mb-2">
             <input

@@ -106,4 +106,42 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanelTest do
       refute html =~ "Send correction"
     end
   end
+
+  describe "rendering with nil node_id" do
+    test "shows container_id in header when node_id is nil" do
+      html =
+        render_component(AgentDetailPanel,
+          id: "agent-detail-panel",
+          visible: true,
+          node_id: nil,
+          container_id: "agent-img-builder",
+          status: :running,
+          project_path: "/tmp/test",
+          messages: [],
+          input: ""
+        )
+
+      # Should show container_id since no node_id
+      assert html =~ "agent-img-builder"
+      # Should NOT have retry button (no node to retry)
+      refute html =~ "Retry Node"
+    end
+
+    test "hides correction input when node_id is nil" do
+      html =
+        render_component(AgentDetailPanel,
+          id: "agent-detail-panel",
+          visible: true,
+          node_id: nil,
+          container_id: "agent-img-builder",
+          status: :failed,
+          project_path: "/tmp/test",
+          messages: [],
+          input: ""
+        )
+
+      # Should NOT have correction input (no node to send corrections to)
+      refute html =~ "Send correction"
+    end
+  end
 end
