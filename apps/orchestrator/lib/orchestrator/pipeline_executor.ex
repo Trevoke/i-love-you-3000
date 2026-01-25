@@ -8,7 +8,7 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
-  alias Orchestrator.{AgentConfig, ExecutionGraph, PipelineRuns, ProjectImageBuilder, SandboxSupervisor}
+  alias Orchestrator.{AgentConfig, ExecutionGraph, ProjectImageBuilder, SandboxSupervisor}
   alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   defstruct [
@@ -125,8 +125,7 @@ defmodule Orchestrator.PipelineExecutor do
   def start_image_rebuild(state, tool, context) do
     Logger.info("Starting image rebuild for missing tool: #{tool}")
 
-    # Update persistent state
-    PipelineRuns.update(state.project_path, state.run_id, %{status: :rebuilding})
+    # Broadcast state change (graph is already persisted)
     broadcast_state_change(state, {:rebuilding, tool, context})
 
     # Spawn async task for image building
@@ -252,16 +251,13 @@ defmodule Orchestrator.PipelineExecutor do
     outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
     File.mkdir_p!(outputs_dir)
 
-    # Create pipeline run record
-    {:ok, run} = PipelineRuns.create(project_path, design_doc, max_workers: max_workers)
-
     # Find first node
     first_node = find_first_node(dag)
 
     state = %__MODULE__{
       project_path: project_path,
       design_doc: design_doc,
-      run_id: run.id,
+      run_id: graph.id,
       graph: graph,
       dag: dag,
       current_node: first_node && first_node.id,
@@ -269,9 +265,6 @@ defmodule Orchestrator.PipelineExecutor do
       pubsub: pubsub,
       max_workers: max_workers
     }
-
-    # Update run with current node
-    PipelineRuns.update(project_path, run.id, %{current_node: state.current_node})
 
     # Subscribe to sandbox events if pubsub configured
     if pubsub do
@@ -325,10 +318,25 @@ defmodule Orchestrator.PipelineExecutor do
       SandboxSupervisor.stop_container(state.supervisor, state.current_agent_id)
     end
 
-    PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+    # Mark graph as failed and persist
+    new_graph = if state.graph do
+      # Mark any running nodes as failed
+      Enum.reduce(state.graph.nodes, state.graph, fn {node_id, node}, graph ->
+        if node.status == :running do
+          ExecutionGraph.mark_failed(graph, node_id, :aborted)
+        else
+          graph
+        end
+      end)
+    else
+      state.graph
+    end
+
+    if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
+
     broadcast_state_change(state, :aborted)
 
-    {:stop, :normal, %{state | status: :failed}}
+    {:stop, :normal, %{state | status: :failed, graph: new_graph}}
   end
 
   @impl true
@@ -339,9 +347,10 @@ defmodule Orchestrator.PipelineExecutor do
 
       {:error, reason} ->
         Logger.error("Failed to start node #{state.current_node}: #{inspect(reason)}")
-        PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+        new_graph = maybe_mark_failed(state.graph, state.current_node, reason)
+        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
         broadcast_state_change(state, {:node_failed, state.current_node, reason})
-        {:noreply, %{state | status: :failed}}
+        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
     end
   end
 
@@ -379,7 +388,6 @@ defmodule Orchestrator.PipelineExecutor do
             new_graph = ExecutionGraph.mark_failed(state.graph, node.id, reason)
             :ok = GraphPersistence.save(state.project_path, new_graph)
 
-            PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
             broadcast_state_change(state, {:node_failed, node.id, node.node_type, reason})
             {:noreply, %{state | graph: new_graph, status: :failed}}
         end
@@ -394,23 +402,13 @@ defmodule Orchestrator.PipelineExecutor do
       completed = [state.current_node | state.completed_nodes]
       state = %{state | current_node: next_node.id, completed_nodes: completed}
 
-      PipelineRuns.update(state.project_path, state.run_id, %{
-        current_node: next_node.id,
-        completed_nodes: completed
-      })
-
       send(self(), :start_current_node)
       {:noreply, state}
     else
       # Pipeline complete
       completed = [state.current_node | state.completed_nodes]
 
-      PipelineRuns.update(state.project_path, state.run_id, %{
-        status: :completed,
-        current_node: nil,
-        completed_nodes: completed
-      })
-
+      :ok = GraphPersistence.save(state.project_path, state.graph)
       broadcast_state_change(state, :completed)
       {:noreply, %{state | status: :completed, current_node: nil, completed_nodes: completed}}
     end
@@ -485,7 +483,6 @@ defmodule Orchestrator.PipelineExecutor do
 
           # Check if checkpoint required
           requires_checkpoint?(state, node) ->
-            PipelineRuns.update(state.project_path, state.run_id, %{status: :paused})
             broadcast_state_change(state, :awaiting_approval)
             {:noreply, %{state | status: :paused}}
 
@@ -565,9 +562,10 @@ defmodule Orchestrator.PipelineExecutor do
 
       {:error, reason} ->
         Logger.error("Failed to restart node #{node_id}: #{inspect(reason)}")
-        PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+        new_graph = maybe_mark_failed(state.graph, node_id, reason)
+        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
         broadcast_state_change(state, {:node_failed, node_id, reason})
-        {:noreply, %{state | status: :failed}}
+        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
     end
   end
 
@@ -582,6 +580,10 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   # Private functions
+
+  # Helper to safely mark a graph node as failed, returning nil if graph is nil
+  defp maybe_mark_failed(nil, _node_id, _reason), do: nil
+  defp maybe_mark_failed(graph, node_id, reason), do: ExecutionGraph.mark_failed(graph, node_id, reason)
 
   defp find_first_node(%{nodes: nodes, edges: edges}) do
     # First node has no incoming edges
@@ -654,6 +656,7 @@ defmodule Orchestrator.PipelineExecutor do
         {:noreply, %{state | status: :completed}}
 
       :failed ->
+        :ok = GraphPersistence.save(state.project_path, state.graph)
         broadcast_state_change(state, :failed)
         {:noreply, %{state | status: :failed}}
 
@@ -811,13 +814,16 @@ defmodule Orchestrator.PipelineExecutor do
         # Spawn agent with failure prompt
         Logger.info("Agent failed, spawning with failure prompt")
         # TODO: Implement failure handling agent spawn
-        {:noreply, %{state | status: :failed}}
+        new_graph = maybe_mark_failed(state.graph, state.current_node, {:error, error_subtype})
+        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
+        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
 
       _ ->
         # No failure prompt, mark as failed
-        PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
+        new_graph = maybe_mark_failed(state.graph, state.current_node, {:error, error_subtype})
+        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
         broadcast_state_change(state, {:node_failed, state.current_node, error_subtype})
-        {:noreply, %{state | status: :failed}}
+        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
     end
   end
 
@@ -832,8 +838,7 @@ defmodule Orchestrator.PipelineExecutor do
         failed_node: nil
     }
 
-    # Update persistent state
-    PipelineRuns.update(state.project_path, state.run_id, %{status: :running})
+    # Broadcast state change (graph state is managed separately)
     broadcast_state_change(state, :rebuild_complete)
 
     # Decide how to restart based on whether we're using graph-based recovery
@@ -860,7 +865,6 @@ defmodule Orchestrator.PipelineExecutor do
         failed_node: nil
     }
 
-    PipelineRuns.update(state.project_path, state.run_id, %{status: :failed})
     broadcast_state_change(state, {:rebuild_failed, reason})
 
     {:noreply, new_state}
@@ -994,8 +998,7 @@ defmodule Orchestrator.PipelineExecutor do
   defp start_graph_image_rebuild(state, failed_exec_node_id, tool, context) do
     Logger.info("Starting image rebuild for missing tool: #{tool}")
 
-    # Update persistent state
-    PipelineRuns.update(state.project_path, state.run_id, %{status: :rebuilding})
+    # Broadcast state change (graph is already persisted with recovery path)
     broadcast_state_change(state, {:rebuilding, tool, context})
 
     # Spawn async task for image building
@@ -1052,13 +1055,17 @@ defmodule Orchestrator.PipelineExecutor do
           {:ok, agent_id} ->
             {:noreply, %{state | current_node: node_id, current_agent_id: agent_id}}
 
-          {:error, _reason} ->
-            {:noreply, %{state | status: :failed}}
+          {:error, reason} ->
+            new_graph = maybe_mark_failed(state.graph, node_id, reason)
+            if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
+            {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
         end
       catch
-        :exit, _ ->
+        :exit, reason ->
           # Expected in test when supervisor is self()
-          {:noreply, %{state | status: :failed}}
+          new_graph = maybe_mark_failed(state.graph, node_id, {:exit, reason})
+          if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
+          {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
       end
     end
 

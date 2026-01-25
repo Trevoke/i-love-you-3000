@@ -340,8 +340,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         failed_node: nil
       }
 
-      # Mock PipelineRuns.update to not fail
-      # In real test, we'd need to set up the runs file
+      # Graph state is handled separately via GraphPersistence
 
       {:noreply, new_state} =
         PipelineExecutor.start_image_rebuild(state, "bd", "needs CLI")

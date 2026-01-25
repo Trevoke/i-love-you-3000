@@ -13,7 +13,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
   use ExUnit.Case, async: false
 
   alias Orchestrator.PipelineExecutor
-  alias Orchestrator.PipelineRuns
   alias Orchestrator.DAG
 
   @moduletag :integration
@@ -262,8 +261,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         failed_node: nil
       }
 
-      # Create a PipelineRuns record (needed for updates)
-      {:ok, _run} = PipelineRuns.create(project_path, "docs/plans/test-design.md", [])
+      # Note: PipelineRuns no longer exists - graph is persisted via GraphPersistence
 
       # Step 1: Simulate start_image_rebuild (this spawns a Task)
       {:noreply, rebuilding_state} = PipelineExecutor.start_image_rebuild(state, "curl", "HTTP requests")
@@ -326,8 +324,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         failed_node: "step-1"
       }
 
-      # Create run record
-      {:ok, _} = PipelineRuns.create(project_path, "docs/plans/test-design.md", [])
+      # Note: PipelineRuns no longer exists - graph is persisted via GraphPersistence
 
       # Simulate task completion
       {:noreply, new_state} = PipelineExecutor.test_handle_task_result(state, task.ref, :ok)
@@ -369,8 +366,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         failed_node: "step-1"
       }
 
-      # Create run record
-      {:ok, _} = PipelineRuns.create(project_path, "docs/plans/test-design.md", [])
+      # Note: PipelineRuns no longer exists - graph is persisted via GraphPersistence
 
       # Simulate task completion with error
       {:noreply, new_state} = PipelineExecutor.test_handle_task_result(

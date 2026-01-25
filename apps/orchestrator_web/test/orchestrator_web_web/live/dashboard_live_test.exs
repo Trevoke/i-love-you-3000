@@ -28,21 +28,28 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
     end
 
     test "restores active pipeline run on mount", %{conn: conn} do
-      # Create an active pipeline run
+      # Create an active execution graph
       project_path = Application.get_env(:orchestrator_web, :projects_base_path)
                      |> Path.join("test-project")
 
-      {:ok, run} = Orchestrator.PipelineRuns.create(
-        project_path,
-        "docs/plans/test-design.md",
-        max_workers: 2
-      )
+      # Create a simple graph with a running node
+      node = %ExecutionGraph.Node{
+        id: "exec-test-mount",
+        node_type: "write-plan",
+        agent_config: "agent-planner",
+        status: :running,
+        container_id: "agent-test"
+      }
 
-      # Update it to have some progress
-      Orchestrator.PipelineRuns.update(project_path, run.id, %{
-        current_node: "write-plan",
-        completed_nodes: ["prep-image"]
-      })
+      graph = %ExecutionGraph{
+        id: "run-testmount1234567",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{node.id => node},
+        edges: [],
+        root_node: node.id
+      }
+
+      :ok = GraphPersistence.save(project_path, graph)
 
       # Mount the dashboard
       {:ok, _view, html} = live(conn, "/projects/test-project")
@@ -50,8 +57,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       # Should show the pipeline progress (current node)
       assert html =~ "write-plan" || html =~ "Pipeline Progress"
 
-      # Clean up - mark as completed so it doesn't affect other tests
-      Orchestrator.PipelineRuns.update(project_path, run.id, %{status: :completed})
+      # Clean up
+      File.rm_rf!(Path.join([project_path, ".i-love-you-3000/runs", graph.id]))
     end
   end
 

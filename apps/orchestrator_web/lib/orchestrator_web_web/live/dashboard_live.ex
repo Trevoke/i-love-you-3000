@@ -304,13 +304,13 @@ defmodule OrchestratorWebWeb.DashboardLive do
          ) do
       {:ok, pid} ->
         state = Orchestrator.PipelineExecutor.get_state(pid)
-        {:ok, run} = Orchestrator.PipelineRuns.get(socket.assigns.project_path, state.run_id)
 
         {:noreply,
          socket
          |> assign(:pipeline_starter_open, false)
          |> assign(:pipeline_executor, pid)
-         |> assign(:pipeline_run, run)
+         |> assign(:pipeline_run, state.graph)
+         |> assign(:graph, state.graph)
          |> assign(:pipeline_cost, 0.0)
          |> assign(:activity, [])
          |> put_flash(:info, "Pipeline started: #{Path.basename(design_doc)}")}
@@ -595,11 +595,14 @@ defmodule OrchestratorWebWeb.DashboardLive do
 
   @impl true
   def handle_info({:pipeline_event, run_id, _event}, socket) do
-    case Orchestrator.PipelineRuns.get(socket.assigns.project_path, run_id) do
-      {:ok, run} ->
-        {:noreply, assign(socket, :pipeline_run, run)}
+    case GraphPersistence.load(socket.assigns.project_path, run_id) do
+      {:ok, graph} ->
+        {:noreply,
+         socket
+         |> assign(:pipeline_run, graph)
+         |> assign(:graph, graph)}
 
-      _ ->
+      {:error, _} ->
         {:noreply, socket}
     end
   end

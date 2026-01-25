@@ -2,7 +2,6 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
   use OrchestratorWebWeb.ConnCase, async: true
   import Phoenix.LiveViewTest
 
-  alias Orchestrator.PipelineRuns.Run
   alias OrchestratorWebWeb.Components.PipelineProgress
   alias Orchestrator.ExecutionGraph
   alias Orchestrator.DAG
@@ -120,74 +119,54 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
   describe "stop button visibility" do
     test "shows Stop button when status is :running" do
-      run = %Run{
-        id: "test-run",
-        design_doc: "test.md",
-        started_at: DateTime.utc_now(),
-        status: :running,
-        current_node: "node-1",
-        completed_nodes: [],
-        max_workers: 3
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "node-1", to: nil}]
       }
+      graph = ExecutionGraph.from_template(dag)
+      node = graph.nodes |> Map.values() |> List.first()
+      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
 
-      html = render_component(PipelineProgress, id: "test", run: run, items: [])
+      html = render_component(PipelineProgress, id: "test", graph: graph)
 
       assert html =~ "Stop"
       assert html =~ "phx-click=\"request_stop_pipeline\""
     end
 
-    test "shows Stop button when status is :paused" do
-      run = %Run{
-        id: "test-run",
-        design_doc: "test.md",
-        started_at: DateTime.utc_now(),
-        status: :paused,
-        current_node: "node-1",
-        completed_nodes: [],
-        max_workers: 3
-      }
-
-      html = render_component(PipelineProgress, id: "test", run: run, items: [])
-
-      assert html =~ "Stop"
-    end
-
     test "does not show Stop button when status is :completed" do
-      run = %Run{
-        id: "test-run",
-        design_doc: "test.md",
-        started_at: DateTime.utc_now(),
-        status: :completed,
-        current_node: nil,
-        completed_nodes: ["node-1"],
-        max_workers: 3
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "node-1", to: nil}]
       }
+      graph = ExecutionGraph.from_template(dag)
+      node = graph.nodes |> Map.values() |> List.first()
+      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
+      graph = ExecutionGraph.mark_completed(graph, node.id, %{})
 
-      html = render_component(PipelineProgress, id: "test", run: run, items: [])
+      html = render_component(PipelineProgress, id: "test", graph: graph)
 
       assert html =~ "Completed"
       refute html =~ "phx-click=\"request_stop_pipeline\""
     end
 
     test "does not show Stop button when status is :failed" do
-      run = %Run{
-        id: "test-run",
-        design_doc: "test.md",
-        started_at: DateTime.utc_now(),
-        status: :failed,
-        current_node: nil,
-        completed_nodes: [],
-        max_workers: 3
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "node-1", to: nil}]
       }
+      graph = ExecutionGraph.from_template(dag)
+      node = graph.nodes |> Map.values() |> List.first()
+      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
+      graph = ExecutionGraph.mark_failed(graph, node.id, "error")
 
-      html = render_component(PipelineProgress, id: "test", run: run, items: [])
+      html = render_component(PipelineProgress, id: "test", graph: graph)
 
       assert html =~ "Failed"
       refute html =~ "phx-click=\"request_stop_pipeline\""
     end
 
-    test "does not show Stop button when no run" do
-      html = render_component(PipelineProgress, id: "test", run: nil, items: [])
+    test "does not show Stop button when no graph" do
+      html = render_component(PipelineProgress, id: "test", graph: nil)
 
       assert html =~ "No active pipeline"
       refute html =~ "Stop"
@@ -196,17 +175,15 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
   describe "stop confirmation modal" do
     test "confirmation modal is hidden by default" do
-      run = %Run{
-        id: "test-run",
-        design_doc: "test.md",
-        started_at: DateTime.utc_now(),
-        status: :running,
-        current_node: "node-1",
-        completed_nodes: [],
-        max_workers: 3
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
+        edges: [%DAG.Edge{from: "node-1", to: nil}]
       }
+      graph = ExecutionGraph.from_template(dag)
+      node = graph.nodes |> Map.values() |> List.first()
+      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
 
-      html = render_component(PipelineProgress, id: "test", run: run, items: [])
+      html = render_component(PipelineProgress, id: "test", graph: graph)
 
       refute html =~ "Stop Pipeline?"
     end
