@@ -649,6 +649,26 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "ExecutionGraph integration - struct" do
+    test "get_state returns graph field", %{project_path: project_path} do
+      {:ok, pid} =
+        PipelineExecutor.start_link(
+          project_path: project_path,
+          design_doc: "docs/plans/2026-01-19-test-design.md"
+        )
+
+      state = PipelineExecutor.get_state(pid)
+
+      # Should have a graph
+      assert state.graph != nil
+      assert state.graph.id =~ ~r/^run-/
+
+      # Should have active_nodes map for parallel execution
+      assert state.active_nodes != nil
+      assert is_map(state.active_nodes)
+    end
+  end
+
   describe "agent success with missing_tool in output" do
     @moduledoc """
     Tests the scenario where an agent exits successfully (follows Missing Tool Protocol)

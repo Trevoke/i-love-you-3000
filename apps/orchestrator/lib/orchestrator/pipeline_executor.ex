@@ -8,22 +8,24 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
-  alias Orchestrator.{AgentConfig, PipelineRuns, ProjectImageBuilder, SandboxSupervisor}
+  alias Orchestrator.{AgentConfig, ExecutionGraph, PipelineRuns, ProjectImageBuilder, SandboxSupervisor}
 
   defstruct [
     :project_path,
     :design_doc,
     :run_id,
-    :dag,
-    :current_node,
-    :current_agent_id,
+    :graph,              # ExecutionGraph (replaces :dag, :current_node, :completed_nodes)
+    :current_node,       # KEEP for now - will be removed in later task
+    :current_agent_id,   # KEEP for now
+    :dag,                # KEEP for now - will be removed in later task
     :supervisor,
     :pubsub,
     :max_workers,
     :rebuild_task,
     :failed_node,
     status: :running,
-    completed_nodes: [],
+    completed_nodes: [],  # KEEP for now
+    active_nodes: %{},    # %{exec_node_id => container_id} for parallel execution
     node_outputs: %{},
     worker_outputs: %{},
     active_workers: %{},
@@ -237,6 +239,9 @@ defmodule Orchestrator.PipelineExecutor do
     # Load DAG
     dag = Orchestrator.DAG.load(project_path)
 
+    # Create ExecutionGraph from DAG template
+    graph = ExecutionGraph.from_template(dag, template_source: design_doc)
+
     # Ensure pipeline outputs directory exists
     outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
     File.mkdir_p!(outputs_dir)
@@ -251,6 +256,7 @@ defmodule Orchestrator.PipelineExecutor do
       project_path: project_path,
       design_doc: design_doc,
       run_id: run.id,
+      graph: graph,
       dag: dag,
       current_node: first_node && first_node.id,
       supervisor: supervisor,
@@ -289,7 +295,9 @@ defmodule Orchestrator.PipelineExecutor do
       active_workers: state.active_workers,
       pending_beads: state.pending_beads,
       rebuild_task: state.rebuild_task,
-      failed_node: state.failed_node
+      failed_node: state.failed_node,
+      graph: state.graph,
+      active_nodes: state.active_nodes
     }
 
     {:reply, public_state, state}
