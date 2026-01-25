@@ -573,5 +573,16 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       # Agent panel should NOT have translate-x-full (meaning it's visible)
       refute html =~ ~r/agent-detail-panel[^>]*translate-x-full/
     end
+
+    test "opens agent panel for agents without node_id (like image-builder)", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Trigger the event with only container (no node)
+      render_click(view, "open_agent_from_activity", %{"container" => "agent-img-builder"})
+
+      # Panel should be open
+      html = render(view)
+      refute html =~ ~r/agent-detail-panel[^>]*translate-x-full/
+    end
   end
 end

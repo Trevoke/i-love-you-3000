@@ -239,7 +239,9 @@ defmodule OrchestratorWebWeb.DashboardLive do
   end
 
   @impl true
-  def handle_event("open_agent_from_activity", %{"node" => node_id, "container" => container_id}, socket) do
+  def handle_event("open_agent_from_activity", %{"container" => container_id} = params, socket) do
+    node_id = Map.get(params, "node")  # May be nil for infra agents
+
     {:noreply,
      socket
      |> assign(:agent_panel_open, true)
