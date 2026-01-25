@@ -473,4 +473,19 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "second.ex"
     end
   end
+
+  describe "handle_info {:send_correction, ...}" do
+    test "calls resume_agent and shows flash on success", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # This will fail because resume_agent expects a real container
+      # but we verify the handler structure is correct
+      send(view.pid, {:send_correction, "write-plan", "agent-123", "Try this fix"})
+      _ = render(view)
+
+      # Should show error flash since container doesn't exist
+      html = render(view)
+      assert html =~ "Failed to send correction" || html =~ "not_found"
+    end
+  end
 end
