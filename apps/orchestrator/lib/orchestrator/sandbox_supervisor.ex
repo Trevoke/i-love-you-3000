@@ -38,6 +38,14 @@ defmodule Orchestrator.SandboxSupervisor do
   def get_container(server, container_id),
     do: GenServer.call(server, {:get_container, container_id})
 
+  @doc """
+  Resumes a stopped agent with a correction message.
+  Uses the agent's session_id to continue the conversation.
+  """
+  @spec resume_agent(pid() | atom(), String.t(), String.t()) :: :ok | {:error, term()}
+  def resume_agent(server, container_id, message),
+    do: GenServer.call(server, {:resume_agent, container_id, message})
+
   # Server callbacks
 
   @impl true
@@ -69,11 +77,12 @@ defmodule Orchestrator.SandboxSupervisor do
   @impl true
   def handle_call({:spawn_worker, opts}, _from, state) do
     project_id = Keyword.fetch!(opts, :project_id)
+    codebase_path = Keyword.fetch!(opts, :codebase_path)
 
     container =
       Container.new(
         project_id: project_id,
-        codebase_path: Keyword.fetch!(opts, :codebase_path),
+        codebase_path: codebase_path,
         type: :worker,
         bead_id: Keyword.fetch!(opts, :bead_id)
       )
@@ -82,6 +91,23 @@ defmodule Orchestrator.SandboxSupervisor do
     image = Keyword.get(opts, :image) || ImageManager.image_for_project(project_id)
     context_prompt = Keyword.get(opts, :context_prompt, "")
 
+    # Load agent config if specified, looking in project's .i-love-you-3000/agents/
+    {system_prompt, skill_volumes} =
+      case Keyword.get(opts, :agent_config) do
+        nil ->
+          {nil, []}
+
+        config_name ->
+          case AgentConfig.load(config_name, codebase_path) do
+            {:ok, config} ->
+              volumes = build_skill_volumes(config.skills, codebase_path)
+              {config.system_prompt, volumes}
+
+            {:error, _} ->
+              {nil, []}
+          end
+      end
+
     prompt = build_worker_prompt(opts, context_prompt)
 
     run_opts = %{
@@ -89,6 +115,8 @@ defmodule Orchestrator.SandboxSupervisor do
       codebase_path: container.codebase_path,
       image: image,
       resume_session: nil,
+      volumes: default_volumes() ++ skill_volumes,
+      system_prompt: system_prompt,
       env: Keyword.get(opts, :env, [])
     }
 
@@ -290,6 +318,43 @@ defmodule Orchestrator.SandboxSupervisor do
     case Map.fetch(state.containers, container_id) do
       {:ok, container} -> {:reply, {:ok, container}, state}
       :error -> {:reply, {:error, :not_found}, state}
+    end
+  end
+
+  @impl true
+  def handle_call({:resume_agent, container_id, message}, _from, state) do
+    case Map.get(state.containers, container_id) do
+      nil ->
+        {:reply, {:error, :not_found}, state}
+
+      %{session_id: nil} ->
+        {:reply, {:error, :no_session}, state}
+
+      %{session_id: session_id, codebase_path: codebase_path, project_id: project_id} = container ->
+        # Spawn a new agent that resumes the session
+        run_opts = %{
+          prompt: message,
+          codebase_path: codebase_path,
+          image: nil,
+          resume_session: session_id,
+          volumes: default_volumes(),
+          system_prompt: nil,
+          env: []
+        }
+
+        case state.runner.start(run_opts) do
+          {:ok, ref} ->
+            new_container = %{container | status: :running}
+            new_containers = Map.put(state.containers, container_id, new_container)
+            new_refs = Map.put(state.sandbox_refs, container_id, ref)
+
+            broadcast_event(state.pubsub, project_id, {:agent_resumed, container_id})
+
+            {:reply, :ok, %{state | containers: new_containers, sandbox_refs: new_refs}}
+
+          {:error, reason} ->
+            {:reply, {:error, reason}, state}
+        end
     end
   end
 

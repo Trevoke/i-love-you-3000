@@ -307,6 +307,80 @@ defmodule Orchestrator.SandboxSupervisorTest do
     end
   end
 
+  describe "spawn_worker/2 with agent_config" do
+    @tag :tmp_dir
+    test "loads agent config and passes system_prompt", %{
+      supervisor: sup,
+      tmp_dir: tmp_dir
+    } do
+      # Set up a project with agent config
+      project_path = Path.join(tmp_dir, "test-project")
+      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      agents_dir = Path.join(orchestrator_dir, "agents")
+      skills_dir = Path.join(orchestrator_dir, "skills")
+      File.mkdir_p!(agents_dir)
+      File.mkdir_p!(Path.join(skills_dir, "test-skill"))
+
+      # Create agent config with system_prompt and skills
+      agent_config = %{
+        "name" => "write-plan",
+        "type" => "worker",
+        "skills" => ["test-skill"],
+        "system_prompt" => "You are a plan writer. Write to pipeline-outputs/write-plan.json"
+      }
+
+      File.write!(
+        Path.join(agents_dir, "write-plan.json"),
+        Jason.encode!(agent_config)
+      )
+
+      # Create the skill file
+      File.write!(
+        Path.join(skills_dir, "test-skill/SKILL.md"),
+        "---\nname: test-skill\n---\n# Test Skill"
+      )
+
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test-project",
+          codebase_path: project_path,
+          bead_id: "pipeline-run-123-write-plan",
+          bead_title: "Write Implementation Plan",
+          agent_config: "write-plan"
+        )
+
+      assert container.type == :worker
+
+      # Verify the runner received the system_prompt from agent config
+      opts = get_runner_opts_for_container(sup, container.id)
+      assert opts[:system_prompt] == "You are a plan writer. Write to pipeline-outputs/write-plan.json"
+
+      # Skills are handled via symlinks, not volume mounts
+      # Verify the symlink was created
+      skills_link = Path.join(project_path, ".claude/skills")
+      assert File.exists?(skills_link) or match?({:ok, _}, File.read_link(skills_link))
+    end
+
+    test "works without agent_config (nil)", %{supervisor: sup} do
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test-project",
+          codebase_path: "/tmp/code",
+          bead_id: "bd-123",
+          bead_title: "Test Task",
+          agent_config: nil
+        )
+
+      assert container.type == :worker
+
+      # Without agent_config, system_prompt should be nil
+      opts = get_runner_opts_for_container(sup, container.id)
+      assert opts[:system_prompt] == nil
+    end
+  end
+
   describe "spawn_lead/2 with skills" do
     @tag :tmp_dir
     test "creates symlink from .claude/skills to .i-love-you-3000/skills", %{
@@ -457,6 +531,66 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
       assert String.contains?(prompt, "[Pipeline context]")
       assert String.contains?(prompt, "Design doc: foo.md")
+    end
+  end
+
+  describe "resume_agent/3" do
+    @tag :tmp_dir
+    test "resumes a stopped agent with a message", %{supervisor: sup, tmp_dir: tmp_dir} do
+      project_path = Path.join(tmp_dir, "test-project")
+      File.mkdir_p!(project_path)
+
+      # First spawn an agent
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test",
+          codebase_path: project_path,
+          bead_id: "test-bead",
+          bead_title: "Test"
+        )
+
+      # Set a session_id on the container (simulating that it received one from Claude)
+      state = :sys.get_state(sup)
+      container_with_session = %{Map.fetch!(state.containers, container.id) | session_id: "test-session-123"}
+      updated_containers = Map.put(state.containers, container.id, container_with_session)
+      :sys.replace_state(sup, fn s -> %{s | containers: updated_containers} end)
+
+      # Stop it
+      :ok = SandboxSupervisor.stop_container(sup, container.id)
+
+      # Resume with a message
+      result = SandboxSupervisor.resume_agent(sup, container.id, "Try again with this fix")
+
+      assert result == :ok
+    end
+
+    test "returns error for non-existent container", %{supervisor: sup} do
+      result = SandboxSupervisor.resume_agent(sup, "nonexistent-id", "message")
+      assert result == {:error, :not_found}
+    end
+
+    @tag :tmp_dir
+    test "returns error when container has no session_id", %{supervisor: sup, tmp_dir: tmp_dir} do
+      project_path = Path.join(tmp_dir, "test-project")
+      File.mkdir_p!(project_path)
+
+      # Spawn a worker but don't set a session_id
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test",
+          codebase_path: project_path,
+          bead_id: "test-bead",
+          bead_title: "Test"
+        )
+
+      # Stop it without setting session_id
+      :ok = SandboxSupervisor.stop_container(sup, container.id)
+
+      # Try to resume - should fail because no session_id
+      result = SandboxSupervisor.resume_agent(sup, container.id, "Try again")
+      assert result == {:error, :no_session}
     end
   end
 end
