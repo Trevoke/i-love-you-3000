@@ -8,6 +8,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
   alias OrchestratorWebWeb.Components.PipelineProgress
   alias OrchestratorWebWeb.ActivityFormatter
   alias Orchestrator.Store
+  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
@@ -44,10 +45,10 @@ defmodule OrchestratorWebWeb.DashboardLive do
         |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
         |> List.first()
 
-      # Restore active pipeline run if any
-      pipeline_run =
-        case Orchestrator.PipelineRuns.get_active(project_path) do
-          {:ok, run} -> run
+      # Restore active execution graph if any
+      graph =
+        case GraphPersistence.get_active(project_path) do
+          {:ok, g} -> g
           :none -> nil
         end
 
@@ -64,7 +65,8 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:lead_container_id, nil)
        |> assign(:lead_container, lead_container)
        |> assign(:chat_messages, [])
-       |> assign(:pipeline_run, pipeline_run)
+       |> assign(:graph, graph)
+       |> assign(:pipeline_run, graph)
        |> assign(:pipeline_executor, nil)
        |> assign(:pipeline_cost, 0.0)
        |> assign(:node_agents, %{})
@@ -139,6 +141,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
             <.live_component
               module={PipelineProgress}
               id="pipeline-progress"
+              graph={@graph}
               run={@pipeline_run}
               items={dag_items(@project_path)}
             />
@@ -149,9 +152,9 @@ defmodule OrchestratorWebWeb.DashboardLive do
             <.panel title="" class="h-full">
               <%!-- Header with design doc and cost --%>
               <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
-                <div :if={@pipeline_run} class="text-gray-100 font-medium">
-                  <a href={"#{@project_path}/#{@pipeline_run.design_doc}"} class="hover:text-cyan-400">
-                    <%= Path.basename(@pipeline_run.design_doc) %>
+                <div :if={@pipeline_run && get_design_doc(@pipeline_run)} class="text-gray-100 font-medium">
+                  <a href={"#{@project_path}/#{get_design_doc(@pipeline_run)}"} class="hover:text-cyan-400">
+                    <%= Path.basename(get_design_doc(@pipeline_run)) %>
                   </a>
                 </div>
                 <div :if={@pipeline_run == nil} class="text-gray-400">
@@ -692,7 +695,23 @@ defmodule OrchestratorWebWeb.DashboardLive do
     Map.get(socket.assigns.node_agents, node_id)
   end
 
+  # Get design doc from either ExecutionGraph (template_source) or PipelineRun (design_doc)
+  defp get_design_doc(%Orchestrator.ExecutionGraph{template_source: source}), do: source
+  defp get_design_doc(%{design_doc: doc}), do: doc
+  defp get_design_doc(_), do: nil
+
   defp get_node_status(nil, _node_id), do: nil
+
+  # Handle ExecutionGraph struct
+  defp get_node_status(%Orchestrator.ExecutionGraph{nodes: nodes}, node_id) do
+    # Find the node by node_type (template node ID)
+    case Enum.find(nodes, fn {_exec_id, node} -> node.node_type == node_id end) do
+      {_exec_id, node} -> node.status
+      nil -> :pending
+    end
+  end
+
+  # Handle legacy PipelineRun struct (backwards compat)
   defp get_node_status(run, node_id) do
     cond do
       node_id == run.current_node and run.status == :running -> :running

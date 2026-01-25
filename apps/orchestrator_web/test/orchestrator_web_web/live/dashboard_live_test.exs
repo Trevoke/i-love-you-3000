@@ -2,6 +2,9 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   use OrchestratorWebWeb.ConnCase, async: true
   import Phoenix.LiveViewTest
 
+  alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
   setup do
     test_base_dir = System.tmp_dir!() |> Path.join("dashboard_test_#{:rand.uniform(100_000)}")
     project_dir = Path.join(test_base_dir, "test-project")
@@ -49,6 +52,50 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
       # Clean up - mark as completed so it doesn't affect other tests
       Orchestrator.PipelineRuns.update(project_path, run.id, %{status: :completed})
+    end
+  end
+
+  describe "mount with active ExecutionGraph" do
+    test "restores active graph on mount", %{conn: conn} do
+      # Create and save an active graph
+      project_path =
+        Application.get_env(:orchestrator_web, :projects_base_path)
+        |> Path.join("test-project")
+
+      dag = Orchestrator.DAG.load(project_path)
+      graph = ExecutionGraph.from_template(dag)
+
+      # Mark a node as running to make it "active"
+      step1 = graph.nodes |> Map.values() |> List.first()
+
+      graph =
+        if step1 do
+          ExecutionGraph.mark_running(graph, step1.id, "agent-test")
+        else
+          # If no nodes in DAG, add one manually for the test
+          node = %ExecutionGraph.Node{
+            id: "exec-test123",
+            node_type: "write-plan",
+            agent_config: "agent-planner",
+            status: :running,
+            container_id: "agent-test"
+          }
+
+          %{graph | nodes: %{node.id => node}, root_node: node.id}
+        end
+
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Should show pipeline progress with the running graph
+      # The graph has a running node "write-plan" which should be displayed
+      assert html =~ "Pipeline Progress"
+      assert html =~ "Running"
+      assert html =~ "write-plan"
+
+      # Clean up
+      File.rm_rf!(Path.join([project_path, ".i-love-you-3000/runs", graph.id]))
     end
   end
 
