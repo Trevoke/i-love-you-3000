@@ -126,7 +126,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         claude_md: "",
         agents_md: "",
         hooks_config: %{},
-        hook_scripts: %{}
+        hook_scripts: %{},
+        agent_configs: %{},
+        package_manifests: %{}
       }
 
       prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
@@ -142,7 +144,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         claude_md: "This is an Emacs package.",
         agents_md: "",
         hooks_config: %{},
-        hook_scripts: %{}
+        hook_scripts: %{},
+        agent_configs: %{},
+        package_manifests: %{}
       }
 
       prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
@@ -157,7 +161,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         claude_md: "",
         agents_md: "",
         hooks_config: %{"pre_tool_use" => [%{"command" => "python3 validate.py"}]},
-        hook_scripts: %{"validate.py" => "import subprocess\nsubprocess.run(['emacs'])"}
+        hook_scripts: %{"validate.py" => "import subprocess\nsubprocess.run(['emacs'])"},
+        agent_configs: %{},
+        package_manifests: %{}
       }
 
       prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
@@ -174,7 +180,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         claude_md: "",
         agents_md: "",
         hooks_config: %{},
-        hook_scripts: %{}
+        hook_scripts: %{},
+        agent_configs: %{},
+        package_manifests: %{}
       }
 
       feedback = "E: Package 'emacs' has no installation candidate"
@@ -183,6 +191,64 @@ defmodule Orchestrator.ProjectImageBuilderTest do
 
       assert String.contains?(prompt, "## Previous Feedback")
       assert String.contains?(prompt, "E: Package 'emacs' has no installation candidate")
+    end
+
+    test "includes agent configs section when present", %{project_path: project_path} do
+      context = %{
+        requirements: "",
+        claude_md: "",
+        agents_md: "",
+        hooks_config: %{},
+        hook_scripts: %{},
+        agent_configs: %{
+          "worker.json" => %{"name" => "worker", "skills" => ["tdd", "testing"]}
+        },
+        package_manifests: %{}
+      }
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
+
+      assert String.contains?(prompt, "## Agent Configurations")
+      assert String.contains?(prompt, "worker.json")
+      assert String.contains?(prompt, "tdd")
+    end
+
+    test "includes package manifests section when present", %{project_path: project_path} do
+      context = %{
+        requirements: "",
+        claude_md: "",
+        agents_md: "",
+        hooks_config: %{},
+        hook_scripts: %{},
+        agent_configs: %{},
+        package_manifests: %{
+          "package.json" => ~s({"dependencies": {"typescript": "^5.0.0"}})
+        }
+      }
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
+
+      assert String.contains?(prompt, "## Package Manifests")
+      assert String.contains?(prompt, "package.json")
+      assert String.contains?(prompt, "typescript")
+    end
+
+    test "includes manifest.json instructions", %{project_path: project_path} do
+      context = %{
+        requirements: "",
+        claude_md: "",
+        agents_md: "",
+        hooks_config: %{},
+        hook_scripts: %{},
+        agent_configs: %{},
+        package_manifests: %{}
+      }
+
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, nil)
+
+      assert String.contains?(prompt, "manifest.json")
+      assert String.contains?(prompt, "verify")
+      refute String.contains?(prompt, "Build the image")
     end
   end
 

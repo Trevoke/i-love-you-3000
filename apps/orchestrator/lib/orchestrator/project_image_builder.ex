@@ -120,19 +120,30 @@ defmodule Orchestrator.ProjectImageBuilder do
   @spec build_prompt(String.t(), map(), String.t() | nil) :: String.t()
   def build_prompt(project_path, context, previous_feedback) do
     sections = [
-      "You are a Docker image builder. Create a Dockerfile for this project.",
+      "You are an image builder agent. Analyze this project and create a Dockerfile that includes ALL tools needed.",
       "",
       build_project_context_section(context),
       build_requirements_section(context),
+      build_agent_configs_section(context),
+      build_package_manifests_section(context),
       build_hooks_section(context),
       build_previous_feedback_section(previous_feedback),
       """
       ## Instructions
-      1. Analyze all inputs to identify required tools and runtimes
+
+      1. Analyze all inputs to identify ALL required tools and runtimes
       2. Write Dockerfile to .i-love-you-3000/Dockerfile (FROM orchestrator-agent)
-      3. If you discovered new dependencies, update requirements.txt
-      4. Keep the image minimal - only what's needed
-      5. Exit when done
+      3. Write .i-love-you-3000/manifest.json listing each tool with its verify command:
+         ```json
+         {
+           "tools": [
+             {"name": "tool-name", "verify": "tool-name --version"}
+           ]
+         }
+         ```
+      4. Exit when done
+
+      DO NOT attempt to build or test the image - the orchestrator handles that.
 
       Project path: #{project_path}
       """
@@ -178,6 +189,29 @@ defmodule Orchestrator.ProjectImageBuilder do
     #{requirements}
     ```
     """
+  end
+
+  defp build_agent_configs_section(%{agent_configs: configs}) when configs == %{}, do: ""
+
+  defp build_agent_configs_section(%{agent_configs: configs}) do
+    config_parts =
+      Enum.map(configs, fn {name, config} ->
+        "### #{name}\n```json\n#{Jason.encode!(config, pretty: true)}\n```"
+      end)
+
+    "## Agent Configurations\n\n" <> Enum.join(config_parts, "\n\n")
+  end
+
+  defp build_package_manifests_section(%{package_manifests: manifests}) when manifests == %{},
+    do: ""
+
+  defp build_package_manifests_section(%{package_manifests: manifests}) do
+    manifest_parts =
+      Enum.map(manifests, fn {name, content} ->
+        "### #{name}\n```\n#{content}\n```"
+      end)
+
+    "## Package Manifests\n\n" <> Enum.join(manifest_parts, "\n\n")
   end
 
   defp build_hooks_section(%{hooks_config: config, hook_scripts: scripts})
