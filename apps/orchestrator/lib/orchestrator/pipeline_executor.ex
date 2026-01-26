@@ -484,16 +484,6 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  # Legacy handler - kept for backward compatibility
-  # Will be removed once graph-based execution is fully migrated
-  @impl true
-  def handle_info({:sandbox_output, agent_id, %{"type" => "result", "subtype" => subtype}}, state)
-      when agent_id == state.current_agent_id and
-             subtype in ["error_max_turns", "error_during_execution"] do
-    # Agent failed - check for failure prompt
-    handle_agent_failure(state, subtype)
-  end
-
   @impl true
   def handle_info({:sandbox_output, _agent_id, _output}, state) do
     # Ignore other sandbox output
