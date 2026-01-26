@@ -551,7 +551,32 @@ defmodule Orchestrator.PipelineExecutor do
       :error ->
         # Not in active_nodes - check legacy current_agent_id
         if container_id == state.current_agent_id do
-          handle_agent_stopped_legacy(state)
+          # Legacy mode: agent stopped, check output file
+          Logger.info("Agent stopped (legacy mode), checking output file for #{state.current_node}")
+
+          case check_for_missing_tool_on_failure(state) do
+            {:missing_tool, tool, context} = missing_info ->
+              Logger.warning("Agent failed due to missing tool: #{tool}")
+              handle_missing_tool(state, missing_info)
+              start_image_rebuild(state, tool, context)
+
+            nil ->
+              # Check if output indicates success
+              case read_node_output(state.project_path, state.current_node) do
+                {:ok, %{"status" => "success"} = output} ->
+                  # Treat as success - capture output and advance
+                  node_outputs = Map.put(state.node_outputs, state.current_node, output)
+                  new_state = %{state | node_outputs: node_outputs}
+                  send(self(), :advance_to_next_node)
+                  {:noreply, new_state}
+
+                _ ->
+                  # Unknown failure
+                  Logger.warning("Agent stopped unexpectedly without result or missing_tool")
+                  broadcast_state_change(state, :node_failed)
+                  {:noreply, %{state | status: :failed}}
+              end
+          end
         else
           {:noreply, state}
         end
@@ -562,34 +587,6 @@ defmodule Orchestrator.PipelineExecutor do
   def handle_info({:agent_stopped, _container_id}, state) do
     # Ignore stopped events for agents we're not tracking
     {:noreply, state}
-  end
-
-  defp handle_agent_stopped_legacy(state) do
-    Logger.info("Agent stopped (legacy mode), checking output file for #{state.current_node}")
-
-    case check_for_missing_tool_on_failure(state) do
-      {:missing_tool, tool, context} = missing_info ->
-        Logger.warning("Agent failed due to missing tool: #{tool}")
-        handle_missing_tool(state, missing_info)
-        start_image_rebuild(state, tool, context)
-
-      nil ->
-        # Check if output indicates success
-        case read_node_output(state.project_path, state.current_node) do
-          {:ok, %{"status" => "success"} = output} ->
-            # Treat as success - capture output and advance
-            node_outputs = Map.put(state.node_outputs, state.current_node, output)
-            new_state = %{state | node_outputs: node_outputs}
-            send(self(), :advance_to_next_node)
-            {:noreply, new_state}
-
-          _ ->
-            # Unknown failure
-            Logger.warning("Agent stopped unexpectedly without result or missing_tool")
-            broadcast_state_change(state, :node_failed)
-            {:noreply, %{state | status: :failed}}
-        end
-    end
   end
 
   # Handle Task completion for image rebuild
