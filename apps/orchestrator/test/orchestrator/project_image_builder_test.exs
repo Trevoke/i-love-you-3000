@@ -23,15 +23,18 @@ defmodule Orchestrator.ProjectImageBuilderTest do
   end
 
   describe "build_with_retry/4 integration" do
-    test "verify_image is callable and build loop structure exists" do
+    test "build_with_retry is callable with 3 and 4 arity" do
       # Verify the required functions exist for the build loop
-      assert function_exported?(ProjectImageBuilder, :verify_image, 2)
-      assert function_exported?(ProjectImageBuilder, :format_verification_failures, 1)
+      # verify_image and format_verification_failures are private (used internally)
+      assert function_exported?(ProjectImageBuilder, :build_with_retry, 3)
       assert function_exported?(ProjectImageBuilder, :build_with_retry, 4)
     end
   end
 
   describe "spawn_and_wait_for_agent/3" do
+    # These tests require Docker as SandboxSupervisor.start_link triggers image building
+    @describetag :docker
+
     setup %{project_path: project_path} do
       # Start a supervisor with MockRunner for testing
       {:ok, sup} =

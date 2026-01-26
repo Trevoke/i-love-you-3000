@@ -1,6 +1,9 @@
 defmodule Orchestrator.Testing.SandboxProbeTest do
   use ExUnit.Case, async: false
 
+  # These tests require Docker as SandboxSupervisor.start_link triggers image building
+  @moduletag :docker
+
   alias Orchestrator.Testing.SandboxProbe
   alias Orchestrator.SandboxSupervisor
   alias Orchestrator.Sandbox.MockRunner

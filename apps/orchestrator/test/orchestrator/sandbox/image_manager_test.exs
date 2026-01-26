@@ -49,6 +49,7 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
       assert :ok = ImageManager.ensure_image("docker/sandbox-templates:claude-code")
     end
 
+    @tag :docker
     test "builds image when it does not exist" do
       # This test actually builds the orchestrator-agent image
       # Delete it first to ensure we test the build path
@@ -98,6 +99,7 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
       }
     end
 
+    @tag :docker
     test "builds project image from project Dockerfile", %{
       project_path: project_path,
       project_name: project_name

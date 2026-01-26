@@ -1,5 +1,17 @@
 # Secure Image Builder Design
 
+## Implementation Status
+
+**Status:** Implemented
+**Branch:** feature/secure-image-builder
+**Date:** 2026-01-25
+
+### Key Commits
+- Removed docker.sock mount from image builder
+- Added manifest.json verification flow
+- Expanded context collection with agent configs and package manifests
+- Integration tests verifying the full flow
+
 ## Overview
 
 Refactor the image-builder flow so sandboxed agents never need Docker socket access. The agent writes files (Dockerfile, manifest), the orchestrator handles all Docker operations and feeds results back.

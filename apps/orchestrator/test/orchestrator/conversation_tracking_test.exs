@@ -4,6 +4,9 @@ defmodule Orchestrator.ConversationTrackingTest do
   """
   use ExUnit.Case, async: false
 
+  # These tests require Docker as SandboxSupervisor.start_link triggers image building
+  @moduletag :docker
+
   alias Orchestrator.SandboxSupervisor
   alias Orchestrator.Sandbox.MockRunner
 
