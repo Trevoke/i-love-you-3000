@@ -238,6 +238,29 @@ defmodule Orchestrator.ProjectImageBuilderTest do
 
       assert %{"validate.py" => "#!/usr/bin/env python3\nimport emacs"} = context.hook_scripts
     end
+
+    test "reads all agent configs from .i-love-you-3000/agents/", %{project_path: project_path} do
+      agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
+      File.mkdir_p!(agents_dir)
+
+      worker_config = %{"name" => "worker", "skills" => ["tdd"]}
+      lead_config = %{"name" => "lead", "skills" => ["brainstorming"]}
+
+      File.write!(Path.join(agents_dir, "worker.json"), Jason.encode!(worker_config))
+      File.write!(Path.join(agents_dir, "lead.json"), Jason.encode!(lead_config))
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert is_map(context.agent_configs)
+      assert context.agent_configs["worker.json"] == worker_config
+      assert context.agent_configs["lead.json"] == lead_config
+    end
+
+    test "returns empty map when no agent configs exist", %{project_path: project_path} do
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.agent_configs == %{}
+    end
   end
 
   describe "verify_tool/2" do

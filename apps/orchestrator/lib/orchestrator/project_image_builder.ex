@@ -27,6 +27,7 @@ defmodule Orchestrator.ProjectImageBuilder do
   - agents_md: contents of AGENTS.md
   - hooks_config: hooks section from .claude/settings.json
   - hook_scripts: map of filename => content for all files in .claude/hooks/
+  - agent_configs: map of filename => parsed JSON for all .json files in .i-love-you-3000/agents/
   """
   @spec gather_context(String.t()) :: map()
   def gather_context(project_path) do
@@ -38,7 +39,8 @@ defmodule Orchestrator.ProjectImageBuilder do
       claude_md: read_file_or_empty(Path.join(project_path, "CLAUDE.md")),
       agents_md: read_file_or_empty(Path.join(project_path, "AGENTS.md")),
       hooks_config: read_hooks_config(claude_dir),
-      hook_scripts: read_hook_scripts(claude_dir)
+      hook_scripts: read_hook_scripts(claude_dir),
+      agent_configs: read_agent_configs(orchestrator_dir)
     }
   end
 
@@ -410,6 +412,33 @@ defmodule Orchestrator.ProjectImageBuilder do
           case File.read(path) do
             {:ok, content} -> Map.put(acc, file, content)
             {:error, _} -> acc
+          end
+        end)
+
+      {:error, _} ->
+        %{}
+    end
+  end
+
+  defp read_agent_configs(orchestrator_dir) do
+    agents_dir = Path.join(orchestrator_dir, "agents")
+
+    case File.ls(agents_dir) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&String.ends_with?(&1, ".json"))
+        |> Enum.reduce(%{}, fn file, acc ->
+          path = Path.join(agents_dir, file)
+
+          case File.read(path) do
+            {:ok, content} ->
+              case Jason.decode(content) do
+                {:ok, config} -> Map.put(acc, file, config)
+                {:error, _} -> acc
+              end
+
+            {:error, _} ->
+              acc
           end
         end)
 
