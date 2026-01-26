@@ -302,8 +302,8 @@ defmodule Orchestrator.PipelineExecutor do
 
   @impl true
   def handle_cast(:approve_checkpoint, %{status: :paused} = state) do
-    # Resume by starting next node
-    send(self(), :advance_to_next_node)
+    # Resume by starting next node (graph-aware)
+    advance_to_next(state)
     {:noreply, %{state | status: :running}}
   end
 

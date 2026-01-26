@@ -1453,6 +1453,55 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "approve_checkpoint/1" do
+    alias Orchestrator.ExecutionGraph
+
+    test "sends :start_next_runnable when graph is present" do
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :completed
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "step-2",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1, "exec-node2" => node2},
+        edges: [%ExecutionGraph.Edge{from: "exec-node1", to: "exec-node2"}],
+        root_node: "exec-node1"
+      }
+
+      state = %PipelineExecutor{
+        project_path: "/tmp/test",
+        graph: graph,
+        status: :paused,
+        active_nodes: %{},
+        dag: %{nodes: [], edges: []},
+        current_node: nil,
+        current_agent_id: nil,
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: []
+      }
+
+      {:noreply, new_state} = PipelineExecutor.handle_cast(:approve_checkpoint, state)
+
+      assert new_state.status == :running
+      assert_receive :start_next_runnable
+      refute_receive :advance_to_next_node
+    end
+  end
+
   describe "ExecutionGraph integration - broadcasts" do
     alias Orchestrator.ExecutionGraph
     alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
