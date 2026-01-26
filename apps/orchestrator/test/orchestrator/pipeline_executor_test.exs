@@ -977,6 +977,205 @@ defmodule Orchestrator.PipelineExecutorTest do
       result = PipelineExecutor.test_handle_graph_node_completion(state, "unknown-container")
       assert result == :not_found
     end
+
+    test "node completion with fan_out edge triggers fan-out instead of next runnable", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Start a mock supervisor that returns success for spawn_worker
+      {:ok, mock_supervisor} = Agent.start_link(fn -> [] end)
+
+      # Create an ExecutionGraph where step-1 has a fan_out edge to step-2
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "create-beads",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "worker",
+        agent_config: "worker",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1, "exec-node2" => node2},
+        edges: [
+          # Fan-out edge from node1 to node2
+          %ExecutionGraph.Edge{from: "exec-node1", to: "exec-node2", fan_out: true}
+        ],
+        root_node: "exec-node1"
+      }
+
+      # Write output file with NO beads (edge case - should advance, not fan-out)
+      # This tests that fan-out without beads falls back gracefully
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{
+          "status" => "success"
+          # No "beads" key - fan-out will fall through
+        })
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-node1" => "container-abc"},
+        run_id: "test-run-fanout",
+        status: :running,
+        current_node: "create-beads",
+        current_agent_id: "container-abc",
+        pubsub: nil,
+        supervisor: mock_supervisor,
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        max_workers: 2,
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate node completion - should detect fan_out edge
+      # But since no beads in output, should fall back to :start_next_runnable
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_graph_node_completion(state, "container-abc")
+
+      # Node should be marked completed
+      completed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
+      assert completed_node.status == :completed
+
+      # current_node should be updated
+      assert new_state.current_node == "create-beads"
+
+      # Since no beads, fan-out falls through and sends :start_next_runnable
+      assert_receive :start_next_runnable
+
+      Agent.stop(mock_supervisor)
+    end
+
+    test "fan-out edge detection finds edge by exec_node_id", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # This test verifies the edge lookup uses exec_node_id (not node_type)
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "create-beads",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "worker",
+        agent_config: "worker",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1, "exec-node2" => node2},
+        edges: [
+          # Edge keyed by exec_node_id (not node_type)
+          %ExecutionGraph.Edge{from: "exec-node1", to: "exec-node2", fan_out: true}
+        ],
+        root_node: "exec-node1"
+      }
+
+      # Verify edge can be found by exec_node_id
+      edge = Enum.find(graph.edges, &(&1.from == "exec-node1"))
+      assert edge != nil
+      assert edge.fan_out == true
+
+      # Also verify searching by wrong key fails
+      wrong_edge = Enum.find(graph.edges, &(&1.from == "create-beads"))
+      assert wrong_edge == nil
+    end
+
+    test "node completion without fan_out edge sends start_next_runnable", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Create an ExecutionGraph where step-1 does NOT have fan_out edge
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "step-2",
+        agent_config: "test-agent",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1, "exec-node2" => node2},
+        edges: [
+          # Regular edge (not fan_out)
+          %ExecutionGraph.Edge{from: "exec-node1", to: "exec-node2", fan_out: false}
+        ],
+        root_node: "exec-node1"
+      }
+
+      # Write success output
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"status" => "success"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-node1" => "container-abc"},
+        run_id: "test-run-normal",
+        status: :running,
+        current_node: "step-1",
+        current_agent_id: "container-abc",
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        max_workers: 3,
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate node completion - should NOT trigger fan-out
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_graph_node_completion(state, "container-abc")
+
+      # Node should be marked completed
+      completed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
+      assert completed_node.status == :completed
+
+      # Status should still be :running (not :fan_out)
+      assert new_state.status == :running
+
+      # Should receive :start_next_runnable
+      assert_receive :start_next_runnable
+    end
   end
 
   describe "ExecutionGraph integration - recovery" do

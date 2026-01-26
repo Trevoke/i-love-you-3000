@@ -806,9 +806,18 @@ defmodule Orchestrator.PipelineExecutor do
 
       _ ->
         Logger.warning("Fan-out node has no beads output, advancing")
-        send(self(), :advance_to_next_node)
+        advance_to_next(state)
         {:noreply, state}
     end
+  end
+
+  # Helper to advance using graph-based or legacy mode
+  defp advance_to_next(%{graph: graph} = _state) when graph != nil do
+    send(self(), :start_next_runnable)
+  end
+
+  defp advance_to_next(_state) do
+    send(self(), :advance_to_next_node)
   end
 
   defp spawn_bead_workers(state, bead_ids) do
@@ -892,8 +901,9 @@ defmodule Orchestrator.PipelineExecutor do
       Logger.info("All beads completed, advancing to next node")
       # Aggregate worker outputs into node_outputs before advancing
       node_outputs = Map.put(state.node_outputs, "workers", worker_outputs)
-      send(self(), :advance_to_next_node)
-      {:noreply, %{new_state | status: :running, node_outputs: node_outputs}}
+      final_state = %{new_state | status: :running, node_outputs: node_outputs}
+      advance_to_next(final_state)
+      {:noreply, final_state}
     else
       {:noreply, new_state}
     end
@@ -1112,16 +1122,25 @@ defmodule Orchestrator.PipelineExecutor do
             # Update node_outputs for backward compatibility
             new_node_outputs = Map.put(state.node_outputs, node.node_type, output)
 
+            # Update current_node for fan-out compatibility
             new_state = %{state |
               graph: new_graph,
               active_nodes: new_active_nodes,
-              node_outputs: new_node_outputs
+              node_outputs: new_node_outputs,
+              current_node: node.node_type
             }
 
-            # Trigger next runnable node
-            send(self(), :start_next_runnable)
+            # Check if this node has a fan-out edge
+            edge = Enum.find(new_graph.edges, &(&1.from == exec_node_id))
 
-            {:noreply, new_state}
+            if edge && edge.fan_out do
+              # Fan-out: spawn parallel workers for beads
+              handle_fan_out(new_state)
+            else
+              # Normal: trigger next runnable node
+              send(self(), :start_next_runnable)
+              {:noreply, new_state}
+            end
         end
 
       :error ->
