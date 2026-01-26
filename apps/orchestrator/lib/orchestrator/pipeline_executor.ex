@@ -313,8 +313,19 @@ defmodule Orchestrator.PipelineExecutor do
 
   @impl true
   def handle_cast(:abort, state) do
-    # Stop current agent if running
-    if state.current_agent_id do
+    # Stop all agents in active_nodes (graph-based)
+    Enum.each(state.active_nodes, fn {_node_id, container_id} ->
+      SandboxSupervisor.stop_container(state.supervisor, container_id)
+    end)
+
+    # Also stop legacy current_agent_id if set (backward compat during migration)
+    # Only stop if current_agent_id is NOT already tracked in active_nodes values
+    # (active_nodes maps exec_node_id => container_id, so we check values not keys)
+    already_stopped = Enum.any?(state.active_nodes, fn {_node_id, container_id} ->
+      container_id == state.current_agent_id
+    end)
+
+    if state.current_agent_id && !already_stopped do
       SandboxSupervisor.stop_container(state.supervisor, state.current_agent_id)
     end
 

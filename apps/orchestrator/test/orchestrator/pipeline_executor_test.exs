@@ -1,3 +1,23 @@
+defmodule Orchestrator.PipelineExecutorTest.MockSupervisor do
+  @moduledoc false
+  use GenServer
+
+  def init(_opts), do: {:ok, []}
+
+  def handle_call({:stop_container, container_id}, _from, stopped) do
+    {:reply, :ok, [container_id | stopped]}
+  end
+
+  def handle_call(:get_stopped, _from, stopped) do
+    {:reply, Enum.reverse(stopped), stopped}
+  end
+
+  # Catch-all for any other calls (makes tests more resilient)
+  def handle_call(_msg, _from, state) do
+    {:reply, :ok, state}
+  end
+end
+
 defmodule Orchestrator.PipelineExecutorTest do
   use ExUnit.Case, async: true
 
@@ -1450,6 +1470,242 @@ defmodule Orchestrator.PipelineExecutorTest do
       # For graph-based recovery, should receive :start_next_runnable
       # (image-builder is next runnable after failed node)
       assert_receive :start_next_runnable
+    end
+  end
+
+  describe "abort/1" do
+    alias Orchestrator.ExecutionGraph
+
+    # Helper to create a mock supervisor that accepts stop_container calls
+    defp start_mock_supervisor do
+      {:ok, pid} = GenServer.start_link(Orchestrator.PipelineExecutorTest.MockSupervisor, [])
+      pid
+    end
+
+    test "marks all running nodes in graph as failed" do
+      mock_supervisor = start_mock_supervisor()
+
+      # Create a graph with multiple running nodes
+      graph = ExecutionGraph.new(template_source: "test")
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-1"
+      }
+
+      node2 = %ExecutionGraph.Node{
+        id: "exec-node2",
+        node_type: "step-2",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-2"
+      }
+
+      node3 = %ExecutionGraph.Node{
+        id: "exec-node3",
+        node_type: "step-3",
+        agent_config: "test-agent",
+        status: :pending  # Not running - should not be marked failed
+      }
+
+      graph = %{graph |
+        nodes: %{
+          "exec-node1" => node1,
+          "exec-node2" => node2,
+          "exec-node3" => node3
+        },
+        edges: [],
+        root_node: "exec-node1"
+      }
+
+      state = %PipelineExecutor{
+        project_path: System.tmp_dir!(),
+        graph: graph,
+        status: :running,
+        active_nodes: %{
+          "exec-node1" => "container-1",
+          "exec-node2" => "container-2"
+        },
+        dag: %{nodes: [], edges: []},
+        current_node: nil,
+        current_agent_id: nil,  # Not set - using active_nodes instead
+        supervisor: mock_supervisor,
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        pubsub: nil
+      }
+
+      # Abort should mark all running nodes as failed
+      {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
+
+      assert final_state.status == :failed
+
+      # Both running nodes should be marked as failed
+      assert ExecutionGraph.get_node(final_state.graph, "exec-node1").status == :failed
+      assert ExecutionGraph.get_node(final_state.graph, "exec-node2").status == :failed
+
+      # Pending node should remain pending (not marked failed)
+      assert ExecutionGraph.get_node(final_state.graph, "exec-node3").status == :pending
+
+      # Verify stop_container was called for both active nodes
+      stopped = GenServer.call(mock_supervisor, :get_stopped)
+      assert Enum.sort(stopped) == ["container-1", "container-2"]
+
+      GenServer.stop(mock_supervisor)
+    end
+
+    test "works with active_nodes when current_agent_id is nil" do
+      mock_supervisor = start_mock_supervisor()
+
+      graph = ExecutionGraph.new(template_source: "test")
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-1"
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1},
+        edges: [],
+        root_node: "exec-node1"
+      }
+
+      state = %PipelineExecutor{
+        project_path: System.tmp_dir!(),
+        graph: graph,
+        status: :running,
+        active_nodes: %{"exec-node1" => "container-1"},
+        dag: %{nodes: [], edges: []},
+        current_node: nil,
+        current_agent_id: nil,  # Not set - using active_nodes instead
+        supervisor: mock_supervisor,
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        pubsub: nil
+      }
+
+      # Abort should work even without current_agent_id
+      {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
+
+      assert final_state.status == :failed
+      assert ExecutionGraph.get_node(final_state.graph, "exec-node1").status == :failed
+
+      # Verify stop_container was called
+      stopped = GenServer.call(mock_supervisor, :get_stopped)
+      assert stopped == ["container-1"]
+
+      GenServer.stop(mock_supervisor)
+    end
+
+    test "does not double-stop container when both active_nodes and current_agent_id are set" do
+      # This tests backward compatibility - when both active_nodes and current_agent_id
+      # track the same container, it should only be stopped once (via active_nodes)
+      mock_supervisor = start_mock_supervisor()
+
+      graph = ExecutionGraph.new(template_source: "test")
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-1"
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1},
+        edges: [],
+        root_node: "exec-node1"
+      }
+
+      state = %PipelineExecutor{
+        project_path: System.tmp_dir!(),
+        graph: graph,
+        status: :running,
+        active_nodes: %{"exec-node1" => "container-1"},
+        dag: %{nodes: [], edges: []},
+        current_node: "step-1",
+        current_agent_id: "container-1",  # Same container as in active_nodes
+        supervisor: mock_supervisor,
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        pubsub: nil
+      }
+
+      # Abort should stop container only once, not twice
+      {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
+
+      assert final_state.status == :failed
+      assert ExecutionGraph.get_node(final_state.graph, "exec-node1").status == :failed
+
+      # Verify stop_container was called exactly once (not twice)
+      stopped = GenServer.call(mock_supervisor, :get_stopped)
+      assert stopped == ["container-1"]
+      assert length(stopped) == 1
+
+      GenServer.stop(mock_supervisor)
+    end
+
+    test "stops legacy current_agent_id when not tracked in active_nodes" do
+      # Test backward compat: current_agent_id should be stopped if it's not
+      # already tracked in active_nodes (e.g., during migration period)
+      mock_supervisor = start_mock_supervisor()
+
+      graph = ExecutionGraph.new(template_source: "test")
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "step-1",
+        agent_config: "test-agent",
+        status: :running,
+        container_id: "container-1"
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1},
+        edges: [],
+        root_node: "exec-node1"
+      }
+
+      state = %PipelineExecutor{
+        project_path: System.tmp_dir!(),
+        graph: graph,
+        status: :running,
+        active_nodes: %{"exec-node1" => "container-1"},
+        dag: %{nodes: [], edges: []},
+        current_node: "step-1",
+        current_agent_id: "legacy-container",  # Different container not in active_nodes
+        supervisor: mock_supervisor,
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        pubsub: nil
+      }
+
+      # Abort should stop both containers
+      {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
+
+      assert final_state.status == :failed
+
+      # Verify both containers were stopped
+      stopped = GenServer.call(mock_supervisor, :get_stopped)
+      assert Enum.sort(stopped) == ["container-1", "legacy-container"]
+      assert length(stopped) == 2
+
+      GenServer.stop(mock_supervisor)
     end
   end
 
