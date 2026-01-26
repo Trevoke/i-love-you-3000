@@ -92,8 +92,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       state = PipelineExecutor.get_state(pid)
 
       assert state.run_id =~ ~r/^run-/
-      assert state.current_node == "step-1"
-      assert state.completed_nodes == []
+      assert state.current_node == "step-1"  # derived from active_nodes
       assert state.status == :running
     end
   end
@@ -245,8 +244,7 @@ defmodule Orchestrator.PipelineExecutorTest do
     test "builds context with design_doc for first node" do
       state = %{
         design_doc: "docs/designs/feature.md",
-        node_outputs: %{},
-        current_node: "write-plan"
+        node_outputs: %{}
       }
 
       context = PipelineExecutor.build_context_prompt(state)
@@ -259,8 +257,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         design_doc: "docs/designs/feature.md",
         node_outputs: %{
           "write-plan" => %{"output_file" => "docs/plans/impl.md"}
-        },
-        current_node: "prep-image"
+        }
       }
 
       context = PipelineExecutor.build_context_prompt(state)
@@ -271,7 +268,7 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
-  describe "check_for_missing_tool_on_failure/1" do
+  describe "check_for_missing_tool_on_failure/2" do
     setup do
       test_dir =
         Path.join(System.tmp_dir!(), "check_mt_#{System.unique_integer([:positive])}")
@@ -298,9 +295,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         })
       )
 
-      state = %{project_path: project_path, current_node: "worker"}
-
-      result = PipelineExecutor.check_for_missing_tool_on_failure(state)
+      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "worker")
 
       assert {:missing_tool, "bd (beads CLI)", "Worker needs bd CLI"} = result
     end
@@ -314,15 +309,11 @@ defmodule Orchestrator.PipelineExecutorTest do
         Jason.encode!(%{"status" => "failed", "error" => "unknown"})
       )
 
-      state = %{project_path: project_path, current_node: "worker"}
-
-      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(state)
+      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, "worker")
     end
 
     test "returns nil when output file doesn't exist", %{project_path: project_path} do
-      state = %{project_path: project_path, current_node: "nonexistent"}
-
-      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(state)
+      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, "nonexistent")
     end
   end
 
@@ -348,11 +339,8 @@ defmodule Orchestrator.PipelineExecutorTest do
         supervisor: self(),
         run_id: "test-run-123",
         status: :running,
-        current_node: "worker",
         pubsub: nil,
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         active_workers: %{},
         pending_beads: [],
@@ -363,7 +351,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Graph state is handled separately via GraphPersistence
 
       {:noreply, new_state} =
-        PipelineExecutor.start_image_rebuild(state, "bd", "needs CLI")
+        PipelineExecutor.start_image_rebuild(state, "bd", "needs CLI", "worker")
 
       assert new_state.status == :rebuilding
       assert new_state.failed_node == "worker"
@@ -375,122 +363,21 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
-  describe "handle_agent_failure with missing tool detection" do
-    setup do
-      test_dir = Path.join(System.tmp_dir!(), "fail_mt_#{System.unique_integer([:positive])}")
-      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
-      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
-      agents_dir = Path.join(orchestrator_dir, "agents")
-      File.mkdir_p!(outputs_dir)
-      File.mkdir_p!(agents_dir)
-      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
-
-      # Create minimal files
-      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
-      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
-      File.write!(
-        Path.join(agents_dir, "worker.json"),
-        ~s|{"name": "worker", "type": "worker", "skills": []}|
-      )
-
-      on_exit(fn -> File.rm_rf!(test_dir) end)
-      %{project_path: test_dir, outputs_dir: outputs_dir}
-    end
-
-    test "detects missing_tool and starts rebuild", %{
-      project_path: project_path,
-      outputs_dir: outputs_dir
-    } do
-      # Write missing_tool output
-      File.write!(
-        Path.join(outputs_dir, "worker.json"),
-        Jason.encode!(%{
-          "status" => "failed",
-          "error" => "missing_tool",
-          "tool" => "curl",
-          "context" => "HTTP requests"
-        })
-      )
-
-      dag = %{
-        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
-        edges: []
-      }
-
-      state = %Orchestrator.PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "test-run-456",
-        status: :running,
-        current_node: "worker",
-        pubsub: nil,
-        dag: dag,
-        design_doc: "docs/plans/test.md",
-        completed_nodes: [],
-        node_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        rebuild_task: nil,
-        failed_node: nil
-      }
-
-      # Call private function via test helper
-      result = PipelineExecutor.test_handle_agent_failure(state, "error_during_execution")
-
-      assert {:noreply, new_state} = result
-      assert new_state.status == :rebuilding
-      assert new_state.failed_node == "worker"
-
-      # Clean up task
-      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
-    end
-
-    test "falls back to regular failure handling when no missing_tool", %{
-      project_path: project_path,
-      outputs_dir: outputs_dir
-    } do
-      # Write regular error output (no missing_tool)
-      File.write!(
-        Path.join(outputs_dir, "worker.json"),
-        Jason.encode!(%{"status" => "failed", "error" => "syntax_error"})
-      )
-
-      dag = %{
-        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
-        edges: []
-      }
-
-      state = %Orchestrator.PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "test-run-789",
-        status: :running,
-        current_node: "worker",
-        pubsub: nil,
-        dag: dag,
-        design_doc: "docs/plans/test.md",
-        completed_nodes: [],
-        node_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        rebuild_task: nil,
-        failed_node: nil
-      }
-
-      result = PipelineExecutor.test_handle_agent_failure(state, "error_during_execution")
-
-      assert {:noreply, new_state} = result
-      assert new_state.status == :failed
-      assert new_state.rebuild_task == nil
-    end
-  end
+  # NOTE: "handle_agent_failure with missing tool detection" tests were removed
+  # because handle_agent_failure was a legacy function that has been removed.
+  # The missing tool detection behavior is now tested via the graph-based failure
+  # handlers in "ExecutionGraph integration - recovery" tests.
 
   describe "rebuild task completion" do
+    alias Orchestrator.ExecutionGraph
+
     setup do
       test_dir = Path.join(System.tmp_dir!(), "task_done_#{System.unique_integer([:positive])}")
       orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
       agents_dir = Path.join(orchestrator_dir, "agents")
+      runs_dir = Path.join(orchestrator_dir, "runs")
       File.mkdir_p!(agents_dir)
+      File.mkdir_p!(runs_dir)
       File.mkdir_p!(Path.join(orchestrator_dir, "pipeline-outputs"))
       File.mkdir_p!(Path.join(test_dir, "docs/plans"))
 
@@ -504,33 +391,65 @@ defmodule Orchestrator.PipelineExecutorTest do
       %{project_path: test_dir}
     end
 
-    test "successful rebuild transitions to :running and schedules node restart", %{
+    test "successful rebuild transitions to :running and schedules start_next_runnable", %{
       project_path: project_path
     } do
       # Create a completed task
       task = Task.async(fn -> :ok end)
       Task.await(task)
 
-      dag = %{
-        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
-        edges: []
+      # Create graph with recovery path already added
+      graph = ExecutionGraph.new(template_source: "test")
+
+      failed_node = %ExecutionGraph.Node{
+        id: "exec-failed",
+        node_type: "worker",
+        agent_config: "worker",
+        status: :failed,
+        error: {:missing_tool, "curl", "HTTP requests"}
+      }
+
+      image_builder = %ExecutionGraph.Node{
+        id: "exec-image-builder",
+        node_type: "image-builder",
+        agent_config: "image-builder",
+        status: :pending
+      }
+
+      retry_node = %ExecutionGraph.Node{
+        id: "exec-retry",
+        node_type: "worker",
+        agent_config: "worker",
+        status: :pending
+      }
+
+      graph = %{graph |
+        nodes: %{
+          "exec-failed" => failed_node,
+          "exec-image-builder" => image_builder,
+          "exec-retry" => retry_node
+        },
+        edges: [
+          %ExecutionGraph.Edge{from: "exec-failed", to: "exec-image-builder"},
+          %ExecutionGraph.Edge{from: "exec-image-builder", to: "exec-retry"},
+          %ExecutionGraph.Edge{from: "exec-retry", to: nil}
+        ],
+        root_node: "exec-failed"
       }
 
       state = %Orchestrator.PipelineExecutor{
         project_path: project_path,
         supervisor: self(),
         run_id: "test-run-task",
+        graph: graph,
         status: :rebuilding,
-        current_node: "worker",
         pubsub: nil,
-        dag: dag,
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         active_workers: %{},
         pending_beads: [],
         rebuild_task: task,
-        failed_node: "worker"
+        failed_node: "exec-failed"
       }
 
       # Simulate task completion message
@@ -540,34 +459,29 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert new_state.rebuild_task == nil
       assert new_state.failed_node == nil
 
-      # Should have scheduled restart
-      assert_receive {:restart_node, "worker"}
+      # Should have scheduled :start_next_runnable (graph-based recovery)
+      assert_receive :start_next_runnable
     end
 
     test "failed rebuild transitions to :failed", %{project_path: project_path} do
       task = Task.async(fn -> {:error, {:max_retries_exceeded, "build failed"}} end)
       Task.await(task)
 
-      dag = %{
-        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
-        edges: []
-      }
+      graph = ExecutionGraph.new(template_source: "test")
 
       state = %Orchestrator.PipelineExecutor{
         project_path: project_path,
         supervisor: self(),
         run_id: "test-run-fail",
+        graph: graph,
         status: :rebuilding,
-        current_node: "worker",
         pubsub: nil,
-        dag: dag,
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         active_workers: %{},
         pending_beads: [],
         rebuild_task: task,
-        failed_node: "worker"
+        failed_node: "exec-worker"
       }
 
       {:noreply, new_state} =
@@ -843,13 +757,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-node1" => "container-abc"},
         run_id: "test-run-completion",
         status: :running,
-        current_node: "step-1",
-        current_agent_id: "container-abc",
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -917,13 +827,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-node1" => "container-abc"},
         run_id: "test-run-missing-tool",
         status: :running,
-        current_node: "create-beads",
-        current_agent_id: "container-abc",
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -978,13 +884,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{},  # Empty - no active nodes
         run_id: "test-run-missing",
         status: :running,
-        current_node: nil,
-        current_agent_id: nil,
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1048,13 +950,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-node1" => "container-abc"},
         run_id: "test-run-fanout",
         status: :running,
-        current_node: "create-beads",
-        current_agent_id: "container-abc",
         pubsub: nil,
         supervisor: mock_supervisor,
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1072,9 +970,6 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Node should be marked completed
       completed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
       assert completed_node.status == :completed
-
-      # current_node should be updated
-      assert new_state.current_node == "create-beads"
 
       # Since no beads, fan-out falls through and sends :start_next_runnable
       assert_receive :start_next_runnable
@@ -1166,13 +1061,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-node1" => "container-abc"},
         run_id: "test-run-normal",
         status: :running,
-        current_node: "step-1",
-        current_agent_id: "container-abc",
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1273,13 +1164,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-node1" => "container-abc"},
         run_id: "test-run-recovery",
         status: :running,
-        current_node: "step-1",
-        current_agent_id: "container-abc",
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1359,13 +1246,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-node1" => "container-abc"},
         run_id: "test-run-regular-fail",
         status: :running,
-        current_node: "step-1",
-        current_agent_id: "container-abc",
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1446,13 +1329,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{},
         run_id: "test-run-rebuild-graph",
         status: :rebuilding,
-        current_node: "step-1",
-        current_agent_id: nil,
         pubsub: nil,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1528,11 +1407,7 @@ defmodule Orchestrator.PipelineExecutorTest do
           "exec-node1" => "container-1",
           "exec-node2" => "container-2"
         },
-        dag: %{nodes: [], edges: []},
-        current_node: nil,
-        current_agent_id: nil,  # Not set - using active_nodes instead
         supervisor: mock_supervisor,
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1582,11 +1457,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         graph: graph,
         status: :running,
         active_nodes: %{"exec-node1" => "container-1"},
-        dag: %{nodes: [], edges: []},
-        current_node: nil,
-        current_agent_id: nil,  # Not set - using active_nodes instead
         supervisor: mock_supervisor,
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1607,106 +1478,10 @@ defmodule Orchestrator.PipelineExecutorTest do
       GenServer.stop(mock_supervisor)
     end
 
-    test "does not double-stop container when both active_nodes and current_agent_id are set" do
-      # This tests backward compatibility - when both active_nodes and current_agent_id
-      # track the same container, it should only be stopped once (via active_nodes)
-      mock_supervisor = start_mock_supervisor()
-
-      graph = ExecutionGraph.new(template_source: "test")
-      node1 = %ExecutionGraph.Node{
-        id: "exec-node1",
-        node_type: "step-1",
-        agent_config: "test-agent",
-        status: :running,
-        container_id: "container-1"
-      }
-
-      graph = %{graph |
-        nodes: %{"exec-node1" => node1},
-        edges: [],
-        root_node: "exec-node1"
-      }
-
-      state = %PipelineExecutor{
-        project_path: System.tmp_dir!(),
-        graph: graph,
-        status: :running,
-        active_nodes: %{"exec-node1" => "container-1"},
-        dag: %{nodes: [], edges: []},
-        current_node: "step-1",
-        current_agent_id: "container-1",  # Same container as in active_nodes
-        supervisor: mock_supervisor,
-        completed_nodes: [],
-        node_outputs: %{},
-        worker_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        pubsub: nil
-      }
-
-      # Abort should stop container only once, not twice
-      {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
-
-      assert final_state.status == :failed
-      assert ExecutionGraph.get_node(final_state.graph, "exec-node1").status == :failed
-
-      # Verify stop_container was called exactly once (not twice)
-      stopped = GenServer.call(mock_supervisor, :get_stopped)
-      assert stopped == ["container-1"]
-      assert length(stopped) == 1
-
-      GenServer.stop(mock_supervisor)
-    end
-
-    test "stops legacy current_agent_id when not tracked in active_nodes" do
-      # Test backward compat: current_agent_id should be stopped if it's not
-      # already tracked in active_nodes (e.g., during migration period)
-      mock_supervisor = start_mock_supervisor()
-
-      graph = ExecutionGraph.new(template_source: "test")
-      node1 = %ExecutionGraph.Node{
-        id: "exec-node1",
-        node_type: "step-1",
-        agent_config: "test-agent",
-        status: :running,
-        container_id: "container-1"
-      }
-
-      graph = %{graph |
-        nodes: %{"exec-node1" => node1},
-        edges: [],
-        root_node: "exec-node1"
-      }
-
-      state = %PipelineExecutor{
-        project_path: System.tmp_dir!(),
-        graph: graph,
-        status: :running,
-        active_nodes: %{"exec-node1" => "container-1"},
-        dag: %{nodes: [], edges: []},
-        current_node: "step-1",
-        current_agent_id: "legacy-container",  # Different container not in active_nodes
-        supervisor: mock_supervisor,
-        completed_nodes: [],
-        node_outputs: %{},
-        worker_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        pubsub: nil
-      }
-
-      # Abort should stop both containers
-      {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
-
-      assert final_state.status == :failed
-
-      # Verify both containers were stopped
-      stopped = GenServer.call(mock_supervisor, :get_stopped)
-      assert Enum.sort(stopped) == ["container-1", "legacy-container"]
-      assert length(stopped) == 2
-
-      GenServer.stop(mock_supervisor)
-    end
+    # NOTE: Legacy backward-compat tests removed
+    # The following tests were removed because the legacy current_agent_id field was removed:
+    # - "does not double-stop container when both active_nodes and current_agent_id are set"
+    # - "stops legacy current_agent_id when not tracked in active_nodes"
   end
 
   describe "approve_checkpoint/1" do
@@ -1740,10 +1515,6 @@ defmodule Orchestrator.PipelineExecutorTest do
         graph: graph,
         status: :paused,
         active_nodes: %{},
-        dag: %{nodes: [], edges: []},
-        current_node: nil,
-        current_agent_id: nil,
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1818,13 +1589,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{},
         run_id: "test-run-broadcast",
         status: :running,
-        current_node: nil,
-        current_agent_id: nil,
         pubsub: pubsub_name,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1882,13 +1649,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{"exec-def456" => "container-xyz"},
         run_id: "test-run-fail-broadcast",
         status: :running,
-        current_node: "step-1",
-        current_agent_id: "container-xyz",
         pubsub: pubsub_name,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},
@@ -1939,13 +1702,9 @@ defmodule Orchestrator.PipelineExecutorTest do
         active_nodes: %{},
         run_id: "test-run-start-fail",
         status: :running,
-        current_node: nil,
-        current_agent_id: nil,
         pubsub: pubsub_name,
         supervisor: self(),
-        dag: %{nodes: [], edges: []},
         design_doc: "docs/plans/test.md",
-        completed_nodes: [],
         node_outputs: %{},
         worker_outputs: %{},
         active_workers: %{},

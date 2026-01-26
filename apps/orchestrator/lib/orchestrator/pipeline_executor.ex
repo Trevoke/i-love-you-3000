@@ -8,29 +8,26 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
-  alias Orchestrator.{AgentConfig, ExecutionGraph, ProjectImageBuilder, SandboxSupervisor}
+  alias Orchestrator.{ExecutionGraph, ProjectImageBuilder, SandboxSupervisor}
   alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   defstruct [
     :project_path,
     :design_doc,
     :run_id,
-    :graph,              # ExecutionGraph (replaces :dag, :current_node, :completed_nodes)
-    :current_node,       # KEEP for now - will be removed in later task
-    :current_agent_id,   # KEEP for now
-    :dag,                # KEEP for now - will be removed in later task
+    :graph,              # ExecutionGraph for parallel execution
     :supervisor,
     :pubsub,
     :max_workers,
     :rebuild_task,
     :failed_node,
     status: :running,
-    completed_nodes: [],  # KEEP for now
     active_nodes: %{},    # %{exec_node_id => container_id} for parallel execution
     node_outputs: %{},
     worker_outputs: %{},
     active_workers: %{},
-    pending_beads: []
+    pending_beads: [],
+    completed_beads: []   # Tracks completed beads during fan-out (renamed from completed_nodes)
   ]
 
   # Client API
@@ -79,9 +76,9 @@ defmodule Orchestrator.PipelineExecutor do
   - {:missing_tool, tool_name, context} if a missing tool was reported
   - nil otherwise
   """
-  @spec check_for_missing_tool_on_failure(map()) :: {:missing_tool, String.t(), String.t()} | nil
-  def check_for_missing_tool_on_failure(%{project_path: project_path, current_node: node_id}) do
-    case read_node_output(project_path, node_id) do
+  @spec check_for_missing_tool_on_failure(String.t(), String.t()) :: {:missing_tool, String.t(), String.t()} | nil
+  def check_for_missing_tool_on_failure(project_path, node_type) do
+    case read_node_output(project_path, node_type) do
       {:ok, output} -> detect_missing_tool(output)
       {:error, _} -> nil
     end
@@ -120,9 +117,11 @@ defmodule Orchestrator.PipelineExecutor do
 
   This spawns a Task that calls ProjectImageBuilder.build_with_retry and
   stores the task reference in state so we can handle the result.
+
+  The failed_node_type parameter identifies which node type failed.
   """
-  @spec start_image_rebuild(%__MODULE__{}, String.t(), String.t()) :: {:noreply, %__MODULE__{}}
-  def start_image_rebuild(state, tool, context) do
+  @spec start_image_rebuild(%__MODULE__{}, String.t(), String.t(), String.t()) :: {:noreply, %__MODULE__{}}
+  def start_image_rebuild(state, tool, context, failed_node_type) do
     Logger.info("Starting image rebuild for missing tool: #{tool}")
 
     # Broadcast state change (graph is already persisted)
@@ -145,7 +144,7 @@ defmodule Orchestrator.PipelineExecutor do
       state
       | status: :rebuilding,
         rebuild_task: task,
-        failed_node: state.current_node
+        failed_node: failed_node_type
     }
 
     {:noreply, new_state}
@@ -236,10 +235,8 @@ defmodule Orchestrator.PipelineExecutor do
     supervisor = Keyword.get(opts, :supervisor, SandboxSupervisor)
     pubsub = Keyword.get(opts, :pubsub)
 
-    # Load DAG
+    # Load DAG template and create ExecutionGraph
     dag = Orchestrator.DAG.load(project_path)
-
-    # Create ExecutionGraph from DAG template
     graph = ExecutionGraph.from_template(dag, template_source: design_doc)
 
     # Ensure runs directory exists and persist initial graph state
@@ -251,16 +248,11 @@ defmodule Orchestrator.PipelineExecutor do
     outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
     File.mkdir_p!(outputs_dir)
 
-    # Find first node
-    first_node = find_first_node(dag)
-
     state = %__MODULE__{
       project_path: project_path,
       design_doc: design_doc,
       run_id: graph.id,
       graph: graph,
-      dag: dag,
-      current_node: first_node && first_node.id,
       supervisor: supervisor,
       pubsub: pubsub,
       max_workers: max_workers
@@ -280,11 +272,13 @@ defmodule Orchestrator.PipelineExecutor do
 
   @impl true
   def handle_call(:get_state, _from, state) do
+    # Derive current_node from graph for backward compatibility with tests/UI
+    current_node = derive_current_node(state)
+
     public_state = %{
       run_id: state.run_id,
       design_doc: state.design_doc,
-      current_node: state.current_node,
-      completed_nodes: state.completed_nodes,
+      current_node: current_node,
       status: state.status,
       max_workers: state.max_workers,
       node_outputs: state.node_outputs,
@@ -299,6 +293,16 @@ defmodule Orchestrator.PipelineExecutor do
 
     {:reply, public_state, state}
   end
+
+  # Derives the current node type from the graph (for backward compat)
+  defp derive_current_node(%{active_nodes: active_nodes, graph: graph}) when map_size(active_nodes) > 0 do
+    # Get the first active node's type
+    {exec_id, _container_id} = Enum.at(active_nodes, 0)
+    node = ExecutionGraph.get_node(graph, exec_id)
+    node && node.node_type
+  end
+
+  defp derive_current_node(_state), do: nil
 
   @impl true
   def handle_cast(:approve_checkpoint, %{status: :paused} = state) do
@@ -317,17 +321,6 @@ defmodule Orchestrator.PipelineExecutor do
     Enum.each(state.active_nodes, fn {_node_id, container_id} ->
       SandboxSupervisor.stop_container(state.supervisor, container_id)
     end)
-
-    # Also stop legacy current_agent_id if set (backward compat during migration)
-    # Only stop if current_agent_id is NOT already tracked in active_nodes values
-    # (active_nodes maps exec_node_id => container_id, so we check values not keys)
-    already_stopped = Enum.any?(state.active_nodes, fn {_node_id, container_id} ->
-      container_id == state.current_agent_id
-    end)
-
-    if state.current_agent_id && !already_stopped do
-      SandboxSupervisor.stop_container(state.supervisor, state.current_agent_id)
-    end
 
     # Mark graph as failed and persist
     new_graph = if state.graph do
@@ -367,12 +360,9 @@ defmodule Orchestrator.PipelineExecutor do
             # Track in active_nodes
             active_nodes = Map.put(state.active_nodes, node.id, container_id)
 
-            # Update legacy fields for backward compatibility
             new_state = %{state |
               graph: new_graph,
-              active_nodes: active_nodes,
-              current_node: node.node_type,
-              current_agent_id: container_id
+              active_nodes: active_nodes
             }
 
             broadcast_state_change(new_state, {:node_started, node.id, node.node_type})
@@ -407,7 +397,6 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   # Graph-based completion handler - matches when container is in active_nodes
-  # This handler is placed BEFORE the legacy current_agent_id handler
   @impl true
   def handle_info(
         {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
@@ -426,7 +415,6 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   # Graph-based failure handler - matches when container is in active_nodes
-  # This handler is placed BEFORE the legacy current_agent_id handler
   @impl true
   def handle_info(
         {:sandbox_output, agent_id, %{"type" => "result", "subtype" => subtype}},
@@ -440,12 +428,8 @@ defmodule Orchestrator.PipelineExecutor do
         handle_graph_node_failure(state, exec_node_id, subtype)
 
       :error ->
-        # Not in active_nodes - fall through to legacy handler behavior
-        if agent_id == state.current_agent_id do
-          handle_agent_failure(state, subtype)
-        else
-          {:noreply, state}
-        end
+        # Container not tracked - ignore
+        {:noreply, state}
     end
   end
 
@@ -514,37 +498,8 @@ defmodule Orchestrator.PipelineExecutor do
         end
 
       :error ->
-        # Not in active_nodes - check legacy current_agent_id
-        if container_id == state.current_agent_id do
-          # Legacy mode: agent stopped, check output file
-          Logger.info("Agent stopped (legacy mode), checking output file for #{state.current_node}")
-
-          case check_for_missing_tool_on_failure(state) do
-            {:missing_tool, tool, context} = missing_info ->
-              Logger.warning("Agent failed due to missing tool: #{tool}")
-              handle_missing_tool(state, missing_info)
-              start_image_rebuild(state, tool, context)
-
-            nil ->
-              # Check if output indicates success
-              case read_node_output(state.project_path, state.current_node) do
-                {:ok, %{"status" => "success"} = output} ->
-                  # Treat as success - capture output and advance
-                  node_outputs = Map.put(state.node_outputs, state.current_node, output)
-                  new_state = %{state | node_outputs: node_outputs}
-                  send(self(), :start_next_runnable)
-                  {:noreply, new_state}
-
-                _ ->
-                  # Unknown failure
-                  Logger.warning("Agent stopped unexpectedly without result or missing_tool")
-                  broadcast_state_change(state, :node_failed)
-                  {:noreply, %{state | status: :failed}}
-              end
-          end
-        else
-          {:noreply, state}
-        end
+        # Container not tracked - ignore
+        {:noreply, state}
     end
   end
 
@@ -572,27 +527,6 @@ defmodule Orchestrator.PipelineExecutor do
     handle_rebuild_result(state, {:error, {:task_crashed, reason}})
   end
 
-  @impl true
-  def handle_info({:restart_node, node_id}, %{status: :running} = state) do
-    Logger.info("Restarting node after rebuild: #{node_id}")
-
-    case start_node(%{state | current_node: node_id}, node_id) do
-      {:ok, agent_id} ->
-        {:noreply, %{state | current_node: node_id, current_agent_id: agent_id}}
-
-      {:error, reason} ->
-        Logger.error("Failed to restart node #{node_id}: #{inspect(reason)}")
-        new_graph = maybe_mark_failed(state.graph, node_id, reason)
-        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
-        broadcast_state_change(state, {:node_failed, node_id, reason})
-        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
-    end
-  end
-
-  def handle_info({:restart_node, _node_id}, state) do
-    Logger.warning("Ignoring :restart_node - pipeline status is #{state.status}, not :running")
-    {:noreply, state}
-  end
 
   @impl true
   def handle_info(_msg, state) do
@@ -601,43 +535,6 @@ defmodule Orchestrator.PipelineExecutor do
 
   # Private functions
 
-  # Helper to safely mark a graph node as failed, returning nil if graph is nil
-  defp maybe_mark_failed(nil, _node_id, _reason), do: nil
-  defp maybe_mark_failed(graph, node_id, reason), do: ExecutionGraph.mark_failed(graph, node_id, reason)
-
-  defp find_first_node(%{nodes: nodes, edges: edges}) do
-    # First node has no incoming edges
-    all_tos = MapSet.new(edges, & &1.to)
-    Enum.find(nodes, fn n -> n.id not in all_tos end)
-  end
-
-  defp find_node(%{nodes: nodes}, node_id) do
-    Enum.find(nodes, &(&1.id == node_id))
-  end
-
-
-  defp start_node(state, node_id) do
-    node = find_node(state.dag, node_id)
-    context = build_context_prompt(state)
-
-    case SandboxSupervisor.spawn_worker(
-           state.supervisor,
-           project_id: Path.basename(state.project_path),
-           codebase_path: state.project_path,
-           bead_id: "pipeline-#{state.run_id}-#{node_id}",
-           bead_title: node.name,
-           agent_config: node.agent_config,
-           context_prompt: context,
-           env: []
-         ) do
-      {:ok, container} ->
-        broadcast_state_change(state, {:node_started, node_id})
-        {:ok, container.id}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
 
   defp start_execution_node(state, %ExecutionGraph.Node{} = node) do
     context = build_context_prompt(state)
@@ -679,8 +576,8 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  defp handle_fan_out(state) do
-    case Map.get(state.node_outputs, state.current_node) do
+  defp handle_fan_out(state, node_type) do
+    case Map.get(state.node_outputs, node_type) do
       %{"beads" => beads} when is_list(beads) and length(beads) > 0 ->
         # Start fan-out with bead list
         Logger.info("Fan-out: #{length(beads)} beads to process")
@@ -761,7 +658,7 @@ defmodule Orchestrator.PipelineExecutor do
 
     # Remove from active
     active = Map.delete(state.active_workers, bead_id)
-    completed = [bead_id | state.completed_nodes]
+    completed = [bead_id | state.completed_beads]
 
     # Start next pending bead if any
     {active, pending} =
@@ -783,7 +680,7 @@ defmodule Orchestrator.PipelineExecutor do
       state
       | active_workers: active,
         pending_beads: pending,
-        completed_nodes: completed,
+        completed_beads: completed,
         worker_outputs: worker_outputs
     }
 
@@ -800,61 +697,16 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  defp handle_agent_failure(state, error_subtype) do
-    # First, check if this is a missing tool situation
-    case check_for_missing_tool_on_failure(state) do
-      {:missing_tool, tool, context} = missing_info ->
-        Logger.warning("Agent failed due to missing tool: #{tool}")
-        # Update requirements.txt for next build
-        handle_missing_tool(state, missing_info)
-        # Start async image rebuild
-        start_image_rebuild(state, tool, context)
-
-      nil ->
-        # Not a missing tool - use regular failure handling
-        handle_regular_failure(state, error_subtype)
-    end
-  end
-
-  defp handle_regular_failure(state, error_subtype) do
-    node = find_node(state.dag, state.current_node)
-
-    case AgentConfig.load(node.agent_config, state.project_path) do
-      {:ok, %{on_failure_prompt: prompt}} when is_binary(prompt) ->
-        # Spawn agent with failure prompt
-        Logger.info("Agent failed, spawning with failure prompt")
-        # TODO: Implement failure handling agent spawn
-        new_graph = maybe_mark_failed(state.graph, state.current_node, {:error, error_subtype})
-        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
-        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
-
-      _ ->
-        # No failure prompt, mark as failed
-        new_graph = maybe_mark_failed(state.graph, state.current_node, {:error, error_subtype})
-        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
-        broadcast_state_change(state, {:node_failed, state.current_node, error_subtype})
-        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
-    end
-  end
-
   defp handle_rebuild_result(state, :ok) do
     Logger.info("Image rebuild successful, restarting node: #{state.failed_node}")
 
     # Broadcast state change
     broadcast_state_change(state, :rebuild_complete)
 
-    # Decide how to restart based on whether we're using graph-based recovery
-    # Graph-based: failed_node is exec_node_id (starts with "exec-")
-    # Legacy: failed_node is node_type (e.g., "step-1", "worker")
-    new_graph =
-      if is_binary(state.failed_node) and String.starts_with?(state.failed_node, "exec-") do
-        # Graph-based recovery: The image was built by ProjectImageBuilder.build_with_retry,
-        # NOT by running the image-builder node through the graph. We need to mark the
-        # image-builder node as completed so next_runnable returns the retry node.
-        mark_image_builder_completed(state.graph, state.failed_node)
-      else
-        state.graph
-      end
+    # Graph-based recovery: The image was built by ProjectImageBuilder.build_with_retry,
+    # NOT by running the image-builder node through the graph. We need to mark the
+    # image-builder node as completed so next_runnable returns the retry node.
+    new_graph = mark_image_builder_completed(state.graph, state.failed_node)
 
     # Persist updated graph if changed
     if new_graph != state.graph do
@@ -870,12 +722,23 @@ defmodule Orchestrator.PipelineExecutor do
         graph: new_graph
     }
 
-    # Trigger next runnable (will be retry node for graph-based, or specific node for legacy)
-    if is_binary(state.failed_node) and String.starts_with?(state.failed_node, "exec-") do
-      send(self(), :start_next_runnable)
-    else
-      send(self(), {:restart_node, state.failed_node})
-    end
+    # Trigger next runnable (will be the retry node)
+    send(self(), :start_next_runnable)
+
+    {:noreply, new_state}
+  end
+
+  defp handle_rebuild_result(state, {:error, reason}) do
+    Logger.error("Image rebuild failed: #{inspect(reason)}")
+
+    new_state = %{
+      state
+      | status: :failed,
+        rebuild_task: nil,
+        failed_node: nil
+    }
+
+    broadcast_state_change(state, {:rebuild_failed, reason})
 
     {:noreply, new_state}
   end
@@ -904,21 +767,6 @@ defmodule Orchestrator.PipelineExecutor do
         Logger.warning("No successor found for failed node #{failed_node_id}")
         graph
     end
-  end
-
-  defp handle_rebuild_result(state, {:error, reason}) do
-    Logger.error("Image rebuild failed: #{inspect(reason)}")
-
-    new_state = %{
-      state
-      | status: :failed,
-        rebuild_task: nil,
-        failed_node: nil
-    }
-
-    broadcast_state_change(state, {:rebuild_failed, reason})
-
-    {:noreply, new_state}
   end
 
   defp capture_worker_output(state, bead_id) do
@@ -999,15 +847,13 @@ defmodule Orchestrator.PipelineExecutor do
             # Persist the updated graph
             :ok = GraphPersistence.save(state.project_path, new_graph)
 
-            # Update node_outputs for backward compatibility
+            # Update node_outputs for context building in future nodes
             new_node_outputs = Map.put(state.node_outputs, node.node_type, output)
 
-            # Update current_node for fan-out compatibility
             new_state = %{state |
               graph: new_graph,
               active_nodes: new_active_nodes,
-              node_outputs: new_node_outputs,
-              current_node: node.node_type
+              node_outputs: new_node_outputs
             }
 
             # Check if this node has a fan-out edge
@@ -1015,7 +861,7 @@ defmodule Orchestrator.PipelineExecutor do
 
             if edge && edge.fan_out do
               # Fan-out: spawn parallel workers for beads
-              handle_fan_out(new_state)
+              handle_fan_out(new_state, node.node_type)
             else
               # Normal: trigger next runnable node
               send(self(), :start_next_runnable)
@@ -1051,7 +897,6 @@ defmodule Orchestrator.PipelineExecutor do
         handle_missing_tool(state, missing_info)
 
         # Start image rebuild
-        # Note: Use exec_node_id instead of state.current_node for failed_node tracking
         start_graph_image_rebuild(%{state | graph: new_graph, active_nodes: new_active}, exec_node_id, tool, context)
 
       nil ->
@@ -1112,10 +957,6 @@ defmodule Orchestrator.PipelineExecutor do
   # IMPORTANT: These helpers must call real code, not reimplement behavior.
   # Fake implementations that "do the right thing" mask bugs in real code.
   if Mix.env() == :test do
-    def test_handle_agent_failure(state, error_subtype) do
-      handle_agent_failure(state, error_subtype)
-    end
-
     def test_handle_task_result(state, _ref, result) do
       handle_rebuild_result(state, result)
     end
