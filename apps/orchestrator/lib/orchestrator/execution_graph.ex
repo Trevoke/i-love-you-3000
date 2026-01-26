@@ -255,15 +255,29 @@ defmodule Orchestrator.ExecutionGraph do
 
   @doc """
   Returns the overall status of the execution graph.
+
+  Status precedence:
+  - :running if any node is running
+  - :completed if all nodes completed successfully
+  - :rebuilding if there are both failed AND pending nodes (recovery in progress)
+  - :pending if there are pending nodes (no failures)
+  - :failed only if there are failed nodes AND no pending nodes
   """
-  @spec status(t()) :: :pending | :running | :completed | :failed
+  @spec status(t()) :: :pending | :running | :completed | :failed | :rebuilding
   def status(%__MODULE__{nodes: nodes}) do
     statuses = nodes |> Map.values() |> Enum.map(& &1.status)
+
+    has_failed = :failed in statuses
+    has_pending = :pending in statuses
 
     cond do
       :running in statuses -> :running
       Enum.all?(statuses, &(&1 == :completed)) -> :completed
-      :failed in statuses -> :failed
+      # Failed + pending = recovery in progress (rebuilding image)
+      has_failed and has_pending -> :rebuilding
+      # Just pending = normal progression
+      has_pending -> :pending
+      has_failed -> :failed
       true -> :pending
     end
   end

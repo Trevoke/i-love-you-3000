@@ -262,12 +262,16 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   defp status_color(:paused), do: "bg-yellow-600 text-yellow-100"
   defp status_color(:completed), do: "bg-green-600 text-green-100"
   defp status_color(:failed), do: "bg-red-600 text-red-100"
+  defp status_color(:pending), do: "bg-gray-600 text-gray-100"
+  defp status_color(:rebuilding), do: "bg-yellow-600 text-yellow-100"
   defp status_color(_), do: "bg-gray-600 text-gray-100"
 
   defp status_label(:running), do: "Running"
   defp status_label(:paused), do: "Awaiting Approval"
   defp status_label(:completed), do: "Completed"
   defp status_label(:failed), do: "Failed"
+  defp status_label(:pending), do: "Pending"
+  defp status_label(:rebuilding), do: "Rebuilding"
   defp status_label(_), do: "Unknown"
 
   defp fan_classes(:fan_out), do: "bg-purple-900 text-purple-200 border border-purple-700"

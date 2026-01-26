@@ -461,5 +461,19 @@ defmodule Orchestrator.ExecutionGraphTest do
       }
       assert ExecutionGraph.status(graph) == :failed
     end
+
+    test "returns :rebuilding when has failed node AND pending nodes (recovery in progress)" do
+      # This represents a recovery scenario: node failed, recovery nodes are pending
+      graph = %ExecutionGraph{
+        nodes: %{
+          "a" => %Node{id: "a", status: :completed},
+          "b" => %Node{id: "b", status: :failed},  # Original node failed
+          "c" => %Node{id: "c", status: :pending}, # image-builder recovery node
+          "d" => %Node{id: "d", status: :pending}  # retry recovery node
+        }
+      }
+      # Should be :rebuilding (recovery in progress), not :failed or :pending
+      assert ExecutionGraph.status(graph) == :rebuilding
+    end
   end
 end

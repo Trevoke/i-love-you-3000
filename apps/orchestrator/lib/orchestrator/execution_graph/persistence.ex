@@ -119,20 +119,46 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
   end
 
   @doc """
-  Gets the currently active (running) execution graph, if any.
+  Gets the currently active (in-progress) execution graph, if any.
+
+  A graph is considered active if it has:
+  - Running nodes (actively executing), OR
+  - Pending nodes (waiting to run, possibly in recovery)
+
+  This correctly identifies graphs in rebuilding/recovery states where
+  no nodes are currently running but recovery nodes are pending.
   """
   @spec get_active(String.t()) :: {:ok, ExecutionGraph.t()} | :none
   def get_active(project_path) do
     runs = list_runs(project_path)
 
+    # Prefer graphs with running nodes, fall back to graphs with pending nodes
     case Enum.find(runs, &has_running_node?/1) do
-      nil -> :none
-      graph -> {:ok, graph}
+      nil ->
+        # No running graphs, check for graphs in progress (have pending nodes)
+        case Enum.find(runs, &is_in_progress?/1) do
+          nil -> :none
+          graph -> {:ok, graph}
+        end
+
+      graph ->
+        {:ok, graph}
     end
   end
 
   defp has_running_node?(%ExecutionGraph{nodes: nodes}) do
     Enum.any?(nodes, fn {_id, node} -> node.status == :running end)
+  end
+
+  defp is_in_progress?(%ExecutionGraph{nodes: nodes}) do
+    statuses = nodes |> Map.values() |> Enum.map(& &1.status)
+
+    # In progress if there are pending nodes AND not all nodes are pending
+    # (pure pending means never started, which we might not want to show)
+    has_pending = :pending in statuses
+    has_non_pending = Enum.any?(statuses, &(&1 != :pending))
+
+    has_pending and has_non_pending
   end
 
   @doc """
