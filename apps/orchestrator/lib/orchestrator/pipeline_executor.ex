@@ -616,11 +616,21 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  defp handle_fan_out(state, node_type) do
+  defp handle_fan_out(state, node_type, fan_out_target_node_id) do
     case Map.get(state.node_outputs, node_type) do
       %{"beads" => beads} when is_list(beads) and length(beads) > 0 ->
         # Start fan-out with bead list
         Logger.info("Fan-out: #{length(beads)} beads to process")
+
+        # Mark the target node as running (uses "fan-out" as pseudo container ID)
+        new_graph = if fan_out_target_node_id do
+          ExecutionGraph.mark_running(state.graph, fan_out_target_node_id, "fan-out")
+        else
+          state.graph
+        end
+
+        # Persist the updated graph
+        :ok = GraphPersistence.save(state.project_path, new_graph)
 
         # Take up to max_workers beads to start
         {to_start, pending} = Enum.split(beads, state.max_workers)
@@ -630,11 +640,13 @@ defmodule Orchestrator.PipelineExecutor do
 
         new_state = %{
           state
-          | active_workers: active_workers,
+          | graph: new_graph,
+            active_workers: active_workers,
             pending_beads: pending,
             status: :fan_out
         }
 
+        broadcast_state_change(new_state, {:fan_out_started, length(beads)})
         {:noreply, new_state}
 
       _ ->
@@ -901,7 +913,7 @@ defmodule Orchestrator.PipelineExecutor do
 
             if edge && edge.fan_out do
               # Fan-out: spawn parallel workers for beads
-              handle_fan_out(new_state, node.node_type)
+              handle_fan_out(new_state, node.node_type, edge.to)
             else
               # Normal: trigger next runnable node
               send(self(), :start_next_runnable)
