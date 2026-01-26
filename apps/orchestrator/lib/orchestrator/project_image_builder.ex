@@ -18,6 +18,18 @@ defmodule Orchestrator.ProjectImageBuilder do
   @default_max_retries 3
   @default_agent_timeout 300_000
 
+  @package_manifest_files [
+    "package.json",
+    "mix.exs",
+    "Cargo.toml",
+    "pyproject.toml",
+    "requirements.txt",
+    "go.mod",
+    "Gemfile",
+    "build.gradle",
+    "pom.xml"
+  ]
+
   @doc """
   Gathers all context files needed by the image builder agent.
 
@@ -28,6 +40,7 @@ defmodule Orchestrator.ProjectImageBuilder do
   - hooks_config: hooks section from .claude/settings.json
   - hook_scripts: map of filename => content for all files in .claude/hooks/
   - agent_configs: map of filename => parsed JSON for all .json files in .i-love-you-3000/agents/
+  - package_manifests: map of filename => content for package manifest files (package.json, mix.exs, etc.)
   """
   @spec gather_context(String.t()) :: map()
   def gather_context(project_path) do
@@ -40,7 +53,8 @@ defmodule Orchestrator.ProjectImageBuilder do
       agents_md: read_file_or_empty(Path.join(project_path, "AGENTS.md")),
       hooks_config: read_hooks_config(claude_dir),
       hook_scripts: read_hook_scripts(claude_dir),
-      agent_configs: read_agent_configs(orchestrator_dir)
+      agent_configs: read_agent_configs(orchestrator_dir),
+      package_manifests: read_package_manifests(project_path)
     }
   end
 
@@ -445,5 +459,17 @@ defmodule Orchestrator.ProjectImageBuilder do
       {:error, _} ->
         %{}
     end
+  end
+
+  defp read_package_manifests(project_path) do
+    @package_manifest_files
+    |> Enum.reduce(%{}, fn file, acc ->
+      path = Path.join(project_path, file)
+
+      case File.read(path) do
+        {:ok, content} -> Map.put(acc, file, content)
+        {:error, _} -> acc
+      end
+    end)
   end
 end

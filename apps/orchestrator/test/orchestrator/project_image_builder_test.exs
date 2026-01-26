@@ -261,6 +261,23 @@ defmodule Orchestrator.ProjectImageBuilderTest do
 
       assert context.agent_configs == %{}
     end
+
+    test "reads package manifests (package.json, mix.exs, etc.)", %{project_path: project_path} do
+      File.write!(Path.join(project_path, "package.json"), ~s({"name": "test", "dependencies": {"lodash": "^4.0.0"}}))
+      File.write!(Path.join(project_path, "mix.exs"), "defmodule Test.MixProject do\nend")
+
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert is_map(context.package_manifests)
+      assert String.contains?(context.package_manifests["package.json"], "lodash")
+      assert String.contains?(context.package_manifests["mix.exs"], "MixProject")
+    end
+
+    test "returns empty map when no package manifests exist", %{project_path: project_path} do
+      context = ProjectImageBuilder.gather_context(project_path)
+
+      assert context.package_manifests == %{}
+    end
   end
 
   describe "verify_tool/2" do
