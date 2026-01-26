@@ -257,6 +257,33 @@ defmodule Orchestrator.ProjectImageBuilder do
     end
   end
 
+  @doc """
+  Reads and parses the manifest.json file from a project.
+
+  Returns:
+  - {:ok, manifest} on success
+  - {:error, :not_found} if file doesn't exist
+  - {:error, reason} if JSON parsing fails
+  """
+  @spec read_manifest(String.t()) :: {:ok, map()} | {:error, term()}
+  def read_manifest(project_path) do
+    manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+
+    case File.read(manifest_path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, data} -> {:ok, data}
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:error, :enoent} ->
+        {:error, :not_found}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   defp read_file_or_empty(path) do
     case File.read(path) do
       {:ok, content} -> content

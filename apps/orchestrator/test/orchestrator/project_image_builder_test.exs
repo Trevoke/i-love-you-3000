@@ -230,4 +230,32 @@ defmodule Orchestrator.ProjectImageBuilderTest do
       assert %{"validate.py" => "#!/usr/bin/env python3\nimport emacs"} = context.hook_scripts
     end
   end
+
+  describe "read_manifest/1" do
+    test "reads and parses manifest.json", %{project_path: project_path} do
+      manifest = %{
+        "tools" => [
+          %{"name" => "bd", "verify" => "bd --version"},
+          %{"name" => "node", "verify" => "node --version"}
+        ]
+      }
+
+      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(manifest))
+
+      assert {:ok, parsed} = ProjectImageBuilder.read_manifest(project_path)
+      assert parsed == manifest
+    end
+
+    test "returns error when manifest.json does not exist", %{project_path: project_path} do
+      assert {:error, :not_found} = ProjectImageBuilder.read_manifest(project_path)
+    end
+
+    test "returns error when manifest.json is invalid JSON", %{project_path: project_path} do
+      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      File.write!(manifest_path, "not valid json {")
+
+      assert {:error, _reason} = ProjectImageBuilder.read_manifest(project_path)
+    end
+  end
 end
