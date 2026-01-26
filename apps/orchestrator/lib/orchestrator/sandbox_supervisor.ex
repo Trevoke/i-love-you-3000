@@ -234,7 +234,8 @@ defmodule Orchestrator.SandboxSupervisor do
       codebase_path: container.codebase_path,
       image: nil,
       resume_session: nil,
-      env: Keyword.get(opts, :env, [])
+      env: Keyword.get(opts, :env, []),
+      volumes: default_volumes()
     }
 
     case state.runner.start(run_opts) do

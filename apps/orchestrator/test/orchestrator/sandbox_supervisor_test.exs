@@ -211,6 +211,41 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert container.acceptance_criteria == "Install Node.js 20 and pnpm"
       assert container.status == :running
     end
+
+    @tag :tmp_dir
+    test "does not mount docker.sock (security)", %{supervisor: sup, tmp_dir: tmp_dir} do
+      project_path = Path.join(tmp_dir, "test-project")
+      File.mkdir_p!(project_path)
+
+      {:ok, container} =
+        SandboxSupervisor.spawn_image_builder(
+          sup,
+          project_id: "test-proj",
+          codebase_path: project_path,
+          acceptance_criteria: "Test criteria"
+        )
+
+      # Get the run_opts that were passed to the runner
+      opts = get_runner_opts_for_container(sup, container.id)
+
+      # Verify no docker.sock in volumes
+      volumes = Map.get(opts, :volumes, [])
+
+      docker_sock_mounts =
+        Enum.filter(volumes, fn
+          {"/var/run/docker.sock", _} -> true
+          {_, "/var/run/docker.sock"} -> true
+          _ -> false
+        end)
+
+      assert docker_sock_mounts == [],
+             "Expected no docker.sock mount, got: #{inspect(docker_sock_mounts)}"
+
+      # Verify default volumes are present (just ~/.claude, no docker.sock)
+      home = System.user_home!()
+      claude_dir = Path.join(home, ".claude")
+      assert volumes == [{claude_dir, "/root/.claude"}]
+    end
   end
 
   describe "get_container/2" do
