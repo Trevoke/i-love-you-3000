@@ -312,6 +312,32 @@ defmodule Orchestrator.ProjectImageBuilder do
   end
 
   @doc """
+  Formats verification failures as human-readable feedback for the agent.
+  """
+  @spec format_verification_failures(list()) :: String.t()
+  def format_verification_failures([]), do: ""
+
+  def format_verification_failures(failures) do
+    failure_lines =
+      failures
+      |> Enum.map(fn {:error, {name, command, output}} ->
+        """
+        - #{name}: Command `#{command}` failed:
+          #{String.trim(output)}
+        """
+      end)
+      |> Enum.join("\n")
+
+    """
+    ## Verification Failures
+
+    The image built successfully but these tools failed verification:
+
+    #{failure_lines}
+    """
+  end
+
+  @doc """
   Reads and parses the manifest.json file from a project.
 
   Returns:

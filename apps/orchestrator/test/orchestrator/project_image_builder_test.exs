@@ -305,6 +305,28 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
   end
 
+  describe "format_verification_failures/1" do
+    test "formats failures as human-readable feedback" do
+      failures = [
+        {:error, {"bd", "bd --version", "sh: bd: not found\n"}},
+        {:error, {"cargo", "cargo --version", "error: rustup not in PATH\n"}}
+      ]
+
+      result = ProjectImageBuilder.format_verification_failures(failures)
+
+      assert String.contains?(result, "## Verification Failures")
+      assert String.contains?(result, "bd")
+      assert String.contains?(result, "bd --version")
+      assert String.contains?(result, "sh: bd: not found")
+      assert String.contains?(result, "cargo")
+      assert String.contains?(result, "rustup not in PATH")
+    end
+
+    test "returns empty string for empty failures list" do
+      assert "" = ProjectImageBuilder.format_verification_failures([])
+    end
+  end
+
   describe "read_manifest/1" do
     test "reads and parses manifest.json", %{project_path: project_path} do
       manifest = %{
