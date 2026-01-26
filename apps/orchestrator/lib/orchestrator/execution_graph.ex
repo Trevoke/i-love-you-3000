@@ -275,11 +275,24 @@ defmodule Orchestrator.ExecutionGraph do
   1. Creates an image-builder node
   2. Creates a retry node (same type as failed)
   3. Wires: failed -> image-builder -> retry -> (original successors)
+
+  Returns the graph unchanged if the failed node is already an image-builder
+  (to prevent infinite recovery loops).
   """
   @spec add_recovery_path(t(), String.t(), atom()) :: t()
   def add_recovery_path(graph, failed_node_id, :missing_tool) do
     failed_node = get_node(graph, failed_node_id)
 
+    # Don't add recovery path if the failed node is already an image-builder
+    # This prevents infinite loops: image-builder -> image-builder -> ...
+    if failed_node.node_type == "image-builder" do
+      graph
+    else
+      add_recovery_path_impl(graph, failed_node_id, failed_node)
+    end
+  end
+
+  defp add_recovery_path_impl(graph, failed_node_id, failed_node) do
     # Create image-builder node
     image_builder = %Node{
       id: generate_node_id(),

@@ -562,41 +562,9 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
-  describe "handle_info {:restart_node, node_id}" do
-    test "restarts the specified node" do
-      # This is an integration-level test - we verify the message is handled
-      # The actual node start is tested elsewhere
-
-      # For now, we just verify the handler exists and doesn't crash
-      dag = %{
-        nodes: [%{id: "worker", name: "Worker", agent_config: "worker"}],
-        edges: []
-      }
-
-      state = %Orchestrator.PipelineExecutor{
-        project_path: "/tmp/fake",
-        supervisor: self(),  # Will fail to spawn but won't crash
-        run_id: "test-restart",
-        status: :running,
-        current_node: nil,
-        pubsub: nil,
-        dag: dag,
-        design_doc: "test.md",
-        completed_nodes: [],
-        node_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        rebuild_task: nil,
-        failed_node: nil
-      }
-
-      # Should not crash - will fail to start node but handle gracefully
-      {:noreply, new_state} = PipelineExecutor.test_handle_restart_node(state, "worker")
-
-      # Either running (if somehow started) or failed (expected)
-      assert new_state.status in [:running, :failed]
-    end
-  end
+  # NOTE: "handle_info {:restart_node, node_id}" test was removed because it used a fake
+  # test helper that didn't call real code. The restart behavior is tested as part of
+  # the recovery flow in "ExecutionGraph integration - recovery" tests.
 
   describe "missing tool flow integration" do
     setup do
@@ -724,142 +692,14 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
-  describe "agent success with missing_tool in output" do
-    @moduledoc """
-    Tests the scenario where an agent exits successfully (follows Missing Tool Protocol)
-    but writes a missing_tool error to its output file. The pipeline should detect this
-    and trigger an image rebuild rather than advancing to the next node.
-    """
-
-    setup do
-      test_dir =
-        Path.join(System.tmp_dir!(), "success_mt_#{System.unique_integer([:positive])}")
-
-      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
-      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
-      agents_dir = Path.join(orchestrator_dir, "agents")
-      File.mkdir_p!(outputs_dir)
-      File.mkdir_p!(agents_dir)
-      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
-
-      # Create minimal files
-      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
-      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
-      File.write!(
-        Path.join(agents_dir, "create-beads.json"),
-        ~s|{"name": "create-beads", "type": "worker", "skills": []}|
-      )
-
-      on_exit(fn -> File.rm_rf!(test_dir) end)
-      %{project_path: test_dir, outputs_dir: outputs_dir}
-    end
-
-    test "detects missing_tool in successful agent output and triggers rebuild", %{
-      project_path: project_path,
-      outputs_dir: outputs_dir
-    } do
-      # Agent wrote missing_tool error to output (following Missing Tool Protocol)
-      File.write!(
-        Path.join(outputs_dir, "create-beads.json"),
-        Jason.encode!(%{
-          "status" => "failed",
-          "error" => "missing_tool",
-          "tool" => "bd",
-          "context" => "The bd CLI command is required to create beads"
-        })
-      )
-
-      dag = %{
-        nodes: [
-          %{id: "create-beads", name: "Create Beads", agent_config: "create-beads"},
-          %{id: "worker", name: "Worker", agent_config: "worker"}
-        ],
-        edges: [%{from: "create-beads", to: "worker"}]
-      }
-
-      state = %Orchestrator.PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "test-success-mt",
-        status: :running,
-        current_node: "create-beads",
-        pubsub: nil,
-        dag: dag,
-        design_doc: "docs/plans/test.md",
-        completed_nodes: [],
-        node_outputs: %{},
-        worker_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        rebuild_task: nil,
-        failed_node: nil
-      }
-
-      # Simulate what happens when agent reports success but output has missing_tool
-      result = PipelineExecutor.test_handle_success_with_output(state)
-
-      assert {:noreply, new_state} = result
-      assert new_state.status == :rebuilding
-      assert new_state.failed_node == "create-beads"
-      assert new_state.rebuild_task != nil
-
-      # Verify requirements.txt was updated
-      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
-      assert String.contains?(req_content, "bd")
-
-      # Clean up the spawned task
-      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
-    end
-
-    test "advances normally when output has no missing_tool error", %{
-      project_path: project_path,
-      outputs_dir: outputs_dir
-    } do
-      # Agent wrote normal success output
-      File.write!(
-        Path.join(outputs_dir, "create-beads.json"),
-        Jason.encode!(%{
-          "status" => "success",
-          "beads" => ["bd-001", "bd-002"]
-        })
-      )
-
-      dag = %{
-        nodes: [
-          %{id: "create-beads", name: "Create Beads", agent_config: "create-beads"},
-          %{id: "worker", name: "Worker", agent_config: "worker"}
-        ],
-        edges: [%{from: "create-beads", to: "worker"}]
-      }
-
-      state = %Orchestrator.PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "test-success-normal",
-        status: :running,
-        current_node: "create-beads",
-        pubsub: nil,
-        dag: dag,
-        design_doc: "docs/plans/test.md",
-        completed_nodes: [],
-        node_outputs: %{},
-        worker_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        rebuild_task: nil,
-        failed_node: nil
-      }
-
-      result = PipelineExecutor.test_handle_success_with_output(state)
-
-      # Should indicate it would advance (no rebuild triggered)
-      assert {:noreply, new_state, :would_advance} = result
-      assert new_state.status == :running
-      assert new_state.rebuild_task == nil
-      # Output should be captured
-      assert Map.has_key?(new_state.node_outputs, "create-beads")
-    end
-  end
+  # NOTE: "agent success with missing_tool in output" tests were removed because they used
+  # test_handle_success_with_output, a fake helper that reimplemented the expected behavior
+  # rather than calling real code. This masked a bug where handle_graph_node_completion
+  # didn't check for missing_tool in output.
+  #
+  # The real behavior is now tested in "ExecutionGraph integration - completion" by:
+  # - "node completion detects missing_tool in output and triggers rebuild"
+  # - "node completion updates graph and triggers next runnable" (normal case)
 
   describe "ExecutionGraph integration - completion" do
     alias Orchestrator.ExecutionGraph
@@ -1017,6 +857,96 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       # Should receive :start_next_runnable message
       assert_receive :start_next_runnable
+    end
+
+    test "node completion detects missing_tool in output and triggers rebuild", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir
+    } do
+      # Create an ExecutionGraph with a running node
+      graph = ExecutionGraph.new(template_source: "test")
+
+      node1 = %ExecutionGraph.Node{
+        id: "exec-node1",
+        node_type: "create-beads",
+        agent_config: "create-beads",
+        status: :running,
+        container_id: "container-abc"
+      }
+
+      graph = %{graph |
+        nodes: %{"exec-node1" => node1},
+        edges: [],
+        root_node: "exec-node1"
+      }
+
+      # Write output file with missing_tool error (agent exited cleanly but reported failure)
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{
+          "status" => "failed",
+          "error" => "missing_tool",
+          "tool" => "bd",
+          "context" => "The bd CLI command is required to create beads"
+        })
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        graph: graph,
+        active_nodes: %{"exec-node1" => "container-abc"},
+        run_id: "test-run-missing-tool",
+        status: :running,
+        current_node: "create-beads",
+        current_agent_id: "container-abc",
+        pubsub: nil,
+        supervisor: self(),
+        dag: %{nodes: [], edges: []},
+        design_doc: "docs/plans/test.md",
+        completed_nodes: [],
+        node_outputs: %{},
+        worker_outputs: %{},
+        active_workers: %{},
+        pending_beads: [],
+        rebuild_task: nil,
+        failed_node: nil
+      }
+
+      # Simulate node completion - should detect missing_tool and trigger rebuild
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_graph_node_completion(state, "container-abc")
+
+      # Node should be marked FAILED (not completed)
+      failed_node = ExecutionGraph.get_node(new_state.graph, "exec-node1")
+      assert failed_node.status == :failed
+
+      # Recovery path should be added - creates image-builder node connected to failed node
+      assert Enum.any?(new_state.graph.nodes, fn {_id, node} ->
+        node.node_type == "image-builder"
+      end)
+
+      # Edge from failed node to image-builder should exist
+      assert Enum.any?(new_state.graph.edges, fn edge ->
+        edge.from == "exec-node1" and
+          Map.get(new_state.graph.nodes, edge.to, %{}) |> Map.get(:node_type) == "image-builder"
+      end)
+
+      # State should be :rebuilding with rebuild_task spawned
+      assert new_state.status == :rebuilding
+      assert new_state.rebuild_task != nil
+
+      # Node should be removed from active_nodes
+      refute Map.has_key?(new_state.active_nodes, "exec-node1")
+
+      # requirements.txt should be updated
+      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      assert String.contains?(req_content, "bd")
+
+      # Should NOT receive :start_next_runnable (we're rebuilding, not advancing)
+      refute_receive :start_next_runnable
+
+      # Clean up the spawned task
+      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
     end
 
     test "completion handler handles missing active_node gracefully", %{project_path: project_path} do

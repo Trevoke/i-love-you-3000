@@ -830,29 +830,70 @@ defmodule Orchestrator.PipelineExecutor do
   defp handle_rebuild_result(state, :ok) do
     Logger.info("Image rebuild successful, restarting node: #{state.failed_node}")
 
-    # Clear rebuild state
-    new_state = %{
-      state
-      | status: :running,
-        rebuild_task: nil,
-        failed_node: nil
-    }
-
-    # Broadcast state change (graph state is managed separately)
+    # Broadcast state change
     broadcast_state_change(state, :rebuild_complete)
 
     # Decide how to restart based on whether we're using graph-based recovery
     # Graph-based: failed_node is exec_node_id (starts with "exec-")
     # Legacy: failed_node is node_type (e.g., "step-1", "worker")
+    new_graph =
+      if is_binary(state.failed_node) and String.starts_with?(state.failed_node, "exec-") do
+        # Graph-based recovery: The image was built by ProjectImageBuilder.build_with_retry,
+        # NOT by running the image-builder node through the graph. We need to mark the
+        # image-builder node as completed so next_runnable returns the retry node.
+        mark_image_builder_completed(state.graph, state.failed_node)
+      else
+        state.graph
+      end
+
+    # Persist updated graph if changed
+    if new_graph != state.graph do
+      :ok = GraphPersistence.save(state.project_path, new_graph)
+    end
+
+    # Clear rebuild state
+    new_state = %{
+      state
+      | status: :running,
+        rebuild_task: nil,
+        failed_node: nil,
+        graph: new_graph
+    }
+
+    # Trigger next runnable (will be retry node for graph-based, or specific node for legacy)
     if is_binary(state.failed_node) and String.starts_with?(state.failed_node, "exec-") do
-      # Graph-based recovery: image-builder node is now runnable
       send(self(), :start_next_runnable)
     else
-      # Legacy: restart the specific node type
       send(self(), {:restart_node, state.failed_node})
     end
 
     {:noreply, new_state}
+  end
+
+  # Find and mark the image-builder node (successor of failed_node) as completed
+  defp mark_image_builder_completed(graph, failed_node_id) do
+    # Find edge from failed node to image-builder
+    case Enum.find(graph.edges, fn e -> e.from == failed_node_id end) do
+      %{to: image_builder_id} when not is_nil(image_builder_id) ->
+        # Verify it's actually an image-builder node
+        case ExecutionGraph.get_node(graph, image_builder_id) do
+          %{node_type: "image-builder"} ->
+            ExecutionGraph.mark_completed(graph, image_builder_id, %{
+              "status" => "success",
+              "message" => "Image rebuilt successfully"
+            })
+
+          _ ->
+            # Not an image-builder node - shouldn't happen, but don't crash
+            Logger.warning("Expected image-builder node after #{failed_node_id}, got something else")
+            graph
+        end
+
+      _ ->
+        # No successor found - shouldn't happen after add_recovery_path
+        Logger.warning("No successor found for failed node #{failed_node_id}")
+        graph
+    end
   end
 
   defp handle_rebuild_result(state, {:error, reason}) do
@@ -930,28 +971,49 @@ defmodule Orchestrator.PipelineExecutor do
         # Capture output by node_type (file key is node_type, not exec_id)
         output = capture_node_output_by_type(state, node.node_type)
 
-        # Mark the node as completed in the graph
-        new_graph = ExecutionGraph.mark_completed(state.graph, exec_node_id, output)
+        # Check if agent reported missing_tool in output (even though it exited cleanly)
+        case detect_missing_tool(output) do
+          {:missing_tool, tool, context} = missing_info ->
+            # Agent reported missing tool - trigger rebuild instead of advancing
+            Logger.warning("Agent reported missing tool in output: #{tool}")
 
-        # Remove from active_nodes
-        new_active_nodes = Map.delete(state.active_nodes, exec_node_id)
+            # Mark node as failed with missing_tool error
+            new_graph = ExecutionGraph.mark_failed(state.graph, exec_node_id, missing_info)
+            new_graph = ExecutionGraph.add_recovery_path(new_graph, exec_node_id, :missing_tool)
 
-        # Persist the updated graph
-        :ok = GraphPersistence.save(state.project_path, new_graph)
+            # Remove from active_nodes
+            new_active = Map.delete(state.active_nodes, exec_node_id)
 
-        # Update node_outputs for backward compatibility
-        new_node_outputs = Map.put(state.node_outputs, node.node_type, output)
+            # Persist and trigger rebuild
+            :ok = GraphPersistence.save(state.project_path, new_graph)
+            handle_missing_tool(state, missing_info)
+            start_graph_image_rebuild(%{state | graph: new_graph, active_nodes: new_active}, exec_node_id, tool, context)
 
-        new_state = %{state |
-          graph: new_graph,
-          active_nodes: new_active_nodes,
-          node_outputs: new_node_outputs
-        }
+          nil ->
+            # No missing tool - proceed normally
+            # Mark the node as completed in the graph
+            new_graph = ExecutionGraph.mark_completed(state.graph, exec_node_id, output)
 
-        # Trigger next runnable node
-        send(self(), :start_next_runnable)
+            # Remove from active_nodes
+            new_active_nodes = Map.delete(state.active_nodes, exec_node_id)
 
-        {:noreply, new_state}
+            # Persist the updated graph
+            :ok = GraphPersistence.save(state.project_path, new_graph)
+
+            # Update node_outputs for backward compatibility
+            new_node_outputs = Map.put(state.node_outputs, node.node_type, output)
+
+            new_state = %{state |
+              graph: new_graph,
+              active_nodes: new_active_nodes,
+              node_outputs: new_node_outputs
+            }
+
+            # Trigger next runnable node
+            send(self(), :start_next_runnable)
+
+            {:noreply, new_state}
+        end
 
       :error ->
         :not_found
@@ -1036,8 +1098,11 @@ defmodule Orchestrator.PipelineExecutor do
     )
   end
 
-  # Test helper - exposes handle_agent_failure for testing
+  # Test helpers - expose private functions for testing
   # Only available in test environment
+  #
+  # IMPORTANT: These helpers must call real code, not reimplement behavior.
+  # Fake implementations that "do the right thing" mask bugs in real code.
   if Mix.env() == :test do
     def test_handle_agent_failure(state, error_subtype) do
       handle_agent_failure(state, error_subtype)
@@ -1047,69 +1112,28 @@ defmodule Orchestrator.PipelineExecutor do
       handle_rebuild_result(state, result)
     end
 
-    def test_handle_restart_node(state, node_id) do
-      # Simulate the handle_info call
-      # Wrap in try/catch since test uses self() as supervisor which causes GenServer.call to self
-      try do
-        case start_node(%{state | current_node: node_id}, node_id) do
-          {:ok, agent_id} ->
-            {:noreply, %{state | current_node: node_id, current_agent_id: agent_id}}
+    # NOTE: test_handle_restart_node was removed - it had its own fake implementation
+    # that didn't match real handle_info({:restart_node, _}, _) behavior.
 
-          {:error, reason} ->
-            new_graph = maybe_mark_failed(state.graph, node_id, reason)
-            if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
-            {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
-        end
-      catch
-        :exit, reason ->
-          # Expected in test when supervisor is self()
-          new_graph = maybe_mark_failed(state.graph, node_id, {:exit, reason})
-          if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
-          {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
-      end
-    end
+    # NOTE: test_handle_success_with_output was removed - it reimplemented the expected
+    # behavior rather than calling real code, which masked a bug in handle_graph_node_completion.
 
     @doc """
-    Test helper: Simulates agent success but with output containing missing_tool error.
-    This tests the path where agent exits cleanly but reports a missing tool in its output file.
-    """
-    def test_handle_success_with_output(state) do
-      # Capture node output (caller should have written output file)
-      node_outputs = capture_node_output(state)
-      state = %{state | node_outputs: node_outputs}
-
-      # Check if the output indicates a missing tool
-      current_output = Map.get(node_outputs, state.current_node, %{})
-
-      case detect_missing_tool(current_output) do
-        {:missing_tool, tool, context} = missing_info ->
-          # Agent reported missing tool - trigger rebuild
-          Logger.warning("Agent reported missing tool in output: #{tool}")
-          handle_missing_tool(state, missing_info)
-          start_image_rebuild(state, tool, context)
-
-        nil ->
-          # No missing tool - would normally advance
-          {:noreply, %{state | node_outputs: node_outputs}, :would_advance}
-      end
-    end
-
-    @doc """
-    Test helper: Simulates graph-based node completion.
+    Test helper: Calls real graph-based node completion handler.
     """
     def test_handle_graph_node_completion(state, container_id) do
       handle_graph_node_completion(state, container_id)
     end
 
     @doc """
-    Test helper: Simulates graph-based node failure handling.
+    Test helper: Calls real graph-based node failure handler.
     """
     def test_handle_graph_node_failure(state, exec_node_id, error_subtype) do
       handle_graph_node_failure(state, exec_node_id, error_subtype)
     end
 
     @doc """
-    Test helper: Broadcasts a state change event for testing.
+    Test helper: Calls real broadcast function.
     """
     def test_broadcast_state_change(state, event) do
       broadcast_state_change(state, event)

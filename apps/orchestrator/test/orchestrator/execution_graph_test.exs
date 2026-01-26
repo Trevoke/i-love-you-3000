@@ -392,6 +392,33 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert next.node_type == "image-builder"
       assert next.id != image_builder.id
     end
+
+    test "does NOT add recovery path when failed node is image-builder (prevents infinite loop)" do
+      # This tests the fix for the runaway recovery loop bug.
+      # When image-builder itself fails (e.g., docker daemon not running),
+      # we should NOT spawn another image-builder to "fix" it.
+
+      graph = ExecutionGraph.new(template_source: "test")
+
+      # Manually add an image-builder node that has failed
+      image_builder = %Node{
+        id: "exec-image-builder-1",
+        node_type: "image-builder",
+        agent_config: "image-builder",
+        status: :failed,
+        error: {:missing_tool, "docker", "daemon not running"}
+      }
+
+      graph = %{graph | nodes: Map.put(graph.nodes, image_builder.id, image_builder)}
+
+      # Try to add recovery path
+      node_count_before = map_size(graph.nodes)
+      new_graph = ExecutionGraph.add_recovery_path(graph, image_builder.id, :missing_tool)
+
+      # Graph should be unchanged - no new nodes added
+      assert map_size(new_graph.nodes) == node_count_before
+      assert new_graph == graph
+    end
   end
 
   describe "status/1" do

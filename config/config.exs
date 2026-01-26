@@ -55,6 +55,7 @@ config :tailwind,
   ]
 
 # Configure esbuild
+# NODE_PATH includes both local node_modules and the deps directory where Phoenix JS lives
 config :esbuild,
   version: "0.24.2",
   orchestrator_web: [
@@ -67,7 +68,11 @@ config :esbuild,
       --external:/images/*
     ),
     cd: Path.expand("../apps/orchestrator_web/assets", __DIR__),
-    env: %{"NODE_PATH" => Path.expand("../apps/orchestrator_web/assets/node_modules", __DIR__)}
+    env: %{
+      "NODE_PATH" =>
+        Path.expand("../apps/orchestrator_web/assets/node_modules", __DIR__) <>
+          ":" <> "/tmp/i-love-you-3000/deps"
+    }
   ]
 
 # Import environment specific config. This must remain at the bottom
