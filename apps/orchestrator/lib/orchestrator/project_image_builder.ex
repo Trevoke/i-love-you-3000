@@ -277,6 +277,41 @@ defmodule Orchestrator.ProjectImageBuilder do
   end
 
   @doc """
+  Verifies all tools from the manifest are available in the image.
+
+  Returns:
+  - :ok if no manifest or all tools verify
+  - {:error, {:verification_failed, failures}} if any tools fail
+  """
+  @spec verify_image(String.t(), String.t()) :: :ok | {:error, {:verification_failed, list()}}
+  def verify_image(image_name, project_path) do
+    case read_manifest(project_path) do
+      {:ok, %{"tools" => tools}} when is_list(tools) and tools != [] ->
+        failures =
+          tools
+          |> Enum.map(&verify_tool(image_name, &1))
+          |> Enum.filter(&match?({:error, _}, &1))
+
+        case failures do
+          [] -> :ok
+          _ -> {:error, {:verification_failed, failures}}
+        end
+
+      {:ok, _} ->
+        # No tools key or empty tools list
+        :ok
+
+      {:error, :not_found} ->
+        # No manifest = nothing to verify
+        :ok
+
+      {:error, _reason} ->
+        # Invalid manifest - treat as nothing to verify
+        :ok
+    end
+  end
+
+  @doc """
   Reads and parses the manifest.json file from a project.
 
   Returns:

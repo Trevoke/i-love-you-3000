@@ -251,6 +251,60 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
   end
 
+  describe "verify_image/2" do
+    test "returns :ok when no manifest exists", %{project_path: project_path} do
+      # No manifest = nothing to verify
+      assert :ok = ProjectImageBuilder.verify_image("any-image", project_path)
+    end
+
+    test "returns :ok when manifest has no tools", %{project_path: project_path} do
+      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(%{"tools" => []}))
+
+      assert :ok = ProjectImageBuilder.verify_image("any-image", project_path)
+    end
+
+    @tag :docker
+    test "returns :ok when all tools verify successfully", %{project_path: project_path} do
+      manifest = %{
+        "tools" => [
+          %{"name" => "sh", "verify" => "true"},
+          %{"name" => "cat", "verify" => "cat --help"}
+        ]
+      }
+
+      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(manifest))
+
+      assert :ok = ProjectImageBuilder.verify_image("alpine:latest", project_path)
+    end
+
+    @tag :docker
+    test "returns verification_failed with list of failures", %{project_path: project_path} do
+      manifest = %{
+        "tools" => [
+          %{"name" => "true", "verify" => "true"},
+          %{"name" => "nonexistent1", "verify" => "nonexistent1 --version"},
+          %{"name" => "nonexistent2", "verify" => "nonexistent2 --version"}
+        ]
+      }
+
+      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(manifest))
+
+      assert {:error, {:verification_failed, failures}} =
+               ProjectImageBuilder.verify_image("alpine:latest", project_path)
+
+      # Should have exactly 2 failures (true succeeds)
+      assert length(failures) == 2
+
+      # Extract names from failures
+      failed_names = Enum.map(failures, fn {:error, {name, _, _}} -> name end)
+      assert "nonexistent1" in failed_names
+      assert "nonexistent2" in failed_names
+    end
+  end
+
   describe "read_manifest/1" do
     test "reads and parses manifest.json", %{project_path: project_path} do
       manifest = %{
