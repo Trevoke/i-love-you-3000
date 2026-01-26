@@ -615,14 +615,6 @@ defmodule Orchestrator.PipelineExecutor do
     Enum.find(nodes, &(&1.id == node_id))
   end
 
-  defp find_edge_from(%{edges: edges}, node_id) do
-    Enum.find(edges, &(&1.from == node_id))
-  end
-
-  defp find_next_node(dag, current_id) do
-    edge = find_edge_from(dag, current_id)
-    if edge && edge.to, do: find_node(dag, edge.to), else: nil
-  end
 
   defp start_node(state, node_id) do
     node = find_node(state.dag, node_id)
@@ -684,13 +676,6 @@ defmodule Orchestrator.PipelineExecutor do
         # Still pending but nothing runnable - shouldn't happen
         Logger.warning("No runnable nodes but graph not complete/failed")
         {:noreply, state}
-    end
-  end
-
-  defp requires_checkpoint?(state, node) do
-    case AgentConfig.load(node.agent_config, state.project_path) do
-      {:ok, config} -> config.requires_approval
-      _ -> false
     end
   end
 
@@ -934,17 +919,6 @@ defmodule Orchestrator.PipelineExecutor do
     broadcast_state_change(state, {:rebuild_failed, reason})
 
     {:noreply, new_state}
-  end
-
-  defp capture_node_output(state) do
-    case read_node_output(state.project_path, state.current_node) do
-      {:ok, output} ->
-        Map.put(state.node_outputs, state.current_node, output)
-
-      {:error, _} ->
-        # Node didn't write output - that's okay for some nodes
-        state.node_outputs
-    end
   end
 
   defp capture_worker_output(state, bead_id) do
