@@ -29,14 +29,17 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert Enum.at(args, 7) == "sandbox"
       assert Enum.at(args, 8) == "-w"
       assert Enum.at(args, 9) == "/home/user/project"
-      assert Enum.at(args, 10) == "claude"
-      assert Enum.at(args, 11) == "--input-format"
-      assert Enum.at(args, 12) == "stream-json"
-      assert Enum.at(args, 13) == "--output-format"
+      # Credential persistence workaround volume (docker/for-mac#7827)
+      assert Enum.at(args, 10) == "-v"
+      assert Enum.at(args, 11) == "orchestrator-claude-credentials:/claude-creds-backup"
+      assert Enum.at(args, 12) == "claude"
+      assert Enum.at(args, 13) == "--input-format"
       assert Enum.at(args, 14) == "stream-json"
-      assert Enum.at(args, 15) == "--verbose"
-      assert Enum.at(args, 16) == "-p"
-      assert Enum.at(args, 17) == "Hello world"
+      assert Enum.at(args, 15) == "--output-format"
+      assert Enum.at(args, 16) == "stream-json"
+      assert Enum.at(args, 17) == "--verbose"
+      assert Enum.at(args, 18) == "-p"
+      assert Enum.at(args, 19) == "Hello world"
     end
 
     test "includes resume flag after verbose but before prompt" do
