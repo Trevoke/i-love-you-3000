@@ -66,7 +66,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
        |> assign(:lead_container, lead_container)
        |> assign(:chat_messages, [])
        |> assign(:graph, graph)
-       |> assign(:pipeline_run, graph)
        |> assign(:pipeline_executor, nil)
        |> assign(:pipeline_cost, 0.0)
        |> assign(:node_agents, %{})
@@ -142,7 +141,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
               module={PipelineProgress}
               id="pipeline-progress"
               graph={@graph}
-              run={@pipeline_run}
+              run={@graph}
               items={dag_items(@project_path)}
             />
           </div>
@@ -152,12 +151,12 @@ defmodule OrchestratorWebWeb.DashboardLive do
             <.panel title="" class="h-full">
               <%!-- Header with design doc and cost --%>
               <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
-                <div :if={@pipeline_run && get_design_doc(@pipeline_run)} class="text-gray-100 font-medium">
-                  <a href={"#{@project_path}/#{get_design_doc(@pipeline_run)}"} class="hover:text-cyan-400">
-                    <%= Path.basename(get_design_doc(@pipeline_run)) %>
+                <div :if={@graph && get_design_doc(@graph)} class="text-gray-100 font-medium">
+                  <a href={"#{@project_path}/#{get_design_doc(@graph)}"} class="hover:text-cyan-400">
+                    <%= Path.basename(get_design_doc(@graph)) %>
                   </a>
                 </div>
-                <div :if={@pipeline_run == nil} class="text-gray-400">
+                <div :if={@graph == nil} class="text-gray-400">
                   Activity
                 </div>
                 <div :if={@pipeline_cost > 0} class="text-green-400 font-mono text-sm">
@@ -203,7 +202,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
         project_path={@project_path}
         node_id={@agent_panel_node}
         container_id={@agent_panel_container}
-        status={get_node_status(@pipeline_run, @agent_panel_node)}
+        status={get_node_status(@graph, @agent_panel_node)}
         visible={@agent_panel_open}
       />
 
@@ -309,7 +308,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
          socket
          |> assign(:pipeline_starter_open, false)
          |> assign(:pipeline_executor, pid)
-         |> assign(:pipeline_run, state.graph)
          |> assign(:graph, state.graph)
          |> assign(:pipeline_cost, 0.0)
          |> assign(:activity, [])
@@ -597,10 +595,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
   def handle_info({:pipeline_event, run_id, _event}, socket) do
     case GraphPersistence.load(socket.assigns.project_path, run_id) do
       {:ok, graph} ->
-        {:noreply,
-         socket
-         |> assign(:pipeline_run, graph)
-         |> assign(:graph, graph)}
+        {:noreply, assign(socket, :graph, graph)}
 
       {:error, _} ->
         {:noreply, socket}
@@ -698,30 +693,17 @@ defmodule OrchestratorWebWeb.DashboardLive do
     Map.get(socket.assigns.node_agents, node_id)
   end
 
-  # Get design doc from either ExecutionGraph (template_source) or PipelineRun (design_doc)
+  # Get design doc from ExecutionGraph
   defp get_design_doc(%Orchestrator.ExecutionGraph{template_source: source}), do: source
-  defp get_design_doc(%{design_doc: doc}), do: doc
   defp get_design_doc(_), do: nil
 
   defp get_node_status(nil, _node_id), do: nil
 
-  # Handle ExecutionGraph struct
   defp get_node_status(%Orchestrator.ExecutionGraph{nodes: nodes}, node_id) do
     # Find the node by node_type (template node ID)
     case Enum.find(nodes, fn {_exec_id, node} -> node.node_type == node_id end) do
       {_exec_id, node} -> node.status
       nil -> :pending
-    end
-  end
-
-  # Handle legacy PipelineRun struct (backwards compat)
-  defp get_node_status(run, node_id) do
-    cond do
-      node_id == run.current_node and run.status == :running -> :running
-      node_id == run.current_node and run.status == :failed -> :failed
-      node_id == run.current_node and run.status == :rebuilding -> :rebuilding
-      node_id in run.completed_nodes -> :completed
-      true -> :pending
     end
   end
 end
