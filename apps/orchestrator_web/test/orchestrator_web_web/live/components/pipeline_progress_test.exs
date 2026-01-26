@@ -1,5 +1,7 @@
 defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
-  use OrchestratorWebWeb.ConnCase, async: true
+  # async: false because the "stop confirmation flow integration" tests
+  # modify global Application.put_env which causes race conditions
+  use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
   alias OrchestratorWebWeb.Components.PipelineProgress

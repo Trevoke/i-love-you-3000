@@ -1434,7 +1434,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       GenServer.stop(mock_supervisor)
     end
 
-    test "works with active_nodes when current_agent_id is nil" do
+    test "stops all agents in active_nodes on abort" do
       mock_supervisor = start_mock_supervisor()
 
       graph = ExecutionGraph.new(template_source: "test")
@@ -1465,7 +1465,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         pubsub: nil
       }
 
-      # Abort should work even without current_agent_id
+      # Abort should stop all agents tracked in active_nodes
       {:stop, :normal, final_state} = PipelineExecutor.handle_cast(:abort, state)
 
       assert final_state.status == :failed
@@ -1478,10 +1478,6 @@ defmodule Orchestrator.PipelineExecutorTest do
       GenServer.stop(mock_supervisor)
     end
 
-    # NOTE: Legacy backward-compat tests removed
-    # The following tests were removed because the legacy current_agent_id field was removed:
-    # - "does not double-stop container when both active_nodes and current_agent_id are set"
-    # - "stops legacy current_agent_id when not tracked in active_nodes"
   end
 
   describe "approve_checkpoint/1" do

@@ -1,8 +1,35 @@
 defmodule Orchestrator.PipelineExecutor do
   @moduledoc """
-  Executes a DAG pipeline from a design document.
+  Executes pipelines using a graph-based execution model.
 
-  Spawns agents for each node, handles checkpoints, coordinates fan-out/fan-in.
+  ## Architecture
+
+  The executor uses an `ExecutionGraph` to track pipeline state. This graph:
+  - Starts from a DAG template loaded from the design document
+  - Tracks each node's execution status (pending, running, completed, failed)
+  - Supports dynamic expansion for recovery (e.g., adding image-builder nodes on failure)
+
+  ## Execution Flow
+
+  1. On init, creates an ExecutionGraph from the DAG template
+  2. Finds runnable nodes (pending nodes whose predecessors are complete)
+  3. Spawns agents for runnable nodes, tracking them in `active_nodes`
+  4. On agent completion, marks nodes complete and advances to next runnable nodes
+  5. Handles fan-out (parallel execution) and fan-in (waiting for all branches)
+
+  ## Recovery
+
+  When an agent fails due to a missing tool:
+  1. The failed node is marked in the graph
+  2. A recovery path is added: failed -> image-builder -> retry
+  3. After image rebuild, the retry node re-executes the failed step
+
+  ## State
+
+  Key state fields:
+  - `graph`: The ExecutionGraph tracking all nodes and their states
+  - `active_nodes`: Map of currently executing nodes to their container IDs
+  - `status`: Overall pipeline status derived from the graph
   """
 
   use GenServer
@@ -27,7 +54,7 @@ defmodule Orchestrator.PipelineExecutor do
     worker_outputs: %{},
     active_workers: %{},
     pending_beads: [],
-    completed_beads: []   # Tracks completed beads during fan-out (renamed from completed_nodes)
+    completed_beads: []   # Tracks completed beads during fan-out
   ]
 
   # Client API
@@ -272,13 +299,15 @@ defmodule Orchestrator.PipelineExecutor do
 
   @impl true
   def handle_call(:get_state, _from, state) do
-    # Derive current_node from graph for backward compatibility with tests/UI
+    # Derive current_node and completed_nodes from graph for backward compatibility with tests/UI
     current_node = derive_current_node(state)
+    completed_nodes = derive_completed_nodes(state)
 
     public_state = %{
       run_id: state.run_id,
       design_doc: state.design_doc,
       current_node: current_node,
+      completed_nodes: completed_nodes,
       status: state.status,
       max_workers: state.max_workers,
       node_outputs: state.node_outputs,
@@ -303,6 +332,17 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   defp derive_current_node(_state), do: nil
+
+  # Derives the list of completed node types from the graph (for backward compat)
+  defp derive_completed_nodes(%{graph: graph}) when not is_nil(graph) do
+    graph.nodes
+    |> Map.values()
+    |> Enum.filter(fn node -> node.status == :completed end)
+    |> Enum.map(fn node -> node.node_type end)
+    |> Enum.uniq()
+  end
+
+  defp derive_completed_nodes(_state), do: []
 
   @impl true
   def handle_cast(:approve_checkpoint, %{status: :paused} = state) do
