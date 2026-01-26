@@ -22,6 +22,15 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
   end
 
+  describe "build_with_retry/4 integration" do
+    test "verify_image is callable and build loop structure exists" do
+      # Verify the required functions exist for the build loop
+      assert function_exported?(ProjectImageBuilder, :verify_image, 2)
+      assert function_exported?(ProjectImageBuilder, :format_verification_failures, 1)
+      assert function_exported?(ProjectImageBuilder, :build_with_retry, 4)
+    end
+  end
+
   describe "spawn_and_wait_for_agent/3" do
     setup %{project_path: project_path} do
       # Start a supervisor with MockRunner for testing
@@ -159,7 +168,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
       assert String.contains?(prompt, "import subprocess")
     end
 
-    test "includes previous error when present", %{project_path: project_path} do
+    test "includes previous feedback when present", %{project_path: project_path} do
       context = %{
         requirements: "",
         claude_md: "",
@@ -168,11 +177,11 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         hook_scripts: %{}
       }
 
-      error = "E: Package 'emacs' has no installation candidate"
+      feedback = "E: Package 'emacs' has no installation candidate"
 
-      prompt = ProjectImageBuilder.build_prompt(project_path, context, error)
+      prompt = ProjectImageBuilder.build_prompt(project_path, context, feedback)
 
-      assert String.contains?(prompt, "## Previous Error")
+      assert String.contains?(prompt, "## Previous Feedback")
       assert String.contains?(prompt, "E: Package 'emacs' has no installation candidate")
     end
   end

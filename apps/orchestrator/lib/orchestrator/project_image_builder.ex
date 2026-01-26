@@ -56,23 +56,34 @@ defmodule Orchestrator.ProjectImageBuilder do
     do_build_loop(supervisor, project_path, project_name, max_retries, nil)
   end
 
-  defp do_build_loop(_supervisor, _project_path, _project_name, 0, last_error) do
+  defp do_build_loop(_supervisor, _project_path, _project_name, 0, last_feedback) do
     Logger.error("Project image build failed after max retries")
-    {:error, {:max_retries_exceeded, last_error}}
+    {:error, {:max_retries_exceeded, last_feedback}}
   end
 
-  defp do_build_loop(supervisor, project_path, project_name, retries_left, previous_error) do
+  defp do_build_loop(supervisor, project_path, project_name, retries_left, previous_feedback) do
     # Step 1: Gather context and build prompt
     context = gather_context(project_path)
-    prompt = build_prompt(project_path, context, previous_error)
+    prompt = build_prompt(project_path, context, previous_feedback)
 
     case spawn_and_wait_for_agent(supervisor, project_path, prompt) do
       :ok ->
         # Step 2: Try to build the image
         case ImageManager.build_project_image(project_path, project_name) do
           :ok ->
-            Logger.info("Project image built successfully")
-            :ok
+            # Step 3: Verify tools from manifest
+            image_name = ImageManager.project_image_name(project_name)
+
+            case verify_image(image_name, project_path) do
+              :ok ->
+                Logger.info("Project image built and verified successfully")
+                :ok
+
+              {:error, {:verification_failed, failures}} ->
+                Logger.warning("Verification failed, #{retries_left - 1} retries remaining")
+                feedback = format_verification_failures(failures)
+                do_build_loop(supervisor, project_path, project_name, retries_left - 1, feedback)
+            end
 
           {:error, {:build_failed, _exit_code, output}} ->
             Logger.warning("Build failed, #{retries_left - 1} retries remaining")
@@ -91,14 +102,14 @@ defmodule Orchestrator.ProjectImageBuilder do
   Builds the prompt for the image builder agent with rich context.
   """
   @spec build_prompt(String.t(), map(), String.t() | nil) :: String.t()
-  def build_prompt(project_path, context, previous_error) do
+  def build_prompt(project_path, context, previous_feedback) do
     sections = [
       "You are a Docker image builder. Create a Dockerfile for this project.",
       "",
       build_project_context_section(context),
       build_requirements_section(context),
       build_hooks_section(context),
-      build_previous_error_section(previous_error),
+      build_previous_feedback_section(previous_feedback),
       """
       ## Instructions
       1. Analyze all inputs to identify required tools and runtimes
@@ -183,14 +194,14 @@ defmodule Orchestrator.ProjectImageBuilder do
     Enum.join(parts, "\n\n")
   end
 
-  defp build_previous_error_section(nil), do: ""
+  defp build_previous_feedback_section(nil), do: ""
 
-  defp build_previous_error_section(error) do
+  defp build_previous_feedback_section(feedback) do
     """
-    ## Previous Error
+    ## Previous Feedback
     The last build attempt FAILED with:
     ```
-    #{error}
+    #{feedback}
     ```
     Fix the Dockerfile to resolve this error.
     """
