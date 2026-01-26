@@ -6,15 +6,15 @@ defmodule Orchestrator.Sandbox.PortRunner do
 
   ## Prerequisites
 
-  Before using this runner, authenticate once per project:
+  Authenticate Claude on the host machine first:
 
-      docker sandbox run -w /path/to/project claude /login
+      claude /login
 
-  This stores credentials in the sandbox that persist across sessions.
+  This stores credentials on the host that are shared with all sandboxes.
 
   ## Example command
 
-      docker sandbox run --credentials sandbox -w /path claude --output-format stream-json --verbose -p "prompt"
+      docker sandbox run --credentials host -w /path claude --output-format stream-json --verbose -p "prompt"
   """
 
   @behaviour Orchestrator.Sandbox.Runner
@@ -159,7 +159,7 @@ defmodule Orchestrator.Sandbox.PortRunner do
   @spec build_command(map()) :: {String.t(), [String.t()]}
   def build_command(opts) do
     # Sandbox options (before "claude")
-    # Uses "sandbox" credentials - user must run `/login` once per project first
+    # Uses "host" credentials - user must run `claude /login` on host machine first
     template = opts[:image] || @default_template
 
     # Generate unique sandbox name to prevent reusing old sandboxes with different templates
@@ -174,7 +174,7 @@ defmodule Orchestrator.Sandbox.PortRunner do
       "--template",
       template,
       "--credentials",
-      "sandbox",
+      "host",
       "-w",
       opts.codebase_path,
       # Workaround for docker/for-mac#7827: mount persistent volume for credential backup

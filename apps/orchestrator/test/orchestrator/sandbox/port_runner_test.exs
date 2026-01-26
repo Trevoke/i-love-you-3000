@@ -26,7 +26,7 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert Enum.at(args, 4) == "--template"
       assert Enum.at(args, 5) == "orchestrator-agent"
       assert Enum.at(args, 6) == "--credentials"
-      assert Enum.at(args, 7) == "sandbox"
+      assert Enum.at(args, 7) == "host"
       assert Enum.at(args, 8) == "-w"
       assert Enum.at(args, 9) == "/home/user/project"
       # Credential persistence workaround volume (docker/for-mac#7827)
