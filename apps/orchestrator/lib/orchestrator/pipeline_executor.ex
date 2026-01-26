@@ -558,13 +558,6 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  # Legacy handler for agent_stopped when not using graph-based execution
-  @impl true
-  def handle_info({:agent_stopped, container_id}, state)
-      when container_id == state.current_agent_id do
-    handle_agent_stopped_legacy(state)
-  end
-
   @impl true
   def handle_info({:agent_stopped, _container_id}, state) do
     # Ignore stopped events for agents we're not tracking
