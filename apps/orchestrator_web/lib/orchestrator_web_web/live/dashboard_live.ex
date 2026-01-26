@@ -80,11 +80,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
     Path.expand("#{base}/#{name}")
   end
 
-  defp dag_items(project_path) do
-    dag = Orchestrator.DAG.load(project_path)
-    Orchestrator.DAG.list_items(dag)
-  end
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -141,8 +136,6 @@ defmodule OrchestratorWebWeb.DashboardLive do
               module={PipelineProgress}
               id="pipeline-progress"
               graph={@graph}
-              run={@graph}
-              items={dag_items(@project_path)}
             />
           </div>
 
