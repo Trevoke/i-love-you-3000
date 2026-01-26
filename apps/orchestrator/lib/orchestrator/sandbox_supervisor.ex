@@ -516,15 +516,25 @@ defmodule Orchestrator.SandboxSupervisor do
     criteria = Keyword.fetch!(opts, :acceptance_criteria)
 
     """
-    You are an image builder agent. Your task is to update the project's Docker image.
+    You are an image builder agent. Your task is to update the project's Dockerfile.
 
     Acceptance criteria: #{criteria}
 
-    Steps:
-    1. Analyze what tools are needed
-    2. Update or create docker/orchestrator/Dockerfile
-    3. Build the image
-    4. Verify the acceptance criteria can be met
+    ## Instructions
+
+    1. Analyze what tools are needed based on the acceptance criteria
+    2. Update or create .i-love-you-3000/Dockerfile (FROM orchestrator-agent)
+    3. Write .i-love-you-3000/manifest.json listing tools with verify commands:
+       ```json
+       {
+         "tools": [
+           {"name": "tool-name", "verify": "tool-name --version"}
+         ]
+       }
+       ```
+    4. Exit when done
+
+    DO NOT attempt to build or test the image - the orchestrator handles that.
     """
   end
 

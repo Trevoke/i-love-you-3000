@@ -198,6 +198,36 @@ defmodule Orchestrator.SandboxSupervisorTest do
   end
 
   describe "spawn_image_builder/2" do
+    @tag :tmp_dir
+    test "image builder prompt does not mention building or verifying the image", %{
+      supervisor: sup,
+      tmp_dir: tmp_dir
+    } do
+      project_path = Path.join(tmp_dir, "test-project")
+      File.mkdir_p!(project_path)
+
+      {:ok, container} =
+        SandboxSupervisor.spawn_image_builder(
+          sup,
+          project_id: "test-proj",
+          codebase_path: project_path,
+          acceptance_criteria: "Install bd CLI tool"
+        )
+
+      opts = get_runner_opts_for_container(sup, container.id)
+      prompt = opts[:prompt]
+
+      # Should NOT contain instructions to build or verify
+      refute String.contains?(prompt, "Build the image"),
+        "Prompt should not tell agent to build the image"
+      refute String.contains?(prompt, "Verify the acceptance"),
+        "Prompt should not tell agent to verify"
+
+      # SHOULD contain instructions about manifest
+      assert String.contains?(prompt, "manifest.json"),
+        "Prompt should mention manifest.json"
+    end
+
     test "spawns an image builder container", %{supervisor: sup} do
       assert {:ok, container} =
                SandboxSupervisor.spawn_image_builder(
