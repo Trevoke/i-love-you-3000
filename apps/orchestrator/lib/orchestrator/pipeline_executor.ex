@@ -351,21 +351,6 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @impl true
-  def handle_info(:start_current_node, state) do
-    case start_node(state, state.current_node) do
-      {:ok, agent_id} ->
-        {:noreply, %{state | current_agent_id: agent_id}}
-
-      {:error, reason} ->
-        Logger.error("Failed to start node #{state.current_node}: #{inspect(reason)}")
-        new_graph = maybe_mark_failed(state.graph, state.current_node, reason)
-        if new_graph, do: :ok = GraphPersistence.save(state.project_path, new_graph)
-        broadcast_state_change(state, {:node_failed, state.current_node, reason})
-        {:noreply, %{state | graph: new_graph || state.graph, status: :failed}}
-    end
-  end
-
-  @impl true
   def handle_info(:start_next_runnable, state) do
     case ExecutionGraph.next_runnable(state.graph) do
       [] ->
@@ -402,26 +387,6 @@ defmodule Orchestrator.PipelineExecutor do
             broadcast_state_change(state, {:node_failed, node.id, node.node_type, reason})
             {:noreply, %{state | graph: new_graph, status: :failed}}
         end
-    end
-  end
-
-  @impl true
-  def handle_info(:advance_to_next_node, state) do
-    next_node = find_next_node(state.dag, state.current_node)
-
-    if next_node do
-      completed = [state.current_node | state.completed_nodes]
-      state = %{state | current_node: next_node.id, completed_nodes: completed}
-
-      send(self(), :start_current_node)
-      {:noreply, state}
-    else
-      # Pipeline complete
-      completed = [state.current_node | state.completed_nodes]
-
-      :ok = GraphPersistence.save(state.project_path, state.graph)
-      broadcast_state_change(state, :completed)
-      {:noreply, %{state | status: :completed, current_node: nil, completed_nodes: completed}}
     end
   end
 
@@ -567,7 +532,7 @@ defmodule Orchestrator.PipelineExecutor do
                   # Treat as success - capture output and advance
                   node_outputs = Map.put(state.node_outputs, state.current_node, output)
                   new_state = %{state | node_outputs: node_outputs}
-                  send(self(), :advance_to_next_node)
+                  send(self(), :start_next_runnable)
                   {:noreply, new_state}
 
                 _ ->
@@ -757,13 +722,8 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  # Helper to advance using graph-based or legacy mode
-  defp advance_to_next(%{graph: graph} = _state) when graph != nil do
-    send(self(), :start_next_runnable)
-  end
-
   defp advance_to_next(_state) do
-    send(self(), :advance_to_next_node)
+    send(self(), :start_next_runnable)
   end
 
   defp spawn_bead_workers(state, bead_ids) do
