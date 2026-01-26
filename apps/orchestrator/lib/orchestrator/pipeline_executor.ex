@@ -534,6 +534,115 @@ defmodule Orchestrator.PipelineExecutor do
     {:noreply, state}
   end
 
+  # Handle agent stopped event - agent exited without sending a result message
+  # This happens when the agent writes to output file and exits (e.g., missing_tool protocol)
+  @impl true
+  def handle_info({:agent_stopped, container_id}, %{active_nodes: active_nodes} = state)
+      when map_size(active_nodes) > 0 do
+    # Graph-based execution: check if this container is in active_nodes
+    case find_exec_node_by_container(active_nodes, container_id) do
+      {:ok, exec_node_id} ->
+        Logger.info("Agent stopped for graph node #{exec_node_id}, checking output file")
+        node = ExecutionGraph.get_node(state.graph, exec_node_id)
+
+        # Read output file to check for missing_tool or success
+        case read_node_output(state.project_path, node.node_type) do
+          {:ok, output} ->
+            case detect_missing_tool(output) do
+              {:missing_tool, tool, context} = missing_info ->
+                Logger.warning("Agent reported missing tool in output: #{tool}")
+
+                # Mark node as failed with missing_tool error
+                new_graph = ExecutionGraph.mark_failed(state.graph, exec_node_id, missing_info)
+                new_graph = ExecutionGraph.add_recovery_path(new_graph, exec_node_id, :missing_tool)
+
+                # Remove from active_nodes
+                new_active = Map.delete(state.active_nodes, exec_node_id)
+
+                # Persist and trigger rebuild
+                :ok = GraphPersistence.save(state.project_path, new_graph)
+                handle_missing_tool(state, missing_info)
+                start_graph_image_rebuild(%{state | graph: new_graph, active_nodes: new_active}, exec_node_id, tool, context)
+
+              nil ->
+                # Check if output indicates success
+                if output["status"] == "success" do
+                  # Treat as successful completion
+                  handle_graph_node_completion(state, container_id)
+                else
+                  # Unknown failure - mark as failed
+                  Logger.warning("Agent stopped without result message or missing_tool, marking as failed")
+                  new_graph = ExecutionGraph.mark_failed(state.graph, exec_node_id, {:error, :agent_stopped_unexpectedly})
+                  new_active = Map.delete(state.active_nodes, exec_node_id)
+                  :ok = GraphPersistence.save(state.project_path, new_graph)
+
+                  broadcast_state_change(%{state | graph: new_graph}, :node_failed)
+                  {:noreply, %{state | graph: new_graph, active_nodes: new_active, status: :failed}}
+                end
+            end
+
+          {:error, _} ->
+            # No output file - treat as failure
+            Logger.warning("Agent stopped with no output file, marking as failed")
+            new_graph = ExecutionGraph.mark_failed(state.graph, exec_node_id, {:error, :no_output})
+            new_active = Map.delete(state.active_nodes, exec_node_id)
+            :ok = GraphPersistence.save(state.project_path, new_graph)
+
+            broadcast_state_change(%{state | graph: new_graph}, :node_failed)
+            {:noreply, %{state | graph: new_graph, active_nodes: new_active, status: :failed}}
+        end
+
+      :error ->
+        # Not in active_nodes - check legacy current_agent_id
+        if container_id == state.current_agent_id do
+          handle_agent_stopped_legacy(state)
+        else
+          {:noreply, state}
+        end
+    end
+  end
+
+  # Legacy handler for agent_stopped when not using graph-based execution
+  @impl true
+  def handle_info({:agent_stopped, container_id}, state)
+      when container_id == state.current_agent_id do
+    handle_agent_stopped_legacy(state)
+  end
+
+  @impl true
+  def handle_info({:agent_stopped, _container_id}, state) do
+    # Ignore stopped events for agents we're not tracking
+    {:noreply, state}
+  end
+
+  defp handle_agent_stopped_legacy(state) do
+    Logger.info("Agent stopped (legacy mode), checking output file for #{state.current_node}")
+
+    case check_for_missing_tool_on_failure(state) do
+      {:missing_tool, tool, context} = missing_info ->
+        Logger.warning("Agent failed due to missing tool: #{tool}")
+        handle_missing_tool(state, missing_info)
+        start_image_rebuild(state, tool, context)
+
+      nil ->
+        # Check if output indicates success
+        case read_node_output(state.project_path, state.current_node) do
+          {:ok, %{"status" => "success"} = output} ->
+            # Treat as success - capture output and advance
+            node_outputs = Map.put(state.node_outputs, state.current_node, output)
+            new_state = %{state | node_outputs: node_outputs}
+            send(self(), :advance_to_next_node)
+            {:noreply, new_state}
+
+          _ ->
+            # Unknown failure
+            Logger.warning("Agent stopped unexpectedly without result or missing_tool")
+            broadcast_state_change(state, :node_failed)
+            {:noreply, %{state | status: :failed}}
+        end
+    end
+  end
+
   # Handle Task completion for image rebuild
   @impl true
   def handle_info({ref, result}, %{rebuild_task: %Task{ref: task_ref}} = state)
