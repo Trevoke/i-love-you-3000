@@ -258,6 +258,25 @@ defmodule Orchestrator.ProjectImageBuilder do
   end
 
   @doc """
+  Verifies a single tool is available in the given image.
+
+  Runs the tool's verify command in a throwaway container.
+
+  Returns:
+  - :ok if command exits with code 0
+  - {:error, {name, command, output}} if command fails
+  """
+  @spec verify_tool(String.t(), map()) :: :ok | {:error, {String.t(), String.t(), String.t()}}
+  def verify_tool(image_name, %{"name" => name, "verify" => command}) do
+    case System.cmd("docker", ["run", "--rm", image_name, "sh", "-c", command],
+           stderr_to_stdout: true
+         ) do
+      {_output, 0} -> :ok
+      {output, _exit_code} -> {:error, {name, command, output}}
+    end
+  end
+
+  @doc """
   Reads and parses the manifest.json file from a project.
 
   Returns:

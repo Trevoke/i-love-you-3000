@@ -231,6 +231,26 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
   end
 
+  describe "verify_tool/2" do
+    @tag :docker
+    test "returns :ok when verify command succeeds" do
+      # Use alpine image which is small; use 'true' which always exits 0
+      tool = %{"name" => "true", "verify" => "true"}
+
+      assert :ok = ProjectImageBuilder.verify_tool("alpine:latest", tool)
+    end
+
+    @tag :docker
+    test "returns error tuple when verify command fails" do
+      tool = %{"name" => "nonexistent", "verify" => "nonexistent --version"}
+
+      assert {:error, {"nonexistent", "nonexistent --version", output}} =
+               ProjectImageBuilder.verify_tool("alpine:latest", tool)
+
+      assert String.contains?(output, "not found")
+    end
+  end
+
   describe "read_manifest/1" do
     test "reads and parses manifest.json", %{project_path: project_path} do
       manifest = %{
