@@ -460,51 +460,6 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  # Legacy handler - kept for backward compatibility
-  # Will be removed once graph-based execution is fully migrated
-  @impl true
-  def handle_info(
-        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
-        state
-      )
-      when agent_id == state.current_agent_id do
-    # Agent completed successfully - capture output
-    node_outputs = capture_node_output(state)
-    state = %{state | node_outputs: node_outputs}
-
-    # Check if the output indicates a missing tool (agent followed Missing Tool Protocol)
-    current_output = Map.get(node_outputs, state.current_node, %{})
-
-    case detect_missing_tool(current_output) do
-      {:missing_tool, tool, context} = missing_info ->
-        # Agent reported missing tool - trigger rebuild
-        Logger.warning("Agent reported missing tool in output: #{tool}")
-        handle_missing_tool(state, missing_info)
-        start_image_rebuild(state, tool, context)
-
-      nil ->
-        # Continue with fan-out/checkpoint/advance logic
-        node = find_node(state.dag, state.current_node)
-        edge = find_edge_from(state.dag, state.current_node)
-
-        cond do
-          # Check if this is a fan-out point
-          edge && edge.fan_out ->
-            handle_fan_out(state)
-
-          # Check if checkpoint required
-          requires_checkpoint?(state, node) ->
-            broadcast_state_change(state, :awaiting_approval)
-            {:noreply, %{state | status: :paused}}
-
-          # Auto-advance
-          true ->
-            send(self(), :advance_to_next_node)
-            {:noreply, state}
-        end
-    end
-  end
-
   # Graph-based failure handler - matches when container is in active_nodes
   # This handler is placed BEFORE the legacy current_agent_id handler
   @impl true
