@@ -164,10 +164,26 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   end
 
   @impl true
-  def handle_event("start_run", %{"doc" => _doc}, socket) do
-    # Placeholder - will implement in Task 8
-    # For now, just redirect to project dashboard (which will become run detail)
-    {:noreply, socket}
+  def handle_event("start_run", %{"doc" => doc}, socket) do
+    project_path = socket.assigns.project_path
+    project_name = socket.assigns.project_name
+
+    case Orchestrator.PipelineExecutor.start_link(
+           project_path: project_path,
+           design_doc: doc,
+           max_workers: 3,
+           supervisor: Orchestrator.SandboxSupervisor,
+           pubsub: OrchestratorWeb.PubSub
+         ) do
+      {:ok, pid} ->
+        state = Orchestrator.PipelineExecutor.get_state(pid)
+        run_id = state.graph.id
+
+        {:noreply, push_navigate(socket, to: "/projects/#{project_name}/runs/#{run_id}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to start pipeline: #{inspect(reason)}")}
+    end
   end
 
   @impl true

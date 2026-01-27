@@ -125,4 +125,30 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       refute html =~ "run-oldpipel"
     end
   end
+
+  describe "start run" do
+    test "clicking Run button starts pipeline and redirects to detail", %{conn: conn, project_path: project_path} do
+      # Create design doc
+      File.write!(Path.join(project_path, "docs/plans/start-test-design.md"), "# Test")
+
+      # Create dag.json with at least one node
+      dag_content = Jason.encode!(%{
+        "nodes" => [%{"id" => "write-plan", "agent_config" => "write-plan"}],
+        "edges" => []
+      })
+      File.write!(Path.join(project_path, ".i-love-you-3000/dag.json"), dag_content)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+
+      # Expand the section first so the Run button is visible
+      view |> element("[phx-click='toggle_section'][phx-value-doc='docs/plans/start-test-design.md']") |> render_click()
+
+      # Click Run button - this should redirect
+      result = view |> element("button[phx-click='start_run'][phx-value-doc='docs/plans/start-test-design.md']") |> render_click()
+
+      # Should redirect to a runs URL (push_navigate returns live_redirect)
+      assert {:error, {:live_redirect, %{to: path}}} = result
+      assert path =~ ~r"/projects/test-project/runs/run-"
+    end
+  end
 end
