@@ -1480,6 +1480,31 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   end
 
+  describe "commit_sha capture" do
+    test "captures HEAD SHA when starting pipeline", %{project_path: project_path} do
+      # Initialize a git repo in the test project
+      System.cmd("git", ["init"], cd: project_path)
+      System.cmd("git", ["config", "user.email", "test@test.com"], cd: project_path)
+      System.cmd("git", ["config", "user.name", "Test"], cd: project_path)
+      File.write!(Path.join(project_path, "test.txt"), "test")
+      System.cmd("git", ["add", "."], cd: project_path)
+      System.cmd("git", ["commit", "-m", "initial"], cd: project_path)
+
+      # Get the actual HEAD SHA
+      {expected_sha, 0} = System.cmd("git", ["rev-parse", "HEAD"], cd: project_path)
+      expected_sha = String.trim(expected_sha)
+
+      {:ok, pid} = PipelineExecutor.start_link(
+        project_path: project_path,
+        design_doc: "docs/plans/test-design.md"
+      )
+
+      state = PipelineExecutor.get_state(pid)
+
+      assert state.graph.commit_sha == expected_sha
+    end
+  end
+
   describe "approve_checkpoint/1" do
     alias Orchestrator.ExecutionGraph
 

@@ -262,9 +262,15 @@ defmodule Orchestrator.PipelineExecutor do
     supervisor = Keyword.get(opts, :supervisor, SandboxSupervisor)
     pubsub = Keyword.get(opts, :pubsub)
 
+    # Capture current HEAD SHA
+    commit_sha = get_head_sha(project_path)
+
     # Load DAG template and create ExecutionGraph
     dag = Orchestrator.DAG.load(project_path)
-    graph = ExecutionGraph.from_template(dag, template_source: design_doc)
+    graph = ExecutionGraph.from_template(dag,
+      template_source: design_doc,
+      commit_sha: commit_sha
+    )
 
     # Ensure runs directory exists and persist initial graph state
     runs_dir = Path.join([project_path, ".i-love-you-3000", "runs"])
@@ -989,6 +995,13 @@ defmodule Orchestrator.PipelineExecutor do
     }
 
     {:noreply, new_state}
+  end
+
+  defp get_head_sha(project_path) do
+    case System.cmd("git", ["rev-parse", "HEAD"], cd: project_path, stderr_to_stdout: true) do
+      {sha, 0} -> String.trim(sha)
+      _ -> nil
+    end
   end
 
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok
