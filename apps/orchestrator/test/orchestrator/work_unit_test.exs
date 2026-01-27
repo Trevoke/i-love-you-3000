@@ -76,4 +76,35 @@ defmodule Orchestrator.WorkUnitTest do
       assert reset.current_node == "worker"
     end
   end
+
+  describe "serialization" do
+    test "to_map/1 serializes work unit" do
+      unit = WorkUnit.new("u1", %{path: "a.md"}, "worker")
+      |> WorkUnit.start("container-1")
+
+      map = WorkUnit.to_map(unit)
+
+      assert map["id"] == "u1"
+      assert map["data"] == %{"path" => "a.md"}
+      assert map["current_node"] == "worker"
+      assert map["status"] == "running"
+      assert map["container_id"] == "container-1"
+    end
+
+    test "from_map/1 deserializes work unit" do
+      map = %{
+        "id" => "u1",
+        "data" => %{"path" => "a.md"},
+        "current_node" => "worker",
+        "status" => "running",
+        "container_id" => "c1"
+      }
+
+      unit = WorkUnit.from_map(map)
+
+      assert unit.id == "u1"
+      assert unit.status == :running
+      assert unit.container_id == "c1"
+    end
+  end
 end

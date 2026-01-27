@@ -238,4 +238,40 @@ defmodule Orchestrator.ParallelGroupTest do
       assert hd(at_review).id == "u1"
     end
   end
+
+  describe "serialization" do
+    test "to_map/1 serializes parallel group" do
+      group = ParallelGroup.new("pg1", "worker", "finish", 3)
+      |> ParallelGroup.add_units([%{id: "u1", data: %{}}])
+
+      map = ParallelGroup.to_map(group)
+
+      assert map["id"] == "pg1"
+      assert map["max_concurrency"] == 3
+      assert map_size(map["work_units"]) == 1
+    end
+
+    test "from_map/1 deserializes parallel group" do
+      map = %{
+        "id" => "pg1",
+        "entry_node" => "worker",
+        "exit_node" => "finish",
+        "max_concurrency" => 2,
+        "work_units" => %{
+          "u1" => %{
+            "id" => "u1",
+            "data" => %{},
+            "current_node" => "worker",
+            "status" => "pending"
+          }
+        }
+      }
+
+      group = ParallelGroup.from_map(map)
+
+      assert group.id == "pg1"
+      assert group.max_concurrency == 2
+      assert group.work_units["u1"].status == :pending
+    end
+  end
 end

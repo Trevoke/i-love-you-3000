@@ -152,4 +152,35 @@ defmodule Orchestrator.ParallelGroup do
       unit -> %{group | work_units: Map.put(group.work_units, unit_id, fun.(unit))}
     end
   end
+
+  @doc "Serializes to map for persistence"
+  @spec to_map(t()) :: map()
+  def to_map(%__MODULE__{} = group) do
+    %{
+      "id" => group.id,
+      "entry_node" => group.entry_node,
+      "exit_node" => group.exit_node,
+      "max_concurrency" => group.max_concurrency,
+      "work_units" => group.work_units
+      |> Enum.map(fn {id, unit} -> {id, WorkUnit.to_map(unit)} end)
+      |> Map.new()
+    }
+  end
+
+  @doc "Deserializes from map"
+  @spec from_map(map()) :: t()
+  def from_map(map) do
+    work_units =
+      (map["work_units"] || %{})
+      |> Enum.map(fn {id, unit_map} -> {id, WorkUnit.from_map(unit_map)} end)
+      |> Map.new()
+
+    %__MODULE__{
+      id: map["id"],
+      entry_node: map["entry_node"],
+      exit_node: map["exit_node"],
+      max_concurrency: map["max_concurrency"],
+      work_units: work_units
+    }
+  end
 end

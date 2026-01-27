@@ -73,4 +73,44 @@ defmodule Orchestrator.WorkUnit do
   def reset_for_retry(%__MODULE__{status: :failed} = unit) do
     %{unit | status: :pending, error: nil, container_id: nil}
   end
+
+  @doc "Serializes to map for persistence"
+  @spec to_map(t()) :: map()
+  def to_map(%__MODULE__{} = unit) do
+    %{
+      "id" => unit.id,
+      "data" => stringify_keys(unit.data),
+      "current_node" => unit.current_node,
+      "status" => Atom.to_string(unit.status),
+      "container_id" => unit.container_id,
+      "started_at" => datetime_to_string(unit.started_at),
+      "completed_at" => datetime_to_string(unit.completed_at),
+      "error" => unit.error
+    }
+  end
+
+  @doc "Deserializes from map"
+  @spec from_map(map()) :: t()
+  def from_map(map) do
+    %__MODULE__{
+      id: map["id"],
+      data: map["data"] || %{},
+      current_node: map["current_node"],
+      status: String.to_existing_atom(map["status"]),
+      container_id: map["container_id"],
+      started_at: string_to_datetime(map["started_at"]),
+      completed_at: string_to_datetime(map["completed_at"]),
+      error: map["error"]
+    }
+  end
+
+  defp stringify_keys(map) when is_map(map) do
+    Map.new(map, fn {k, v} -> {to_string(k), v} end)
+  end
+
+  defp datetime_to_string(nil), do: nil
+  defp datetime_to_string(dt), do: DateTime.to_iso8601(dt)
+
+  defp string_to_datetime(nil), do: nil
+  defp string_to_datetime(s), do: DateTime.from_iso8601(s) |> elem(1)
 end
