@@ -19,6 +19,36 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     {:ok, project_path: project_dir}
   end
 
+  describe "loading persisted run" do
+    test "loads and displays a completed run from disk", %{conn: conn, project_path: project_path} do
+      # Create a completed graph (no executor running)
+      node = %ExecutionGraph.Node{
+        id: "exec-completed",
+        node_type: "write-plan",
+        status: :completed,
+        completed_at: DateTime.utc_now()
+      }
+
+      graph = %ExecutionGraph{
+        id: "run-completed12345",
+        template_source: "docs/plans/test-design.md",
+        commit_sha: "abc123def",
+        started_at: DateTime.add(DateTime.utc_now(), -3600),
+        nodes: %{node.id => node},
+        edges: [],
+        root_node: node.id
+      }
+
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, _view, html} = live(conn, "/projects/test-project/runs/run-completed12345")
+
+      assert html =~ "write-plan"
+      assert html =~ "abc123d"
+      assert html =~ "Back to pipelines"
+    end
+  end
+
   describe "mount" do
     test "renders detail view with run info", %{conn: conn, project_path: project_path} do
       # Create a graph first
