@@ -18,7 +18,7 @@ defmodule OrchestratorWebWeb.Router do
     pipe_through :browser
 
     live "/", ProjectPickerLive, :index
-    live "/projects/:project_name", DashboardLive, :index
+    live "/projects/:project_name", PipelineListLive, :index
     live "/projects/:project_name/settings", Settings.ProjectSettingsLive, :index
     live "/projects/:project_name/settings/agents", Settings.AgentsLive, :index
   end
