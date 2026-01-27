@@ -97,7 +97,9 @@
       "Bash(docker image inspect:*)",
       "Bash(wait)",
       "Bash(docker history:*)",
-      "Bash(docker volume:*)"
+      "Bash(docker volume:*)",
+      "Bash(npm test:*)",
+      "Bash(git log:*)"
     ]
   },
   "enabledMcpjsonServers": [

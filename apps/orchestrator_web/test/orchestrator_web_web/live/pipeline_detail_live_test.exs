@@ -1,5 +1,6 @@
 defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
-  use OrchestratorWebWeb.ConnCase, async: true
+  # async: false because test modifies global Application.put_env(:projects_base_path)
+  use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
   alias Orchestrator.ExecutionGraph

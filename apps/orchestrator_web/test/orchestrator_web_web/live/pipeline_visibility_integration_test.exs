@@ -3,7 +3,8 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
   Integration test for the pipeline visibility workflow:
   list view -> detail view -> back to list
   """
-  use OrchestratorWebWeb.ConnCase, async: true
+  # async: false because test modifies global Application.put_env(:projects_base_path)
+  use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
   alias Orchestrator.ExecutionGraph
