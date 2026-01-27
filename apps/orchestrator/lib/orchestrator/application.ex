@@ -10,6 +10,7 @@ defmodule Orchestrator.Application do
 
     children = [
       {Registry, keys: :unique, name: Orchestrator.ProjectRegistry},
+      {Registry, keys: :unique, name: Orchestrator.PipelineRegistry},
       {Orchestrator.SandboxSupervisor,
        name: Orchestrator.SandboxSupervisor, runner: runner, pubsub: pubsub},
       {DynamicSupervisor, name: Orchestrator.ProjectsSupervisor, strategy: :one_for_one}
