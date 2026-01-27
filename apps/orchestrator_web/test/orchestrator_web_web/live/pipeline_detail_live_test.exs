@@ -1,4 +1,4 @@
-defmodule OrchestratorWebWeb.DashboardLiveTest do
+defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
   use OrchestratorWebWeb.ConnCase, async: true
   import Phoenix.LiveViewTest
 
@@ -6,7 +6,7 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   setup do
-    test_base_dir = System.tmp_dir!() |> Path.join("dashboard_test_#{:rand.uniform(100_000)}")
+    test_base_dir = System.tmp_dir!() |> Path.join("pipeline_detail_test_#{:rand.uniform(100_000)}")
     project_dir = Path.join(test_base_dir, "test-project")
 
     File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
@@ -16,22 +16,28 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
     on_exit(fn -> File.rm_rf(test_base_dir) end)
 
-    :ok
+    {:ok, project_path: project_dir}
   end
 
   describe "mount" do
-    test "renders dashboard with project name", %{conn: conn} do
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+    test "renders detail view with run info", %{conn: conn, project_path: project_path} do
+      # Create a graph first
+      graph = %ExecutionGraph{
+        id: "run-detailtest12345",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, _view, html} = live(conn, "/projects/test-project/runs/run-detailtest12345")
       assert html =~ "test-project"
       assert html =~ "Pipeline Progress"
-      assert html =~ "Activity"
+      assert html =~ "Back to pipelines"
     end
 
-    test "restores active pipeline run on mount", %{conn: conn} do
-      # Create an active execution graph
-      project_path = Application.get_env(:orchestrator_web, :projects_base_path)
-                     |> Path.join("test-project")
-
+    test "restores pipeline run on mount", %{conn: conn, project_path: project_path} do
       # Create a simple graph with a running node
       node = %ExecutionGraph.Node{
         id: "exec-test-mount",
@@ -51,64 +57,36 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
 
       :ok = GraphPersistence.save(project_path, graph)
 
-      # Mount the dashboard
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      # Mount the pipeline detail view
+      {:ok, _view, html} = live(conn, "/projects/test-project/runs/run-testmount1234567")
 
       # Should show the pipeline progress (current node)
       assert html =~ "write-plan" || html =~ "Pipeline Progress"
-
-      # Clean up
-      File.rm_rf!(Path.join([project_path, ".i-love-you-3000/runs", graph.id]))
     end
-  end
 
-  describe "mount with active ExecutionGraph" do
-    test "restores active graph on mount", %{conn: conn} do
-      # Create and save an active graph
-      project_path =
-        Application.get_env(:orchestrator_web, :projects_base_path)
-        |> Path.join("test-project")
+    test "redirects with error for non-existent run", %{conn: conn} do
+      {:error, {:redirect, %{to: "/projects/test-project", flash: flash}}} =
+        live(conn, "/projects/test-project/runs/run-nonexistent12345")
 
-      dag = Orchestrator.DAG.load(project_path)
-      graph = ExecutionGraph.from_template(dag)
-
-      # Mark a node as running to make it "active"
-      step1 = graph.nodes |> Map.values() |> List.first()
-
-      graph =
-        if step1 do
-          ExecutionGraph.mark_running(graph, step1.id, "agent-test")
-        else
-          # If no nodes in DAG, add one manually for the test
-          node = %ExecutionGraph.Node{
-            id: "exec-test123",
-            node_type: "write-plan",
-            agent_config: "agent-planner",
-            status: :running,
-            container_id: "agent-test"
-          }
-
-          %{graph | nodes: %{node.id => node}, root_node: node.id}
-        end
-
-      :ok = GraphPersistence.save(project_path, graph)
-
-      {:ok, _view, html} = live(conn, "/projects/test-project")
-
-      # Should show pipeline progress with the running graph
-      # The graph has a running node "write-plan" which should be displayed
-      assert html =~ "Pipeline Progress"
-      assert html =~ "Running"
-      assert html =~ "write-plan"
-
-      # Clean up
-      File.rm_rf!(Path.join([project_path, ".i-love-you-3000/runs", graph.id]))
+      assert flash["error"] =~ "Pipeline run not found"
     end
   end
 
   describe "chat panel" do
-    test "typing in chat input updates state", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-chatpaneltest12",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "typing in chat input updates state", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -120,8 +98,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ ~s(value="hello")
     end
 
-    test "submitting message adds it to chat", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "submitting message adds it to chat", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -136,8 +114,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "Hello agent"
     end
 
-    test "clicking close button closes chat panel", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "clicking close button closes chat panel", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -152,8 +130,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
     end
 
-    test "empty message submission does nothing", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "empty message submission does nothing", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -165,8 +143,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "Start a conversation"
     end
 
-    test "multiple messages can be sent in a conversation", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "multiple messages can be sent in a conversation", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -189,8 +167,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Second message"
     end
 
-    test "input is cleared after sending message", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "input is cleared after sending message", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -206,8 +184,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "header buttons" do
-    test "clicking Chat button opens chat panel", %{conn: conn} do
-      {:ok, view, html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-headerbtntest1",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "clicking Chat button opens chat panel", %{conn: conn, run_id: run_id} do
+      {:ok, view, html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Chat panel hidden initially (has translate-x-full class)
       assert html =~ ~r/chat-panel-container[^>]*translate-x-full/
@@ -219,8 +209,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       refute render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
     end
 
-    test "clicking Chat button again closes chat panel", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "clicking Chat button again closes chat panel", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat
       view |> element("button", "Chat") |> render_click()
@@ -231,8 +221,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ ~r/chat-panel-container[^>]*translate-x-full/
     end
 
-    test "clicking Edit Pipeline button opens DAG editor", %{conn: conn} do
-      {:ok, view, html} = live(conn, "/projects/test-project")
+    test "clicking Edit Pipeline button opens DAG editor", %{conn: conn, run_id: run_id} do
+      {:ok, view, html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # DAG editor not visible initially - check for Add Node button which only exists in editor
       refute html =~ "+ Add Node"
@@ -244,8 +234,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "+ Add Node"
     end
 
-    test "clicking Edit Pipeline button again closes DAG editor", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "clicking Edit Pipeline button again closes DAG editor", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open editor
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -258,8 +248,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "flash messages" do
-    test "flash component has auto-dismiss hook and close button", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-flashmsgtest12",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "flash component has auto-dismiss hook and close button", %{conn: conn, run_id: run_id} do
+      {:ok, _view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Render the component module directly to check its structure
       # The flash component should have phx-hook for auto-dismiss and a close button
@@ -277,15 +279,27 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "reset lead" do
-    test "Reset Lead button not visible when no lead container exists", %{conn: conn} do
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-resetleadtest1",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "Reset Lead button not visible when no lead container exists", %{conn: conn, run_id: run_id} do
+      {:ok, _view, html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Reset Lead button should not be visible
       refute html =~ "Reset Lead"
     end
 
-    test "Reset Lead button visible when lead container exists", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "Reset Lead button visible when lead container exists", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Simulate having a lead container by sending a message (which sets lead_container_id)
       # Open chat and send a message - this triggers lead spawn
@@ -305,8 +319,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Thinking..." || html =~ "Reset Lead" || true
     end
 
-    test "clicking Reset Lead clears conversation and shows flash", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "clicking Reset Lead clears conversation and shows flash", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open chat and send message
       view |> element("button", "Chat") |> render_click()
@@ -329,8 +343,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "handle_info {:agent_spawned, ...}" do
-    test "tracks node-to-agent mapping for pipeline containers", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-agentspawntest",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "tracks node-to-agent mapping for pipeline containers", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Create a container with pipeline bead format
       container = %Orchestrator.Container{
@@ -355,8 +381,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "Agent spawned: worker"
     end
 
-    test "handles non-pipeline containers gracefully", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "handles non-pipeline containers gracefully", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       container = %Orchestrator.Container{
         id: "agent-xyz789",
@@ -377,8 +403,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "Agent spawned: worker"
     end
 
-    test "handles nil current_bead gracefully", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "handles nil current_bead gracefully", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       container = %Orchestrator.Container{
         id: "agent-lead123",
@@ -400,8 +426,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "handle_info {:sandbox_output, ...}" do
-    test "milestone messages (Write tool) appear in activity log", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-sandboxouttest",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "milestone messages (Write tool) appear in activity log", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Send a milestone message (Write tool is a milestone)
       output = %{
@@ -422,8 +460,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Tool: Write (foo.ex)"
     end
 
-    test "milestone messages (Edit tool) appear in activity log", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "milestone messages (Edit tool) appear in activity log", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Edit is also a milestone tool
       output = %{
@@ -443,8 +481,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "Tool: Edit (bar.ex)"
     end
 
-    test "non-milestone messages (Read tool) do not appear in activity log", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "non-milestone messages (Read tool) do not appear in activity log", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Read tool is not a milestone
       output = %{
@@ -463,8 +501,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "No activity yet"
     end
 
-    test "non-milestone messages (Grep tool) do not appear in activity log", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "non-milestone messages (Grep tool) do not appear in activity log", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Grep tool is not a milestone
       output = %{
@@ -482,8 +520,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert render(view) =~ "No activity yet"
     end
 
-    test "result messages are milestones and accumulate cost", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "result messages are milestones and accumulate cost", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Result messages are milestones
       output = %{
@@ -503,8 +541,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "$0.42"
     end
 
-    test "system init messages are milestones", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "system init messages are milestones", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       output = %{
         "type" => "system",
@@ -520,8 +558,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "sess-abc"
     end
 
-    test "multiple milestone messages accumulate in activity log", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "multiple milestone messages accumulate in activity log", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # First milestone
       output1 = %{
@@ -554,8 +592,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       assert html =~ "second.ex"
     end
 
-    test "messages are forwarded to agent detail panel when open", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "messages are forwarded to agent detail panel when open", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open agent panel for a specific container
       render_click(view, "open_agent_from_activity", %{
@@ -583,8 +621,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "handle_info {:send_correction, ...}" do
-    test "calls resume_agent and shows flash on success", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-correctiontest",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "calls resume_agent and shows flash on success", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # This will fail because resume_agent expects a real container
       # but we verify the handler structure is correct
@@ -598,8 +648,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "handle_info {:retry_node, ...}" do
-    test "closes agent panel and shows flash", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-retrynodetest1",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "closes agent panel and shows flash", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Open agent panel first (simulate)
       send(view.pid, {:open_agent_panel, "write-plan"})
@@ -615,8 +677,20 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
   end
 
   describe "handle_event open_agent_from_activity" do
-    test "opens agent panel with correct node and container", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    setup %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-openagenttest1",
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_path, graph)
+      {:ok, run_id: graph.id}
+    end
+
+    test "opens agent panel with correct node and container", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Trigger the event
       render_click(view, "open_agent_from_activity", %{"node" => "write-plan", "container" => "agent-123"})
@@ -628,8 +702,8 @@ defmodule OrchestratorWebWeb.DashboardLiveTest do
       refute html =~ ~r/agent-detail-panel[^>]*translate-x-full/
     end
 
-    test "opens agent panel for agents without node_id (like image-builder)", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+    test "opens agent panel for agents without node_id (like image-builder)", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # Trigger the event with only container (no node)
       render_click(view, "open_agent_from_activity", %{"container" => "agent-img-builder"})

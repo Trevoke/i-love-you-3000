@@ -6,6 +6,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
   alias OrchestratorWebWeb.Components.PipelineProgress
   alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
   alias Orchestrator.DAG
 
   describe "rendering execution graph" do
@@ -207,16 +208,27 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
       Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 
+      # Create a graph for tests to navigate to
+      run_id = "run-pipestopflowtest"
+      graph = %ExecutionGraph{
+        id: run_id,
+        template_source: "docs/plans/test-design.md",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+      :ok = GraphPersistence.save(project_dir, graph)
+
       on_exit(fn -> File.rm_rf(test_base_dir) end)
 
-      %{project_dir: project_dir}
+      %{project_dir: project_dir, run_id: run_id}
     end
 
-    test "clicking Stop then Cancel closes modal without stopping", %{conn: conn} do
+    test "clicking Stop then Cancel closes modal without stopping", %{conn: conn, run_id: run_id} do
       # This test verifies the UI flow works end-to-end
       # We can't easily test with a real running pipeline, but we can verify
       # the component handles events correctly
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
       # No pipeline running, so no Stop button
       refute render(view) =~ "phx-click=\"request_stop_pipeline\""

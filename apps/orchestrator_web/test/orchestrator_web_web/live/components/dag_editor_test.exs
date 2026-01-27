@@ -3,6 +3,9 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
+  alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
   setup do
     test_project_dir = System.tmp_dir!() |> Path.join("dag_editor_test_#{:rand.uniform(100_000)}")
 
@@ -15,14 +18,24 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
 
     Application.put_env(:orchestrator_web, :projects_base_path, Path.dirname(test_project_dir))
 
+    # Create a graph for tests to navigate to
+    graph = %ExecutionGraph{
+      id: "run-dageditortest12",
+      template_source: "docs/plans/test-design.md",
+      nodes: %{},
+      edges: [],
+      root_node: nil
+    }
+    :ok = GraphPersistence.save(test_project_dir, graph)
+
     on_exit(fn -> File.rm_rf!(test_project_dir) end)
 
-    {:ok, project_name: Path.basename(test_project_dir)}
+    {:ok, project_name: Path.basename(test_project_dir), run_id: graph.id}
   end
 
   describe "DAG editor" do
-    test "clicking Add Node creates a new node", %{conn: conn, project_name: project_name} do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+    test "clicking Add Node creates a new node", %{conn: conn, project_name: project_name, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -38,8 +51,8 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       refute render(view) =~ "No nodes yet"
     end
 
-    test "clicking close button closes DAG editor", %{conn: conn, project_name: project_name} do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+    test "clicking close button closes DAG editor", %{conn: conn, project_name: project_name, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -52,8 +65,8 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       refute render(view) =~ "+ Add Node"
     end
 
-    test "clicking edit node opens node editor", %{conn: conn, project_name: project_name} do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+    test "clicking edit node opens node editor", %{conn: conn, project_name: project_name, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor and add a node
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -70,9 +83,10 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
 
     test "node editor shows name and description fields", %{
       conn: conn,
-      project_name: project_name
+      project_name: project_name,
+      run_id: run_id
     } do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor, add node, edit it
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -87,8 +101,8 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       assert html =~ "Prompt"
     end
 
-    test "clicking Save closes node editor", %{conn: conn, project_name: project_name} do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+    test "clicking Save closes node editor", %{conn: conn, project_name: project_name, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor, add node, edit it
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -104,9 +118,10 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
 
     test "clicking Cancel closes node editor without saving", %{
       conn: conn,
-      project_name: project_name
+      project_name: project_name,
+      run_id: run_id
     } do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor, add node, edit it
       view |> element("button", "Edit Pipeline") |> render_click()
@@ -120,8 +135,8 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       refute render(view) =~ "Edit Node"
     end
 
-    test "clicking delete removes node", %{conn: conn, project_name: project_name} do
-      {:ok, view, _html} = live(conn, "/projects/#{project_name}")
+    test "clicking delete removes node", %{conn: conn, project_name: project_name, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/#{project_name}/runs/#{run_id}")
 
       # Open DAG editor and add a node
       view |> element("button", "Edit Pipeline") |> render_click()

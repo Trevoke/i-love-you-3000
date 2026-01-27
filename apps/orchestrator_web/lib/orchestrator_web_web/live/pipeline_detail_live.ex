@@ -1,4 +1,4 @@
-defmodule OrchestratorWebWeb.DashboardLive do
+defmodule OrchestratorWebWeb.PipelineDetailLive do
   use OrchestratorWebWeb, :live_view
 
   alias OrchestratorWebWeb.Components.AgentDetailPanel
@@ -11,7 +11,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
   alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   @impl true
-  def mount(%{"project_name" => project_name}, _session, socket) do
+  def mount(%{"project_name" => project_name, "run_id" => run_id}, _session, socket) do
     project_path = get_project_path(project_name)
 
     # Verify project exists before seeding
@@ -45,33 +45,37 @@ defmodule OrchestratorWebWeb.DashboardLive do
         |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
         |> List.first()
 
-      # Restore active execution graph if any
-      graph =
-        case GraphPersistence.get_active(project_path) do
-          {:ok, g} -> g
-          :none -> nil
-        end
+      # Load the specific run instead of get_active
+      case GraphPersistence.load(project_path, run_id) do
+        {:ok, graph} ->
+          {:ok,
+           socket
+           |> assign(:project_name, project_name)
+           |> assign(:project_path, project_path)
+           |> assign(:run_id, run_id)
+           |> assign(:connection_status, :connecting)
+           |> assign(:agents, [])
+           |> assign(:activity, [])
+           |> assign(:chat_open, false)
+           |> assign(:dag_editor_open, false)
+           |> assign(:pipeline_starter_open, false)
+           |> assign(:lead_container_id, nil)
+           |> assign(:lead_container, lead_container)
+           |> assign(:chat_messages, [])
+           |> assign(:graph, graph)
+           |> assign(:pipeline_executor, nil)
+           |> assign(:pipeline_cost, 0.0)
+           |> assign(:node_agents, %{})
+           |> assign(:agent_panel_open, false)
+           |> assign(:agent_panel_node, nil)
+           |> assign(:agent_panel_container, nil)}
 
-      {:ok,
-       socket
-       |> assign(:project_name, project_name)
-       |> assign(:project_path, project_path)
-       |> assign(:connection_status, :connecting)
-       |> assign(:agents, [])
-       |> assign(:activity, [])
-       |> assign(:chat_open, false)
-       |> assign(:dag_editor_open, false)
-       |> assign(:pipeline_starter_open, false)
-       |> assign(:lead_container_id, nil)
-       |> assign(:lead_container, lead_container)
-       |> assign(:chat_messages, [])
-       |> assign(:graph, graph)
-       |> assign(:pipeline_executor, nil)
-       |> assign(:pipeline_cost, 0.0)
-       |> assign(:node_agents, %{})
-       |> assign(:agent_panel_open, false)
-       |> assign(:agent_panel_node, nil)
-       |> assign(:agent_panel_container, nil)}
+        {:error, _} ->
+          {:ok,
+           socket
+           |> put_flash(:error, "Pipeline run not found: #{run_id}")
+           |> redirect(to: "/projects/#{project_name}")}
+      end
     end
   end
 
@@ -87,9 +91,17 @@ defmodule OrchestratorWebWeb.DashboardLive do
       <%!-- Header --%>
       <header class="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
         <div class="flex items-center gap-4">
-          <a href="/" class="text-xl font-bold text-cyan-400">Orchestrator</a>
+          <a href={"/projects/#{@project_name}"} class="text-gray-400 hover:text-gray-200">
+            &larr; Back to pipelines
+          </a>
           <span class="text-gray-500">|</span>
-          <span class="text-gray-100">{@project_name}</span>
+          <span class="text-gray-100">{short_id(@run_id)}</span>
+          <span :if={@graph && @graph.template_source} class="text-gray-400">
+            {Path.basename(@graph.template_source)}
+          </span>
+          <span :if={@graph && @graph.commit_sha} class="text-gray-500 font-mono text-sm">
+            {String.slice(@graph.commit_sha, 0, 7)}
+          </span>
         </div>
         <div class="flex items-center gap-4">
           <a
@@ -699,4 +711,7 @@ defmodule OrchestratorWebWeb.DashboardLive do
       nil -> :pending
     end
   end
+
+  defp short_id("run-" <> rest), do: "run-#{String.slice(rest, 0, 8)}"
+  defp short_id(id), do: id
 end

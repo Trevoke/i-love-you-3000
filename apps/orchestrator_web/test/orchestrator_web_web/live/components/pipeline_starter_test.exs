@@ -3,6 +3,11 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
+  alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+  @run_id "run-pipestarttst123"
+
   setup do
     test_base_dir =
       Path.join(System.tmp_dir!(), "pipeline_starter_test_#{System.unique_integer([:positive])}")
@@ -27,12 +32,22 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
 
     Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 
+    # Create a graph for tests to navigate to
+    graph = %ExecutionGraph{
+      id: @run_id,
+      template_source: "docs/plans/test-design.md",
+      nodes: %{},
+      edges: [],
+      root_node: nil
+    }
+    :ok = GraphPersistence.save(project_dir, graph)
+
     on_exit(fn -> File.rm_rf(test_base_dir) end)
     :ok
   end
 
   test "shows available design docs when opened", %{conn: conn} do
-    {:ok, view, _html} = live(conn, "/projects/test-project")
+    {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{@run_id}")
 
     # Click Start Pipeline button
     view |> element("button", "Start Pipeline") |> render_click()
@@ -44,7 +59,7 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
   end
 
   test "shows max_workers input with default value", %{conn: conn} do
-    {:ok, view, _html} = live(conn, "/projects/test-project")
+    {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{@run_id}")
     view |> element("button", "Start Pipeline") |> render_click()
 
     html = render(view)
@@ -53,7 +68,7 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
   end
 
   test "closes modal when Cancel clicked", %{conn: conn} do
-    {:ok, view, _html} = live(conn, "/projects/test-project")
+    {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{@run_id}")
 
     view |> element("button", "Start Pipeline") |> render_click()
     assert render(view) =~ "Select Design Document"
