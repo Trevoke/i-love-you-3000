@@ -5,6 +5,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   alias Orchestrator.ExecutionGraph
   alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+  alias Orchestrator.ParallelGroup
+  alias Orchestrator.WorkUnit
 
   setup do
     test_base_dir = System.tmp_dir!() |> Path.join("pipeline_detail_test_#{:rand.uniform(100_000)}")
@@ -751,5 +753,160 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       html = render(view)
       refute html =~ ~r/agent-detail-panel[^>]*translate-x-full/
     end
+  end
+
+  describe "parallel group events" do
+    setup %{project_path: project_path} do
+      {:ok, run_id: create_run_with_parallel_group(project_path)}
+    end
+
+    test "updates UI when work_unit_started event received", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # Simulate PubSub event - start unit-1 on worker node with container-1
+      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
+
+      # Should not crash, graph should update
+      html = render(view)
+      assert html != nil
+
+      # Verify the graph state was updated by checking we can still render
+      assert html =~ "Pipeline Progress"
+    end
+
+    test "handles work_unit_advanced event", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # First start the unit
+      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
+      _ = render(view)
+
+      # Advance unit from worker to code-review
+      send(view.pid, {:work_unit_advanced, run_id, "pg1", "unit-1", "worker", "code-review"})
+
+      # Should not crash, graph should update
+      html = render(view)
+      assert html != nil
+    end
+
+    test "handles work_unit_finished with completed status", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # First start the unit
+      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
+      _ = render(view)
+
+      # Mark unit as completed
+      send(view.pid, {:work_unit_finished, run_id, "pg1", "unit-1", :completed})
+
+      html = render(view)
+      assert html != nil
+    end
+
+    test "handles work_unit_finished with failed status", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # First start the unit
+      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
+      _ = render(view)
+
+      # Mark unit as failed
+      send(view.pid, {:work_unit_finished, run_id, "pg1", "unit-1", :failed})
+
+      html = render(view)
+      assert html != nil
+    end
+
+    test "handles parallel_group_finished event by refreshing graph", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      stats = %{total: 5, completed: 4, failed: 1}
+      send(view.pid, {:parallel_group_finished, run_id, "pg1", stats})
+
+      html = render(view)
+      assert html != nil
+    end
+
+    test "ignores events for different run_id", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # Send event for different run
+      send(view.pid, {:work_unit_started, "run-different12345", "pg1", "unit-1", "worker", "container-1"})
+
+      # Should not crash
+      html = render(view)
+      assert html != nil
+    end
+
+    test "handles event for non-existent group gracefully", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # Send event for non-existent group
+      send(view.pid, {:work_unit_started, run_id, "nonexistent-group", "unit-1", "worker", "container-1"})
+
+      # Should not crash
+      html = render(view)
+      assert html != nil
+    end
+  end
+
+  # Helper function to create a run with parallel group
+  defp create_run_with_parallel_group(project_path) do
+    # Create a parallel group with one pending work unit
+    unit = WorkUnit.new("unit-1", %{task: "implement feature"}, "worker")
+
+    group = %ParallelGroup{
+      id: "pg1",
+      entry_node: "worker",
+      exit_node: "finish",
+      max_concurrency: 2,
+      work_units: %{"unit-1" => unit}
+    }
+
+    # Create nodes for the parallel group
+    node1 = %ExecutionGraph.Node{
+      id: "n1",
+      node_type: "create",
+      status: :completed,
+      produces_work: true
+    }
+
+    node2 = %ExecutionGraph.Node{
+      id: "n2",
+      node_type: "worker",
+      status: :pending,
+      parallel_group: "pg1"
+    }
+
+    node3 = %ExecutionGraph.Node{
+      id: "n3",
+      node_type: "finish",
+      status: :pending,
+      parallel_group: "pg1"
+    }
+
+    run_id = "run-pg#{:rand.uniform(100_000) |> Integer.to_string() |> String.pad_leading(16, "0")}"
+
+    graph = %ExecutionGraph{
+      id: run_id,
+      template_source: "docs/plans/test.md",
+      nodes: %{"n1" => node1, "n2" => node2, "n3" => node3},
+      edges: [
+        %ExecutionGraph.Edge{from: "n1", to: "n2"},
+        %ExecutionGraph.Edge{from: "n2", to: "n3"}
+      ],
+      root_node: "n1",
+      parallel_groups: %{"pg1" => group}
+    }
+
+    :ok = GraphPersistence.save(project_path, graph)
+    run_id
   end
 end

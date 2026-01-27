@@ -657,6 +657,62 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
      |> assign(:agent_panel_container, container_id)}
   end
 
+  # Parallel group PubSub event handlers
+  @impl true
+  def handle_info({:work_unit_started, run_id, group_id, unit_id, _node_id, container_id}, socket) do
+    if socket.assigns.run_id == run_id do
+      graph = update_parallel_group(socket.assigns.graph, group_id, fn group ->
+        Orchestrator.ParallelGroup.start_unit(group, unit_id, container_id)
+      end)
+      {:noreply, assign(socket, graph: graph)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:work_unit_advanced, run_id, group_id, unit_id, _from, to_node}, socket) do
+    if socket.assigns.run_id == run_id do
+      graph = update_parallel_group(socket.assigns.graph, group_id, fn group ->
+        Orchestrator.ParallelGroup.advance_unit(group, unit_id, to_node)
+      end)
+      {:noreply, assign(socket, graph: graph)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:work_unit_finished, run_id, group_id, unit_id, status}, socket) do
+    if socket.assigns.run_id == run_id do
+      graph = update_parallel_group(socket.assigns.graph, group_id, fn group ->
+        case status do
+          :completed -> Orchestrator.ParallelGroup.complete_unit(group, unit_id)
+          :failed -> group  # Error info would be in a separate event or graph persistence
+        end
+      end)
+      {:noreply, assign(socket, graph: graph)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:parallel_group_finished, run_id, _group_id, _stats}, socket) do
+    if socket.assigns.run_id == run_id do
+      # Refresh graph from persistence to get final state
+      case GraphPersistence.load(socket.assigns.project_path, run_id) do
+        {:ok, graph} ->
+          {:noreply, assign(socket, graph: graph)}
+
+        {:error, _} ->
+          {:noreply, socket}
+      end
+    else
+      {:noreply, socket}
+    end
+  end
+
   @impl true
   def handle_info(_msg, socket), do: {:noreply, socket}
 
@@ -735,4 +791,14 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
 
   defp short_id("run-" <> rest), do: "run-#{String.slice(rest, 0, 8)}"
   defp short_id(id), do: id
+
+  # Updates a parallel group in the graph using the given function
+  defp update_parallel_group(%Orchestrator.ExecutionGraph{parallel_groups: groups} = graph, group_id, fun) do
+    case Map.get(groups, group_id) do
+      nil -> graph
+      group -> %{graph | parallel_groups: Map.put(groups, group_id, fun.(group))}
+    end
+  end
+
+  defp update_parallel_group(nil, _group_id, _fun), do: nil
 end
