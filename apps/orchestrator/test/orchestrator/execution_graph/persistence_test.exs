@@ -126,6 +126,24 @@ defmodule Orchestrator.ExecutionGraph.PersistenceTest do
     end
   end
 
+  describe "commit_sha persistence" do
+    test "save and load preserves commit_sha", %{project_path: project_path} do
+      graph = %ExecutionGraph{
+        id: "run-commitsha1234567",
+        template_source: "docs/plans/test-design.md",
+        commit_sha: "abc123def456789",
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+
+      :ok = Persistence.save(project_path, graph)
+      {:ok, loaded} = Persistence.load(project_path, graph.id)
+
+      assert loaded.commit_sha == "abc123def456789"
+    end
+  end
+
   describe "list_available_designs/1" do
     test "lists design documents from docs/plans", %{project_path: project_path} do
       plans_dir = Path.join(project_path, "docs/plans")
