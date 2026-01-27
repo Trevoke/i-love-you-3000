@@ -152,17 +152,11 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     project_path = socket.assigns.project_path
     project_name = socket.assigns.project_name
 
-    case Orchestrator.PipelineExecutor.start_link(
-           project_path: project_path,
-           design_doc: doc,
-           max_workers: 3,
-           supervisor: Orchestrator.SandboxSupervisor,
-           pubsub: OrchestratorWeb.PubSub
-         ) do
-      {:ok, pid} ->
-        state = Orchestrator.PipelineExecutor.get_state(pid)
-        run_id = state.graph.id
+    # Ensure project supervisor is started
+    Orchestrator.start_project(project_name, project_path)
 
+    case Orchestrator.Pipelines.start(project_path, doc) do
+      {:ok, run_id} ->
         {:noreply, push_navigate(socket, to: "/projects/#{project_name}/runs/#{run_id}")}
 
       {:error, reason} ->
