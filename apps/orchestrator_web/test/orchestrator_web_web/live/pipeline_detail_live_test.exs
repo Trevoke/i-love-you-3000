@@ -42,7 +42,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
       :ok = GraphPersistence.save(project_path, graph)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project/runs/run-completed12345")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-completed12345")
+      # Wait for async data load to complete
+      html = render(view)
 
       assert html =~ "write-plan"
       assert html =~ "abc123d"
@@ -62,7 +64,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       }
       :ok = GraphPersistence.save(project_path, graph)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project/runs/run-detailtest12345")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-detailtest12345")
+      # Wait for async data load to complete
+      html = render(view)
       assert html =~ "test-project"
       assert html =~ "Pipeline Progress"
       assert html =~ "Back to pipelines"
@@ -89,17 +93,19 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       :ok = GraphPersistence.save(project_path, graph)
 
       # Mount the pipeline detail view
-      {:ok, _view, html} = live(conn, "/projects/test-project/runs/run-testmount1234567")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-testmount1234567")
+      # Wait for async data load to complete
+      html = render(view)
 
       # Should show the pipeline progress (current node)
       assert html =~ "write-plan" || html =~ "Pipeline Progress"
     end
 
     test "redirects with error for non-existent run", %{conn: conn} do
-      {:error, {:redirect, %{to: "/projects/test-project", flash: flash}}} =
-        live(conn, "/projects/test-project/runs/run-nonexistent12345")
-
-      assert flash["error"] =~ "Pipeline run not found"
+      # With async mount, we need to wait for the handle_info to complete
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-nonexistent12345")
+      # Trigger the async load and wait for redirect
+      assert_redirect(view, "/projects/test-project")
     end
   end
 
@@ -228,7 +234,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
 
     test "clicking Chat button opens chat panel", %{conn: conn, run_id: run_id} do
-      {:ok, view, html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      # Wait for async data load to complete
+      html = render(view)
 
       # Chat panel hidden initially (has translate-x-full class)
       assert html =~ ~r/chat-panel-container[^>]*translate-x-full/

@@ -14,69 +14,36 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   def mount(%{"project_name" => project_name, "run_id" => run_id}, _session, socket) do
     project_path = get_project_path(project_name)
 
-    # Verify project exists before seeding
-    unless File.dir?(project_path) do
-      {:ok,
-       socket
-       |> put_flash(:error, "Project directory not found: #{project_path}")
-       |> redirect(to: "/")}
-    else
-      # Add to recent projects (also covers direct URI access)
-      OrchestratorWeb.RecentProjects.add(project_path)
-
-      # Seed if needed
-      unless OrchestratorWeb.Seeder.seeded?(project_path) do
-        OrchestratorWeb.Seeder.seed(project_path)
-      end
-
-      # Subscribe to project events
-      if connected?(socket) do
-        Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
-        Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "pipeline:#{project_name}")
-      end
-
-      # Load persisted containers from store
-      persisted_containers = Store.load_containers(project_path)
-
-      # Find the most recent lead container (for potential revival)
-      lead_container =
-        persisted_containers
-        |> Enum.filter(&(&1.type == :lead))
-        |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
-        |> List.first()
-
-      # Load the specific run instead of get_active
-      case GraphPersistence.load(project_path, run_id) do
-        {:ok, graph} ->
-          {:ok,
-           socket
-           |> assign(:project_name, project_name)
-           |> assign(:project_path, project_path)
-           |> assign(:run_id, run_id)
-           |> assign(:connection_status, :connecting)
-           |> assign(:agents, [])
-           |> assign(:activity, [])
-           |> assign(:chat_open, false)
-           |> assign(:dag_editor_open, false)
-           |> assign(:pipeline_starter_open, false)
-           |> assign(:lead_container_id, nil)
-           |> assign(:lead_container, lead_container)
-           |> assign(:chat_messages, [])
-           |> assign(:graph, graph)
-           |> assign(:pipeline_executor, nil)
-           |> assign(:pipeline_cost, 0.0)
-           |> assign(:node_agents, %{})
-           |> assign(:agent_panel_open, false)
-           |> assign(:agent_panel_node, nil)
-           |> assign(:agent_panel_container, nil)}
-
-        {:error, _} ->
-          {:ok,
-           socket
-           |> put_flash(:error, "Pipeline run not found: #{run_id}")
-           |> redirect(to: "/projects/#{project_name}")}
-      end
+    # Subscribe to events immediately
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
+      Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "pipeline:#{project_name}")
+      # Trigger async data load
+      send(self(), {:load_data, project_path, run_id})
     end
+
+    {:ok,
+     socket
+     |> assign(:loading, true)
+     |> assign(:project_name, project_name)
+     |> assign(:project_path, project_path)
+     |> assign(:run_id, run_id)
+     |> assign(:connection_status, :connecting)
+     |> assign(:agents, [])
+     |> assign(:activity, [])
+     |> assign(:chat_open, false)
+     |> assign(:dag_editor_open, false)
+     |> assign(:pipeline_starter_open, false)
+     |> assign(:lead_container_id, nil)
+     |> assign(:lead_container, nil)
+     |> assign(:chat_messages, [])
+     |> assign(:graph, nil)
+     |> assign(:pipeline_executor, nil)
+     |> assign(:pipeline_cost, 0.0)
+     |> assign(:node_agents, %{})
+     |> assign(:agent_panel_open, false)
+     |> assign(:agent_panel_node, nil)
+     |> assign(:agent_panel_container, nil)}
   end
 
   defp get_project_path(name) do
@@ -87,7 +54,12 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="min-h-screen flex flex-col">
+    <%!-- Loading state --%>
+    <div :if={@loading} class="min-h-screen flex items-center justify-center bg-gray-900">
+      <div class="animate-spin h-8 w-8 border-4 border-cyan-400 border-t-transparent rounded-full"></div>
+    </div>
+
+    <div :if={!@loading} class="min-h-screen flex flex-col">
       <%!-- Header --%>
       <header class="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
         <div class="flex items-center gap-4">
@@ -285,6 +257,53 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
     end
 
     {:noreply, put_flash(socket, :info, "Lead agent reset successfully")}
+  end
+
+  @impl true
+  def handle_info({:load_data, project_path, run_id}, socket) do
+    project_name = socket.assigns.project_name
+
+    # Verify project exists
+    unless File.dir?(project_path) do
+      {:noreply,
+       socket
+       |> put_flash(:error, "Project directory not found: #{project_path}")
+       |> redirect(to: "/")}
+    else
+      # Add to recent projects
+      OrchestratorWeb.RecentProjects.add(project_path)
+
+      # Seed if needed
+      unless OrchestratorWeb.Seeder.seeded?(project_path) do
+        OrchestratorWeb.Seeder.seed(project_path)
+      end
+
+      # Load persisted containers from store
+      persisted_containers = Store.load_containers(project_path)
+
+      # Find the most recent lead container
+      lead_container =
+        persisted_containers
+        |> Enum.filter(&(&1.type == :lead))
+        |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
+        |> List.first()
+
+      # Load the specific run
+      case GraphPersistence.load(project_path, run_id) do
+        {:ok, graph} ->
+          {:noreply,
+           socket
+           |> assign(:loading, false)
+           |> assign(:lead_container, lead_container)
+           |> assign(:graph, graph)}
+
+        {:error, _} ->
+          {:noreply,
+           socket
+           |> put_flash(:error, "Pipeline run not found: #{run_id}")
+           |> redirect(to: "/projects/#{project_name}")}
+      end
+    end
   end
 
   @impl true
