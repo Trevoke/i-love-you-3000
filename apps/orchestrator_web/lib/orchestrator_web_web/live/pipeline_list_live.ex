@@ -12,42 +12,21 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   def mount(%{"project_name" => project_name}, _session, socket) do
     project_path = get_project_path(project_name)
 
-    # Verify project exists
-    unless File.dir?(project_path) do
-      {:ok,
-       socket
-       |> put_flash(:error, "Project directory not found: #{project_path}")
-       |> redirect(to: "/")}
-    else
-      # Add to recent projects
-      OrchestratorWeb.RecentProjects.add(project_path)
-
-      # Seed if needed
-      unless OrchestratorWeb.Seeder.seeded?(project_path) do
-        OrchestratorWeb.Seeder.seed(project_path)
-      end
-
-      # Subscribe to pipeline events
-      if connected?(socket) do
-        Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "pipeline:#{project_name}")
-      end
-
-      # Load design docs and runs
-      design_docs = GraphPersistence.list_available_designs(project_path)
-      runs = GraphPersistence.list_runs(project_path)
-
-      # Sort docs by activity and compute auto-expanded sections
-      design_docs = sort_docs_by_activity(design_docs, runs)
-      expanded = compute_auto_expanded(design_docs, runs)
-
-      {:ok,
-       socket
-       |> assign(:project_name, project_name)
-       |> assign(:project_path, project_path)
-       |> assign(:design_docs, design_docs)
-       |> assign(:runs, runs)
-       |> assign(:expanded, expanded)}
+    # Subscribe to events immediately (before loading data)
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "pipeline:#{project_name}")
+      # Trigger async data load
+      send(self(), {:load_data, project_path})
     end
+
+    {:ok,
+     socket
+     |> assign(:loading, true)
+     |> assign(:project_name, project_name)
+     |> assign(:project_path, project_path)
+     |> assign(:design_docs, [])
+     |> assign(:runs, [])
+     |> assign(:expanded, MapSet.new())}
   end
 
   defp get_project_path(name) do
@@ -76,8 +55,13 @@ defmodule OrchestratorWebWeb.PipelineListLive do
         </div>
       </header>
 
+      <%!-- Loading state --%>
+      <div :if={@loading} class="flex-1 flex items-center justify-center">
+        <div class="animate-spin h-8 w-8 border-4 border-cyan-400 border-t-transparent rounded-full"></div>
+      </div>
+
       <%!-- Main content --%>
-      <main class="flex-1 p-6">
+      <main :if={!@loading} class="flex-1 p-6">
         <div class="max-w-4xl mx-auto">
           <h2 class="text-xl font-semibold text-gray-100 mb-4">Design Documents</h2>
 
@@ -183,6 +167,40 @@ defmodule OrchestratorWebWeb.PipelineListLive do
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to start pipeline: #{inspect(reason)}")}
+    end
+  end
+
+  @impl true
+  def handle_info({:load_data, project_path}, socket) do
+    # Verify project exists
+    unless File.dir?(project_path) do
+      {:noreply,
+       socket
+       |> put_flash(:error, "Project directory not found: #{project_path}")
+       |> redirect(to: "/")}
+    else
+      # Add to recent projects
+      OrchestratorWeb.RecentProjects.add(project_path)
+
+      # Seed if needed
+      unless OrchestratorWeb.Seeder.seeded?(project_path) do
+        OrchestratorWeb.Seeder.seed(project_path)
+      end
+
+      # Load design docs and runs
+      design_docs = GraphPersistence.list_available_designs(project_path)
+      runs = GraphPersistence.list_runs(project_path)
+
+      # Sort docs by activity and compute auto-expanded sections
+      design_docs = sort_docs_by_activity(design_docs, runs)
+      expanded = compute_auto_expanded(design_docs, runs)
+
+      {:noreply,
+       socket
+       |> assign(:loading, false)
+       |> assign(:design_docs, design_docs)
+       |> assign(:runs, runs)
+       |> assign(:expanded, expanded)}
     end
   end
 

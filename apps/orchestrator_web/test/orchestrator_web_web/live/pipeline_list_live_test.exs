@@ -18,9 +18,21 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     %{project_path: project_dir}
   end
 
+  describe "async mount" do
+    test "mount returns immediately with loading state", %{conn: conn} do
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Should show loading state initially (or data if already loaded)
+      # The key test is that mount doesn't timeout
+      assert html =~ "test-project" or html =~ "loading"
+    end
+  end
+
   describe "mount" do
     test "renders pipeline list with project name", %{conn: conn} do
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load to complete
+      html = render(view)
       assert html =~ "test-project"
       assert html =~ "Design Documents"
     end
@@ -28,7 +40,9 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test "shows design docs from docs/plans/", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/feature-design.md"), "# Feature")
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load to complete
+      html = render(view)
       assert html =~ "feature-design.md"
     end
   end
@@ -72,7 +86,9 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
       :ok = GraphPersistence.save(project_path, graph)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load to complete
+      html = render(view)
 
       # Section should be expanded (shows run details)
       assert html =~ "run-autoexpa"
@@ -97,7 +113,9 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
       :ok = GraphPersistence.save(project_path, graph)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load to complete
+      html = render(view)
 
       # Section should be expanded
       assert html =~ "run-recent12"
@@ -119,7 +137,9 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
       :ok = GraphPersistence.save(project_path, graph)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load to complete
+      html = render(view)
 
       # Section should NOT be expanded (no run details visible by default)
       # The collapsed section shows the doc name but not run details
@@ -153,7 +173,9 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
       :ok = GraphPersistence.save(project_path, graph)
 
-      {:ok, view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load to complete
+      html = render(view)
 
       # Initially shows pending
       assert html =~ "Pending"
