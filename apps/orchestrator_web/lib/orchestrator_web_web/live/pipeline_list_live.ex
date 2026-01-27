@@ -36,13 +36,17 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       design_docs = GraphPersistence.list_available_designs(project_path)
       runs = GraphPersistence.list_runs(project_path)
 
+      # Sort docs by activity and compute auto-expanded sections
+      design_docs = sort_docs_by_activity(design_docs, runs)
+      expanded = compute_auto_expanded(design_docs, runs)
+
       {:ok,
        socket
        |> assign(:project_name, project_name)
        |> assign(:project_path, project_path)
        |> assign(:design_docs, design_docs)
        |> assign(:runs, runs)
-       |> assign(:expanded, MapSet.new())}
+       |> assign(:expanded, expanded)}
     end
   end
 
@@ -229,5 +233,40 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       :rebuilding -> "Rebuilding #{completed}/#{total}"
       :pending -> "Pending"
     end
+  end
+
+  defp compute_auto_expanded(docs, runs) do
+    now = DateTime.utc_now()
+    twenty_four_hours_ago = DateTime.add(now, -86400, :second)
+
+    docs
+    |> Enum.filter(fn doc ->
+      doc_runs = Enum.filter(runs, &(&1.template_source == doc))
+
+      Enum.any?(doc_runs, fn run ->
+        # Running pipeline
+        ExecutionGraph.status(run) == :running ||
+          # Recent pipeline (started within 24h)
+          (run.started_at && DateTime.compare(run.started_at, twenty_four_hours_ago) == :gt)
+      end)
+    end)
+    |> MapSet.new()
+  end
+
+  defp sort_docs_by_activity(docs, runs) do
+    Enum.sort_by(docs, fn doc ->
+      doc_runs = Enum.filter(runs, &(&1.template_source == doc))
+
+      has_running = Enum.any?(doc_runs, &(ExecutionGraph.status(&1) == :running))
+
+      latest_start =
+        doc_runs
+        |> Enum.map(& &1.started_at)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.max(DateTime, fn -> ~U[1970-01-01 00:00:00Z] end)
+
+      # Sort: running first (0), then by recency (negative timestamp for desc)
+      {if(has_running, do: 0, else: 1), DateTime.to_unix(latest_start) * -1}
+    end)
   end
 end

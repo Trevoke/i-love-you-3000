@@ -43,4 +43,86 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       assert html =~ "No runs yet"
     end
   end
+
+  describe "auto-expansion" do
+    alias Orchestrator.ExecutionGraph
+    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+    test "auto-expands sections with running pipelines", %{conn: conn, project_path: project_path} do
+      # Create design doc
+      File.write!(Path.join(project_path, "docs/plans/test-design.md"), "# Test")
+
+      # Create a running pipeline
+      node = %ExecutionGraph.Node{
+        id: "exec-autoexpand",
+        node_type: "write-plan",
+        status: :running,
+        container_id: "agent-test"
+      }
+
+      graph = %ExecutionGraph{
+        id: "run-autoexpand12345",
+        template_source: "docs/plans/test-design.md",
+        started_at: DateTime.utc_now(),
+        nodes: %{node.id => node},
+        edges: [],
+        root_node: node.id
+      }
+
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Section should be expanded (shows run details)
+      assert html =~ "run-autoexpa"
+      assert html =~ "Running"
+    end
+
+    test "auto-expands sections with recent pipelines (started within 24h)", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      File.write!(Path.join(project_path, "docs/plans/recent-design.md"), "# Recent")
+
+      # Create a completed pipeline started 1 hour ago
+      graph = %ExecutionGraph{
+        id: "run-recent1234567",
+        template_source: "docs/plans/recent-design.md",
+        started_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Section should be expanded
+      assert html =~ "run-recent12"
+    end
+
+    test "does not expand sections with old pipelines", %{conn: conn, project_path: project_path} do
+      File.write!(Path.join(project_path, "docs/plans/old-design.md"), "# Old")
+
+      # Create a pipeline started 2 days ago
+      graph = %ExecutionGraph{
+        id: "run-oldpipeline12",
+        template_source: "docs/plans/old-design.md",
+        # 48 hours ago
+        started_at: DateTime.add(DateTime.utc_now(), -172_800, :second),
+        nodes: %{},
+        edges: [],
+        root_node: nil
+      }
+
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, _view, html} = live(conn, "/projects/test-project")
+
+      # Section should NOT be expanded (no run details visible by default)
+      # The collapsed section shows the doc name but not run details
+      refute html =~ "run-oldpipel"
+    end
+  end
 end
