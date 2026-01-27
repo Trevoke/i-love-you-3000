@@ -35,7 +35,7 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
-  alias Orchestrator.{ExecutionGraph, ProjectImageBuilder, SandboxSupervisor}
+  alias Orchestrator.{Events, ExecutionGraph, ParallelGroup, ProjectImageBuilder, SandboxSupervisor}
   alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
 
   defstruct [
@@ -485,6 +485,39 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  # Handle work unit completion messages from sandbox (parallel group mode)
+  @impl true
+  def handle_info(
+        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => "success"}},
+        %{status: :parallel_group} = state
+      ) do
+    # Check if this is a work unit completion
+    case find_work_unit_by_container(state.graph, agent_id) do
+      nil ->
+        # Not a work unit - ignore
+        {:noreply, state}
+
+      {_group_id, _unit} ->
+        handle_work_unit_completion(state, agent_id)
+    end
+  end
+
+  # Handle work unit failure (parallel group mode)
+  @impl true
+  def handle_info(
+        {:sandbox_output, agent_id, %{"type" => "result", "subtype" => subtype}},
+        %{status: :parallel_group} = state
+      )
+      when subtype in ["error_max_turns", "error_during_execution"] do
+    case find_work_unit_by_container(state.graph, agent_id) do
+      nil ->
+        {:noreply, state}
+
+      {group_id, unit} ->
+        handle_work_unit_failure(state, group_id, unit, subtype)
+    end
+  end
+
   @impl true
   def handle_info({:sandbox_output, _agent_id, _output}, state) do
     # Ignore other sandbox output
@@ -578,7 +611,6 @@ defmodule Orchestrator.PipelineExecutor do
     Logger.error("Image rebuild task crashed: #{inspect(reason)}")
     handle_rebuild_result(state, {:error, {:task_crashed, reason}})
   end
-
 
   @impl true
   def handle_info(_msg, state) do
@@ -920,16 +952,20 @@ defmodule Orchestrator.PipelineExecutor do
               node_outputs: new_node_outputs
             }
 
-            # Check if this node has a fan-out edge
-            edge = Enum.find(new_graph.edges, &(&1.from == exec_node_id))
+            # Check if this is a producer node that feeds into a parallel group
+            if node.produces_work do
+              case find_parallel_group_for_producer(new_graph, exec_node_id) do
+                nil ->
+                  # No parallel group - check for fan-out or normal advance
+                  handle_post_completion_routing(new_state, exec_node_id, node.node_type)
 
-            if edge && edge.fan_out do
-              # Fan-out: spawn parallel workers for beads
-              handle_fan_out(new_state, node.node_type, edge.to)
+                group_id ->
+                  # Activate parallel group with items from producer output
+                  handle_producer_completion(new_state, group_id, output)
+              end
             else
-              # Normal: trigger next runnable node
-              send(self(), :start_next_runnable)
-              {:noreply, new_state}
+              # Check if this node has a fan-out edge
+              handle_post_completion_routing(new_state, exec_node_id, node.node_type)
             end
         end
 
@@ -1022,6 +1058,389 @@ defmodule Orchestrator.PipelineExecutor do
     )
   end
 
+  # -------------------------------------------------------------------
+  # Parallel Group Scheduling
+  # -------------------------------------------------------------------
+
+  # Handles post-completion routing: fan-out or normal advance.
+  defp handle_post_completion_routing(state, exec_node_id, node_type) do
+    edge = Enum.find(state.graph.edges, &(&1.from == exec_node_id))
+
+    if edge && edge.fan_out do
+      # Fan-out: spawn parallel workers for beads (legacy mode)
+      handle_fan_out(state, node_type, edge.to)
+    else
+      # Normal: trigger next runnable node
+      send(self(), :start_next_runnable)
+      {:noreply, state}
+    end
+  end
+
+  @doc """
+  Finds the parallel group that a producer node feeds into.
+
+  A producer feeds into a parallel group if:
+  - The producer has an edge to a node
+  - That node has a parallel_group attribute
+  """
+  @spec find_parallel_group_for_producer(ExecutionGraph.t(), String.t()) :: String.t() | nil
+  def find_parallel_group_for_producer(%ExecutionGraph{} = graph, producer_exec_id) do
+    # Find edge from producer
+    case Enum.find(graph.edges, &(&1.from == producer_exec_id)) do
+      nil -> nil
+      edge ->
+        # Get the target node
+        case ExecutionGraph.get_node(graph, edge.to) do
+          nil -> nil
+          target_node -> target_node.parallel_group
+        end
+    end
+  end
+
+  # Handles producer node completion by activating its parallel group.
+  # Producer output should have an "items" field containing a list of
+  # %{id: ..., data: ...} maps.
+  defp handle_producer_completion(state, group_id, output) do
+    items = extract_work_items(output)
+
+    if items == [] do
+      Logger.warning("Producer completed with no items, advancing to next node")
+      send(self(), :start_next_runnable)
+      {:noreply, state}
+    else
+      Logger.info("Activating parallel group #{group_id} with #{length(items)} items")
+
+      # Activate the parallel group with work items
+      new_graph = ExecutionGraph.activate_parallel_group(state.graph, group_id, items)
+
+      # Persist the updated graph
+      :ok = GraphPersistence.save(state.project_path, new_graph)
+
+      new_state = %{state |
+        graph: new_graph,
+        status: :parallel_group
+      }
+
+      # Start scheduling work units
+      new_state = schedule_work_units(new_state, group_id)
+      {:noreply, new_state}
+    end
+  end
+
+  # Extracts work items from producer output.
+  # Looks for "items" key containing a list of maps with "id" and "data" fields.
+  defp extract_work_items(output) do
+    case Map.get(output, "items") do
+      nil -> []
+      items when is_list(items) ->
+        Enum.map(items, fn item ->
+          %{
+            id: Map.get(item, "id") || Map.get(item, :id),
+            data: Map.get(item, "data") || Map.get(item, :data) || %{}
+          }
+        end)
+        |> Enum.filter(fn item -> item.id != nil end)
+      _ -> []
+    end
+  end
+
+  # Schedules work units for a parallel group respecting max_concurrency.
+  # Gets runnable units from ParallelGroup.next_runnable/1 and spawns agents for each.
+  defp schedule_work_units(state, group_id) do
+    case Map.get(state.graph.parallel_groups, group_id) do
+      nil ->
+        Logger.warning("Parallel group #{group_id} not found")
+        state
+
+      group ->
+        runnable = ParallelGroup.next_runnable(group)
+
+        if runnable == [] do
+          # No runnable units - check if group is complete
+          check_group_completion_internal(state, group_id)
+        else
+          # Spawn agents for runnable units
+          Enum.reduce(runnable, state, fn unit, acc_state ->
+            spawn_work_unit(acc_state, group_id, unit)
+          end)
+        end
+    end
+  end
+
+  # Spawns an agent for a work unit in a parallel group.
+  defp spawn_work_unit(state, group_id, unit) do
+    group = Map.get(state.graph.parallel_groups, group_id)
+
+    # Find the node config for the unit's current node
+    node_config = find_node_config_by_type(state.graph, unit.current_node)
+
+    if node_config == nil do
+      Logger.error("No node config found for #{unit.current_node}")
+      state
+    else
+      # Build context for the work unit
+      context = build_work_unit_context(state, unit)
+
+      case SandboxSupervisor.spawn_worker(
+             state.supervisor,
+             project_id: Path.basename(state.project_path),
+             codebase_path: state.project_path,
+             bead_id: "#{state.run_id}-#{group_id}-#{unit.id}",
+             bead_title: "#{unit.current_node} - #{unit.id}",
+             agent_config: node_config.agent_config,
+             context_prompt: context,
+             env: []
+           ) do
+        {:ok, container} ->
+          # Update group with started unit
+          new_group = ParallelGroup.start_unit(group, unit.id, container.id)
+          new_parallel_groups = Map.put(state.graph.parallel_groups, group_id, new_group)
+          new_graph = %{state.graph | parallel_groups: new_parallel_groups}
+
+          # Persist the updated graph
+          :ok = GraphPersistence.save(state.project_path, new_graph)
+
+          # Broadcast event
+          broadcast_state_change(state, Events.work_unit_started(
+            state.run_id, group_id, unit.id, unit.current_node, container.id
+          ))
+
+          %{state | graph: new_graph}
+
+        {:error, reason} ->
+          Logger.error("Failed to spawn work unit #{unit.id}: #{inspect(reason)}")
+          # Mark unit as failed - need to start it first then fail it
+          # (WorkUnit.fail requires :running status)
+          new_group = group
+            |> ParallelGroup.start_unit(unit.id, "spawn-failed")
+            |> ParallelGroup.fail_unit(unit.id, inspect(reason))
+          new_parallel_groups = Map.put(state.graph.parallel_groups, group_id, new_group)
+          new_graph = %{state.graph | parallel_groups: new_parallel_groups}
+
+          :ok = GraphPersistence.save(state.project_path, new_graph)
+
+          broadcast_state_change(state, Events.work_unit_finished(
+            state.run_id, group_id, unit.id, :failed
+          ))
+
+          %{state | graph: new_graph}
+      end
+    end
+  end
+
+  # Finds a node config by its node_type in the execution graph.
+  defp find_node_config_by_type(%ExecutionGraph{nodes: nodes}, node_type) do
+    nodes
+    |> Map.values()
+    |> Enum.find(&(&1.node_type == node_type))
+  end
+
+  # Builds context prompt for a work unit.
+  defp build_work_unit_context(state, unit) do
+    """
+    [Pipeline context]
+    Design document: #{state.design_doc}
+    Work unit ID: #{unit.id}
+    Work unit data: #{Jason.encode!(unit.data)}
+
+    Previous step outputs:
+    #{format_node_outputs(state.node_outputs)}
+
+    """
+  end
+
+  defp format_node_outputs(outputs) when map_size(outputs) == 0, do: "(none)"
+
+  defp format_node_outputs(outputs) do
+    outputs
+    |> Enum.map(fn {node_id, output} -> "- #{node_id}: #{Jason.encode!(output)}" end)
+    |> Enum.join("\n")
+  end
+
+  # Handles work unit completion.
+  # When an agent completes, determines if the unit should:
+  # - Advance to next node in the group (re-queue as pending)
+  # - Complete (if at exit node)
+  # - Fail (if agent failed)
+  defp handle_work_unit_completion(state, container_id) do
+    # Find which group and unit this container belongs to
+    case find_work_unit_by_container(state.graph, container_id) do
+      nil ->
+        Logger.warning("Work unit not found for container #{container_id}")
+        {:noreply, state}
+
+      {group_id, unit} ->
+        group = Map.get(state.graph.parallel_groups, group_id)
+
+        # Read output for this work unit
+        output = read_work_unit_output(state.project_path, unit.id)
+
+        if unit.current_node == group.exit_node do
+          # Unit completed the group
+          handle_unit_exit(state, group_id, unit, output)
+        else
+          # Unit needs to advance to next node
+          handle_unit_advance(state, group_id, unit, output)
+        end
+    end
+  end
+
+  # Finds a work unit by its container_id across all parallel groups.
+  defp find_work_unit_by_container(%ExecutionGraph{parallel_groups: groups}, container_id) do
+    groups
+    |> Enum.find_value(fn {group_id, group} ->
+      case ParallelGroup.find_unit_by_container(group, container_id) do
+        nil -> nil
+        unit -> {group_id, unit}
+      end
+    end)
+  end
+
+  # Reads output file for a work unit.
+  defp read_work_unit_output(project_path, unit_id) do
+    path = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs", "worker-#{unit_id}.json"])
+
+    case File.read(path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, data} -> data
+          {:error, _} -> %{}
+        end
+      {:error, _} -> %{}
+    end
+  end
+
+  # Handles a unit exiting the parallel group (at exit node).
+  defp handle_unit_exit(state, group_id, unit, _output) do
+    group = Map.get(state.graph.parallel_groups, group_id)
+
+    # Mark unit as completed
+    new_group = ParallelGroup.complete_unit(group, unit.id)
+    new_parallel_groups = Map.put(state.graph.parallel_groups, group_id, new_group)
+    new_graph = %{state.graph | parallel_groups: new_parallel_groups}
+
+    :ok = GraphPersistence.save(state.project_path, new_graph)
+
+    # Broadcast event
+    broadcast_state_change(state, Events.work_unit_finished(
+      state.run_id, group_id, unit.id, :completed
+    ))
+
+    new_state = %{state | graph: new_graph}
+
+    # Schedule more work if capacity available
+    new_state = schedule_work_units(new_state, group_id)
+
+    # Check if group is complete
+    {:noreply, check_group_completion_internal(new_state, group_id)}
+  end
+
+  # Handles a unit advancing to the next node in the parallel group.
+  defp handle_unit_advance(state, group_id, unit, _output) do
+    group = Map.get(state.graph.parallel_groups, group_id)
+
+    # Find next node for this unit
+    next_node = find_next_node_in_group(state.graph, unit.current_node, group_id)
+
+    if next_node == nil do
+      # No next node - treat as exit
+      Logger.warning("No next node found for #{unit.current_node}, treating as exit")
+      handle_unit_exit(state, group_id, unit, %{})
+    else
+      # Advance unit to next node
+      new_group = ParallelGroup.advance_unit(group, unit.id, next_node)
+      new_parallel_groups = Map.put(state.graph.parallel_groups, group_id, new_group)
+      new_graph = %{state.graph | parallel_groups: new_parallel_groups}
+
+      :ok = GraphPersistence.save(state.project_path, new_graph)
+
+      # Broadcast event
+      broadcast_state_change(state, Events.work_unit_advanced(
+        state.run_id, group_id, unit.id, unit.current_node, next_node
+      ))
+
+      new_state = %{state | graph: new_graph}
+
+      # Schedule more work (including this newly pending unit)
+      {:noreply, schedule_work_units(new_state, group_id)}
+    end
+  end
+
+  # Finds the next node in a parallel group by following edges.
+  defp find_next_node_in_group(%ExecutionGraph{nodes: nodes, edges: edges}, current_node_type, group_id) do
+    # Find the exec node for current_node_type
+    current_exec = nodes
+    |> Map.values()
+    |> Enum.find(&(&1.node_type == current_node_type && &1.parallel_group == group_id))
+
+    if current_exec == nil do
+      nil
+    else
+      # Find edge from this node
+      case Enum.find(edges, &(&1.from == current_exec.id)) do
+        nil -> nil
+        edge ->
+          case Map.get(nodes, edge.to) do
+            nil -> nil
+            target ->
+              if target.parallel_group == group_id do
+                target.node_type
+              else
+                nil  # Left the group
+              end
+          end
+      end
+    end
+  end
+
+  # Checks if a parallel group is complete and advances the pipeline.
+  defp check_group_completion_internal(state, group_id) do
+    group = Map.get(state.graph.parallel_groups, group_id)
+
+    case ParallelGroup.status(group) do
+      status when status in [:completed, :partial_failure, :failed] ->
+        # Group is done
+        Logger.info("Parallel group #{group_id} finished with status: #{status}")
+
+        # Broadcast group completion
+        stats = ParallelGroup.stats(group)
+        broadcast_state_change(state, Events.parallel_group_finished(state.run_id, group_id, stats))
+
+        # Transition back to normal pipeline execution
+        new_state = %{state | status: :running}
+        send(self(), :start_next_runnable)
+        new_state
+
+      _ ->
+        # Group still running
+        state
+    end
+  end
+
+  defp handle_work_unit_failure(state, group_id, unit, error) do
+    group = Map.get(state.graph.parallel_groups, group_id)
+
+    # Mark unit as failed
+    new_group = ParallelGroup.fail_unit(group, unit.id, error)
+    new_parallel_groups = Map.put(state.graph.parallel_groups, group_id, new_group)
+    new_graph = %{state.graph | parallel_groups: new_parallel_groups}
+
+    :ok = GraphPersistence.save(state.project_path, new_graph)
+
+    # Broadcast event
+    broadcast_state_change(state, Events.work_unit_finished(
+      state.run_id, group_id, unit.id, :failed
+    ))
+
+    new_state = %{state | graph: new_graph}
+
+    # Schedule more work if capacity available
+    new_state = schedule_work_units(new_state, group_id)
+
+    # Check if group is complete
+    {:noreply, check_group_completion_internal(new_state, group_id)}
+  end
+
   # Test helpers - expose private functions for testing
   # Only available in test environment
   #
@@ -1057,6 +1476,28 @@ defmodule Orchestrator.PipelineExecutor do
     """
     def test_broadcast_state_change(state, event) do
       broadcast_state_change(state, event)
+    end
+
+    @doc """
+    Test helper: Calls schedule_work_units for parallel group scheduling.
+    """
+    def test_schedule_work_units(state, group_id) do
+      schedule_work_units(state, group_id)
+    end
+
+    @doc """
+    Test helper: Calls handle_work_unit_completion.
+    """
+    def test_handle_work_unit_completion(state, container_id) do
+      handle_work_unit_completion(state, container_id)
+    end
+
+    @doc """
+    Test helper: Calls check_group_completion_internal.
+    """
+    def test_check_group_completion(state, group_id) do
+      new_state = check_group_completion_internal(state, group_id)
+      {:noreply, new_state}
     end
   end
 end
