@@ -58,6 +58,19 @@ defmodule Orchestrator.ExecutionGraphTest do
     end
   end
 
+  describe "commit_sha" do
+    test "new/1 accepts commit_sha option" do
+      graph = ExecutionGraph.new(commit_sha: "abc123def456")
+      assert graph.commit_sha == "abc123def456"
+    end
+
+    test "from_template/2 accepts commit_sha option" do
+      dag = %Orchestrator.DAG{nodes: [], edges: []}
+      graph = ExecutionGraph.from_template(dag, commit_sha: "abc123def456")
+      assert graph.commit_sha == "abc123def456"
+    end
+  end
+
   describe "from_template/1" do
     test "creates execution graph from DAG template" do
       dag = %DAG{

@@ -58,6 +58,7 @@ defmodule Orchestrator.ExecutionGraph do
   defstruct [
     :id,
     :template_source,
+    :commit_sha,      # HEAD SHA at pipeline start
     nodes: %{},       # %{uuid => Node}
     edges: [],        # [Edge]
     root_node: nil    # UUID of first node
@@ -66,6 +67,7 @@ defmodule Orchestrator.ExecutionGraph do
   @type t :: %__MODULE__{
           id: String.t(),
           template_source: String.t() | nil,
+          commit_sha: String.t() | nil,
           nodes: %{String.t() => Node.t()},
           edges: [Edge.t()],
           root_node: String.t() | nil
@@ -79,6 +81,7 @@ defmodule Orchestrator.ExecutionGraph do
     %__MODULE__{
       id: generate_id(),
       template_source: Keyword.get(opts, :template_source),
+      commit_sha: Keyword.get(opts, :commit_sha),
       nodes: %{},
       edges: [],
       root_node: nil
@@ -142,6 +145,7 @@ defmodule Orchestrator.ExecutionGraph do
     %__MODULE__{
       id: generate_id(),
       template_source: Keyword.get(opts, :template_source),
+      commit_sha: Keyword.get(opts, :commit_sha),
       nodes: nodes,
       edges: edges,
       root_node: root_node
