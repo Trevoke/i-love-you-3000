@@ -2,7 +2,7 @@ defmodule Orchestrator.ProjectSupervisor do
   @moduledoc """
   Supervises all components for a single project:
   - BeadsWatcher
-  - Project-specific state
+  - PipelineSupervisor (manages PipelineExecutor processes)
   """
 
   use Supervisor
@@ -25,7 +25,8 @@ defmodule Orchestrator.ProjectSupervisor do
       {Orchestrator.BeadsWatcher,
        project_id: project_id,
        beads_dir: beads_dir,
-       name: {:via, Registry, {Orchestrator.ProjectRegistry, {project_id, :beads_watcher}}}}
+       name: {:via, Registry, {Orchestrator.ProjectRegistry, {project_id, :beads_watcher}}}},
+      {Orchestrator.PipelineSupervisor, project_id: project_id}
     ]
 
     Supervisor.init(children, strategy: :one_for_one)
