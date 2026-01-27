@@ -20,27 +20,27 @@ defmodule OrchestratorWebWeb.Components.ParallelGroupPanel do
     )
 
     ~H"""
-    <div class="parallel-group border rounded-lg bg-gray-50 p-3">
+    <div class="parallel-group border border-gray-600 rounded-lg bg-gray-800 p-3">
       <div class="group-header flex justify-between items-center cursor-pointer"
            phx-click="toggle_group" phx-value-group={@group.id}>
         <div class="flex items-center gap-2">
-          <span class="text-lg font-medium"><%= @group.id %></span>
-          <span class="text-sm text-gray-500">
+          <span class="text-lg font-medium text-gray-100"><%= @group.id %></span>
+          <span class="text-sm text-gray-400">
             <%= @running_count %>/<%= @group.max_concurrency %> active
           </span>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-sm">
+          <span class="text-sm text-gray-300">
             <%= @stats.completed %>/<%= @stats.total %> done
           </span>
           <%= if @stats.failed > 0 do %>
-            <span class="text-red-500 text-sm"><%= @stats.failed %> failed</span>
+            <span class="text-red-400 text-sm"><%= @stats.failed %> failed</span>
           <% end %>
         </div>
       </div>
 
       <%= if @expanded do %>
-        <div class="group-nodes mt-3 space-y-2 pl-4 border-l-2 border-gray-200">
+        <div class="group-nodes mt-3 space-y-2 pl-4 border-l-2 border-gray-600">
           <%= for node <- @nodes do %>
             <.node_row
               node={node}
@@ -65,17 +65,17 @@ defmodule OrchestratorWebWeb.Components.ParallelGroupPanel do
     <div class="node-row">
       <div class="flex items-center gap-2">
         <span class={"w-2 h-2 rounded-full #{node_status_color(@running, @pending)}"} />
-        <span class="font-medium"><%= @node %></span>
+        <span class="font-medium text-gray-100"><%= @node %></span>
       </div>
 
       <div class="pl-6 space-y-1">
         <%= for unit <- @running do %>
           <div class="flex items-center gap-2 text-sm">
-            <span class="text-blue-500 animate-pulse">*</span>
+            <span class="text-blue-400 animate-pulse">*</span>
             <span phx-click="select_unit"
                   phx-value-group={@group_id}
                   phx-value-unit={unit.id}
-                  class="cursor-pointer hover:underline">
+                  class="cursor-pointer hover:underline text-gray-200">
               <%= unit.id %>
             </span>
             <span class="text-gray-400">running</span>
@@ -84,13 +84,13 @@ defmodule OrchestratorWebWeb.Components.ParallelGroupPanel do
 
         <%= for unit <- @failed do %>
           <div class="flex items-center gap-2 text-sm">
-            <span class="text-red-500">X</span>
-            <span><%= unit.id %></span>
+            <span class="text-red-400">X</span>
+            <span class="text-gray-200"><%= unit.id %></span>
             <span class="text-red-400">failed</span>
             <button phx-click="retry_unit"
                     phx-value-group={@group_id}
                     phx-value-unit={unit.id}
-                    class="text-xs text-blue-500 hover:underline">
+                    class="text-xs text-blue-400 hover:underline">
               retry
             </button>
           </div>
@@ -107,6 +107,6 @@ defmodule OrchestratorWebWeb.Components.ParallelGroupPanel do
   end
 
   defp node_status_color(running, _pending) when length(running) > 0, do: "bg-blue-500"
-  defp node_status_color(_, pending) when length(pending) > 0, do: "bg-gray-300"
-  defp node_status_color(_, _), do: "bg-gray-200"
+  defp node_status_color(_, pending) when length(pending) > 0, do: "bg-gray-500"
+  defp node_status_color(_, _), do: "bg-gray-600"
 end

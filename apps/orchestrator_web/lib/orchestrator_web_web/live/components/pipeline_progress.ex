@@ -2,6 +2,8 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   use OrchestratorWebWeb, :live_component
 
   alias Orchestrator.ExecutionGraph
+  alias Orchestrator.ParallelGroup
+  alias OrchestratorWebWeb.Components.ParallelGroupPanel
 
   @impl true
   def mount(socket) do
@@ -18,6 +20,20 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
 
   @impl true
   def render(assigns) do
+    # Compute active parallel groups and their entry/non-entry node types
+    {active_groups, group_entry_nodes, group_non_entry_types} =
+      if has_graph?(assigns) do
+        compute_parallel_group_info(get_graph(assigns))
+      else
+        {%{}, %{}, MapSet.new()}
+      end
+
+    assigns =
+      assigns
+      |> assign(:active_groups, active_groups)
+      |> assign(:group_entry_nodes, group_entry_nodes)
+      |> assign(:group_non_entry_types, group_non_entry_types)
+
     ~H"""
     <div class="bg-gray-800 rounded-lg border border-gray-700 p-4">
       <div class="flex justify-between items-center mb-4">
@@ -69,11 +85,24 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
       <%= if has_graph?(assigns) do %>
         <div class="space-y-2">
           <%= for node <- sorted_nodes(get_graph(assigns)), node != nil do %>
-            <.graph_node_box
-              node={node}
-              selected={@selected_node == node.id}
-              myself={@myself}
-            />
+            <%= cond do %>
+              <% Map.has_key?(@group_entry_nodes, node.node_type) -> %>
+                <% group_id = @group_entry_nodes[node.node_type] %>
+                <% group = @active_groups[group_id] %>
+                <ParallelGroupPanel.render
+                  group={group}
+                  expanded={true}
+                  nodes={get_group_nodes(get_graph(assigns), group)}
+                />
+              <% MapSet.member?(@group_non_entry_types, node.node_type) -> %>
+                <%!-- Skip non-entry nodes in active groups - shown inside the panel --%>
+              <% true -> %>
+                <.graph_node_box
+                  node={node}
+                  selected={@selected_node == node.id}
+                  myself={@myself}
+                />
+            <% end %>
           <% end %>
         </div>
       <% else %>
@@ -81,6 +110,74 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
       <% end %>
     </div>
     """
+  end
+
+  # Compute which parallel groups are active and their entry/non-entry node types
+  defp compute_parallel_group_info(%ExecutionGraph{parallel_groups: parallel_groups} = graph) do
+    # Active groups are those with work units
+    active_groups =
+      parallel_groups
+      |> Enum.filter(fn {_id, group} -> map_size(group.work_units) > 0 end)
+      |> Map.new()
+
+    # Map entry_node type -> group_id for active groups
+    group_entry_nodes =
+      active_groups
+      |> Enum.map(fn {group_id, group} -> {group.entry_node, group_id} end)
+      |> Map.new()
+
+    # Collect non-entry node types for active groups (to skip rendering them separately)
+    group_non_entry_types =
+      active_groups
+      |> Enum.flat_map(fn {_id, group} ->
+        get_group_nodes(graph, group)
+        |> Enum.reject(&(&1 == group.entry_node))
+      end)
+      |> MapSet.new()
+
+    {active_groups, group_entry_nodes, group_non_entry_types}
+  end
+
+  # Get list of node types in a parallel group (from entry to exit, following edges)
+  defp get_group_nodes(%ExecutionGraph{} = graph, %ParallelGroup{} = group) do
+    find_path_node_types(graph, group.entry_node, group.exit_node)
+  end
+
+  # Find all node types on the path from entry to exit
+  defp find_path_node_types(%ExecutionGraph{nodes: nodes, edges: edges}, entry_type, exit_type) do
+    # Build adjacency by node_type
+    type_adjacency =
+      edges
+      |> Enum.reject(&is_nil(&1.to))
+      |> Enum.map(fn edge ->
+        from_node = Map.get(nodes, edge.from)
+        to_node = Map.get(nodes, edge.to)
+        {from_node && from_node.node_type, to_node && to_node.node_type}
+      end)
+      |> Enum.reject(fn {from, to} -> is_nil(from) or is_nil(to) end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    # Traverse from entry_type collecting node types until we hit exit_type
+    traverse_path([entry_type], type_adjacency, exit_type, [], MapSet.new())
+  end
+
+  defp traverse_path([], _adjacency, _exit_type, acc, _visited), do: Enum.reverse(acc)
+
+  defp traverse_path([current | rest], adjacency, exit_type, acc, visited) do
+    if current in visited do
+      traverse_path(rest, adjacency, exit_type, acc, visited)
+    else
+      new_acc = [current | acc]
+      new_visited = MapSet.put(visited, current)
+
+      if current == exit_type do
+        # Reached exit, don't traverse further from this node
+        traverse_path(rest, adjacency, exit_type, new_acc, new_visited)
+      else
+        successors = Map.get(adjacency, current, [])
+        traverse_path(rest ++ successors, adjacency, exit_type, new_acc, new_visited)
+      end
+    end
   end
 
   # Check if we have a graph (new mode)
