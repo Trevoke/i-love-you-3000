@@ -126,6 +126,51 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     end
   end
 
+  describe "real-time updates" do
+    alias Orchestrator.ExecutionGraph
+    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+
+    test "updates status when pipeline event received", %{conn: conn, project_path: project_path} do
+      # Create design doc
+      File.write!(Path.join(project_path, "docs/plans/test-design.md"), "# Test")
+
+      # Create a pending pipeline
+      node = %ExecutionGraph.Node{
+        id: "exec-realtime",
+        node_type: "write-plan",
+        status: :pending
+      }
+
+      graph = %ExecutionGraph{
+        id: "run-realtime123456",
+        template_source: "docs/plans/test-design.md",
+        started_at: DateTime.utc_now(),
+        nodes: %{node.id => node},
+        edges: [],
+        root_node: node.id
+      }
+
+      :ok = GraphPersistence.save(project_path, graph)
+
+      {:ok, view, html} = live(conn, "/projects/test-project")
+
+      # Initially shows pending
+      assert html =~ "Pending"
+
+      # Update graph to running
+      updated_node = %{node | status: :running, container_id: "agent-test"}
+      updated_graph = %{graph | nodes: %{node.id => updated_node}}
+      :ok = GraphPersistence.save(project_path, updated_graph)
+
+      # Simulate pipeline event
+      send(view.pid, {:pipeline_event, graph.id, :node_started})
+
+      # Should now show running
+      html = render(view)
+      assert html =~ "Running"
+    end
+  end
+
   describe "start run" do
     test "clicking Run button starts pipeline and redirects to detail", %{conn: conn, project_path: project_path} do
       # Create design doc
