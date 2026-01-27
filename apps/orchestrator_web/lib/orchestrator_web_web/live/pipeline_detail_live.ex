@@ -38,7 +38,6 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
      |> assign(:lead_container, nil)
      |> assign(:chat_messages, [])
      |> assign(:graph, nil)
-     |> assign(:pipeline_executor, nil)
      |> assign(:pipeline_cost, 0.0)
      |> assign(:node_agents, %{})
      |> assign(:agent_panel_open, false)
@@ -331,7 +330,6 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
         {:noreply,
          socket
          |> assign(:pipeline_starter_open, false)
-         |> assign(:pipeline_executor, pid)
          |> assign(:graph, state.graph)
          |> assign(:pipeline_cost, 0.0)
          |> assign(:activity, [])
@@ -433,8 +431,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
     File.rm(output_path)
 
     # Tell pipeline executor to restart this node
-    if socket.assigns.pipeline_executor do
-      send(socket.assigns.pipeline_executor, {:restart_node, node_id})
+    case Orchestrator.Pipelines.find(socket.assigns.run_id) do
+      {:ok, pid} -> send(pid, {:restart_node, node_id})
+      :not_running -> :ok
     end
 
     {:noreply,
@@ -628,8 +627,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
 
   @impl true
   def handle_info(:approve_pipeline_checkpoint, socket) do
-    if socket.assigns.pipeline_executor do
-      Orchestrator.PipelineExecutor.approve_checkpoint(socket.assigns.pipeline_executor)
+    case Orchestrator.Pipelines.find(socket.assigns.run_id) do
+      {:ok, pid} -> Orchestrator.PipelineExecutor.approve_checkpoint(pid)
+      :not_running -> :ok
     end
 
     {:noreply, socket}
@@ -637,11 +637,13 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
 
   @impl true
   def handle_info(:stop_pipeline, socket) do
-    if socket.assigns.pipeline_executor do
-      Orchestrator.PipelineExecutor.abort(socket.assigns.pipeline_executor)
-    end
+    case Orchestrator.Pipelines.stop(socket.assigns.run_id) do
+      :ok ->
+        {:noreply, put_flash(socket, :info, "Pipeline stopped")}
 
-    {:noreply, socket}
+      {:error, :not_running} ->
+        {:noreply, put_flash(socket, :error, "Pipeline not running")}
+    end
   end
 
   @impl true
