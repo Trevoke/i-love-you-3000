@@ -10,9 +10,11 @@ defmodule OrchestratorWebWeb.PipelineSurvivalTest do
   import Phoenix.LiveViewTest
 
   setup do
-    test_base_dir = System.tmp_dir!() |> Path.join("survival_test_#{:rand.uniform(100_000)}")
-    project_dir = Path.join(test_base_dir, "test-project")
-    project_id = "test-project"
+    # Use unique project name to avoid conflicts with other tests
+    unique_suffix = :rand.uniform(100_000)
+    test_base_dir = System.tmp_dir!() |> Path.join("survival_test_#{unique_suffix}")
+    project_id = "survival-project-#{unique_suffix}"
+    project_dir = Path.join(test_base_dir, project_id)
     beads_dir = Path.join(project_dir, ".beads")
 
     File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/agents"))
@@ -59,7 +61,7 @@ defmodule OrchestratorWebWeb.PipelineSurvivalTest do
     %{project_path: project_dir, project_id: project_id}
   end
 
-  test "pipeline continues running after LiveView disconnects", %{conn: conn, project_path: project_path} do
+  test "pipeline continues running after LiveView disconnects", %{conn: conn, project_path: project_path, project_id: project_id} do
     # Start a pipeline via the API
     {:ok, run_id} = Orchestrator.Pipelines.start(project_path, "docs/plans/test-design.md")
 
@@ -68,7 +70,7 @@ defmodule OrchestratorWebWeb.PipelineSurvivalTest do
     assert Process.alive?(pid)
 
     # Open LiveView
-    {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+    {:ok, view, _html} = live(conn, "/projects/#{project_id}/runs/#{run_id}")
 
     # Get the LiveView pid
     lv_pid = view.pid

@@ -37,7 +37,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       _run3 = create_run(project_path, "docs/plans/feature-b-design.md", :failed)
 
       # Visit list view
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # Should see both design docs
       assert html =~ "feature-a-design.md"
@@ -54,7 +56,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Click on running pipeline link - this is a regular <a href> link
       # LiveViewTest.element/3 finds the link, render_click navigates
       # Since it's a regular link (not live_patch/live_redirect), we navigate directly
-      {:ok, _detail_view, detail_html} = live(conn, "/projects/test-project/runs/#{run2.id}")
+      {:ok, detail_view, _detail_html} = live(conn, "/projects/test-project/runs/#{run2.id}")
+      # Wait for async data load
+      detail_html = render(detail_view)
 
       # Should be on detail page
       assert detail_html =~ "Back to pipelines"
@@ -64,7 +68,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       assert detail_html =~ short_id(run2.id)
 
       # Navigate back to list using regular link
-      {:ok, _list_view, list_html} = live(conn, "/projects/test-project")
+      {:ok, list_view, _list_html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      list_html = render(list_view)
 
       # Should be back on list
       assert list_html =~ "Design Documents"
@@ -76,7 +82,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       run = create_run(project_path, "docs/plans/feature-a-design.md", :running)
 
       # Visit list view
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # Verify the run link exists and has correct href
       assert html =~ ~r/href="\/projects\/test-project\/runs\/#{run.id}"/
@@ -92,7 +100,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       _running = create_run(project_path, "docs/plans/feature-a-design.md", :running)
       _failed = create_run(project_path, "docs/plans/feature-b-design.md", :failed)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # Verify statuses are displayed
       assert html =~ "Completed"
@@ -108,7 +118,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Single run for feature-b
       create_run(project_path, "docs/plans/feature-b-design.md", :failed)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # Feature A should show (2 runs)
       assert html =~ "(2 runs)"
@@ -124,7 +136,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
     } do
       run = create_run(project_path, "docs/plans/feature-a-design.md", :running)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # The run ID should be visible (section is expanded)
       assert html =~ short_id(run.id)
@@ -137,7 +151,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create an old run (2 days ago)
       run = create_old_run(project_path, "docs/plans/feature-a-design.md", :completed, -172_800)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # The run ID should NOT be visible (section is collapsed)
       refute html =~ short_id(run.id)
@@ -150,7 +166,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create a recent run (1 hour ago)
       run = create_old_run(project_path, "docs/plans/feature-a-design.md", :completed, -3600)
 
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # The run ID should be visible (section is expanded)
       assert html =~ short_id(run.id)
@@ -162,7 +180,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create an old run so section is collapsed by default
       run = create_old_run(project_path, "docs/plans/feature-a-design.md", :completed, -172_800)
 
-      {:ok, view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # Initially collapsed - run ID not visible
       refute html =~ short_id(run.id)
@@ -181,7 +201,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create a running run so section is expanded by default
       run = create_run(project_path, "docs/plans/feature-a-design.md", :running)
 
-      {:ok, view, html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async data load
+      html = render(view)
 
       # Initially expanded - run ID visible
       assert html =~ short_id(run.id)
@@ -201,7 +223,9 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
     test "shows pipeline progress and run metadata", %{conn: conn, project_path: project_path} do
       run = create_run_with_multiple_nodes(project_path, "docs/plans/feature-a-design.md")
 
-      {:ok, _view, html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      # Wait for async data load
+      html = render(view)
 
       # Should show pipeline progress
       assert html =~ "Pipeline Progress"
@@ -217,9 +241,10 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
     end
 
     test "redirects with error for non-existent run", %{conn: conn} do
-      {:error, {:redirect, %{to: "/projects/test-project", flash: flash}}} =
-        live(conn, "/projects/test-project/runs/run-nonexistent12345")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-nonexistent12345")
 
+      # Wait for async redirect after handle_info processes the error
+      flash = assert_redirect(view, "/projects/test-project")
       assert flash["error"] =~ "Pipeline run not found"
     end
   end

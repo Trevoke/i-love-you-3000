@@ -38,7 +38,9 @@ defmodule OrchestratorWebWeb.CorrectionFlowTest do
   describe "correction flow" do
     test "user can view failed agent and send correction", %{conn: conn} do
       # Start the dashboard
-      {:ok, _view, html} = live(conn, "/projects/test-project/runs/#{@run_id}")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{@run_id}")
+      # Wait for async data load
+      html = render(view)
 
       # Verify activity panel is empty initially
       assert html =~ "No activity yet"
