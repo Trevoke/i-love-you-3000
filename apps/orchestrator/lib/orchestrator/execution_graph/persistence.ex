@@ -8,6 +8,7 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
 
   alias Orchestrator.ExecutionGraph
   alias Orchestrator.ExecutionGraph.{Node, Edge}
+  alias Orchestrator.ParallelGroup
 
   @runs_dir ".i-love-you-3000/runs"
 
@@ -55,9 +56,15 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       "started_at" => if(graph.started_at, do: DateTime.to_iso8601(graph.started_at)),
       "root_node" => graph.root_node,
       "nodes" => graph.nodes |> Enum.map(fn {_id, node} -> node_to_map(node) end),
-      "edges" => Enum.map(graph.edges, &edge_to_map/1)
+      "edges" => Enum.map(graph.edges, &edge_to_map/1),
+      "parallel_groups" => parallel_groups_to_map(graph.parallel_groups)
     }
   end
+
+  defp parallel_groups_to_map(groups) when is_map(groups) do
+    Map.new(groups, fn {id, group} -> {id, ParallelGroup.to_map(group)} end)
+  end
+  defp parallel_groups_to_map(_), do: %{}
 
   defp node_to_map(%Node{} = node) do
     %{
@@ -69,7 +76,9 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       "started_at" => if(node.started_at, do: DateTime.to_iso8601(node.started_at)),
       "completed_at" => if(node.completed_at, do: DateTime.to_iso8601(node.completed_at)),
       "output" => node.output,
-      "error" => if(node.error, do: inspect(node.error))
+      "error" => if(node.error, do: inspect(node.error)),
+      "produces_work" => node.produces_work,
+      "parallel_group" => node.parallel_group
     }
   end
 
@@ -89,6 +98,8 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
 
     edges = Enum.map(data["edges"], &edge_from_map/1)
 
+    parallel_groups = parallel_groups_from_map(data["parallel_groups"])
+
     %ExecutionGraph{
       id: data["id"],
       template_source: data["template_source"],
@@ -96,8 +107,14 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       started_at: parse_datetime(data["started_at"]),
       root_node: data["root_node"],
       nodes: nodes,
-      edges: edges
+      edges: edges,
+      parallel_groups: parallel_groups
     }
+  end
+
+  defp parallel_groups_from_map(nil), do: %{}
+  defp parallel_groups_from_map(groups) when is_map(groups) do
+    Map.new(groups, fn {id, group_map} -> {id, ParallelGroup.from_map(group_map)} end)
   end
 
   defp node_from_map(data) do
@@ -110,7 +127,9 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       started_at: parse_datetime(data["started_at"]),
       completed_at: parse_datetime(data["completed_at"]),
       output: data["output"],
-      error: data["error"]
+      error: data["error"],
+      produces_work: data["produces_work"] || false,
+      parallel_group: data["parallel_group"]
     }
   end
 

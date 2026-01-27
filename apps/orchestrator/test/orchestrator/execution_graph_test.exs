@@ -457,6 +457,79 @@ defmodule Orchestrator.ExecutionGraphTest do
     end
   end
 
+  describe "parallel groups in execution graph" do
+    test "from_template/2 carries over parallel_groups from DAG" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create", agent_config: "create", produces_work: true},
+          %DAG.Node{id: "worker", agent_config: "worker", parallel_group: "pg1"}
+        ],
+        edges: [%DAG.Edge{from: "create", to: "worker"}],
+        parallel_groups: %{
+          "pg1" => %DAG.ParallelGroupConfig{
+            max_concurrency: 3,
+            entry_node: "worker",
+            exit_node: "worker"
+          }
+        }
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+
+      assert map_size(graph.parallel_groups) == 1
+      assert graph.parallel_groups["pg1"].max_concurrency == 3
+    end
+
+    test "nodes preserve produces_work and parallel_group fields" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create", agent_config: "create", produces_work: true},
+          %DAG.Node{id: "worker", agent_config: "worker", parallel_group: "pg1"}
+        ],
+        edges: [],
+        parallel_groups: %{}
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+      nodes = Map.values(graph.nodes)
+
+      create_node = Enum.find(nodes, &(&1.node_type == "create"))
+      worker_node = Enum.find(nodes, &(&1.node_type == "worker"))
+
+      assert create_node.produces_work == true
+      assert worker_node.parallel_group == "pg1"
+    end
+
+    test "activate_parallel_group/3 creates work units from producer output" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create", agent_config: "create", produces_work: true},
+          %DAG.Node{id: "worker", agent_config: "worker", parallel_group: "pg1"}
+        ],
+        edges: [%DAG.Edge{from: "create", to: "worker"}],
+        parallel_groups: %{
+          "pg1" => %DAG.ParallelGroupConfig{
+            max_concurrency: 2,
+            entry_node: "worker",
+            exit_node: "worker"
+          }
+        }
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+
+      items = [
+        %{id: "bead-1", data: %{path: "a.md"}},
+        %{id: "bead-2", data: %{path: "b.md"}}
+      ]
+
+      updated = ExecutionGraph.activate_parallel_group(graph, "pg1", items)
+
+      assert updated.parallel_groups["pg1"].work_units["bead-1"].status == :pending
+      assert updated.parallel_groups["pg1"].work_units["bead-2"].current_node == "worker"
+    end
+  end
+
   describe "status/1" do
     test "returns :pending when all nodes pending" do
       graph = %ExecutionGraph{

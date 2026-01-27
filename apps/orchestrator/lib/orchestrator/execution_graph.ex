@@ -8,6 +8,7 @@ defmodule Orchestrator.ExecutionGraph do
   """
 
   alias Orchestrator.DAG
+  alias Orchestrator.ParallelGroup
 
   defmodule Node do
     @moduledoc """
@@ -22,7 +23,9 @@ defmodule Orchestrator.ExecutionGraph do
       :started_at,
       :completed_at,
       :output,       # captured output map
-      :error         # error info if failed
+      :error,        # error info if failed
+      produces_work: false,   # whether this node produces work items for parallel groups
+      parallel_group: nil     # which parallel group this node belongs to
     ]
 
     @type t :: %__MODULE__{
@@ -34,7 +37,9 @@ defmodule Orchestrator.ExecutionGraph do
             started_at: DateTime.t() | nil,
             completed_at: DateTime.t() | nil,
             output: map() | nil,
-            error: term() | nil
+            error: term() | nil,
+            produces_work: boolean(),
+            parallel_group: String.t() | nil
           }
   end
 
@@ -62,7 +67,8 @@ defmodule Orchestrator.ExecutionGraph do
     :started_at,      # when pipeline was created
     nodes: %{},       # %{uuid => Node}
     edges: [],        # [Edge]
-    root_node: nil    # UUID of first node
+    root_node: nil,   # UUID of first node
+    parallel_groups: %{}  # %{group_id => ParallelGroup}
   ]
 
   @type t :: %__MODULE__{
@@ -72,7 +78,8 @@ defmodule Orchestrator.ExecutionGraph do
           started_at: DateTime.t() | nil,
           nodes: %{String.t() => Node.t()},
           edges: [Edge.t()],
-          root_node: String.t() | nil
+          root_node: String.t() | nil,
+          parallel_groups: %{String.t() => ParallelGroup.t()}
         }
 
   @doc """
@@ -87,7 +94,8 @@ defmodule Orchestrator.ExecutionGraph do
       started_at: DateTime.utc_now(),
       nodes: %{},
       edges: [],
-      root_node: nil
+      root_node: nil,
+      parallel_groups: %{}
     }
   end
 
@@ -102,7 +110,7 @@ defmodule Orchestrator.ExecutionGraph do
   Edges are mapped from template node IDs to execution node UUIDs.
   """
   @spec from_template(DAG.t(), keyword()) :: t()
-  def from_template(%DAG{nodes: dag_nodes, edges: dag_edges}, opts \\ []) do
+  def from_template(%DAG{nodes: dag_nodes, edges: dag_edges, parallel_groups: dag_parallel_groups}, opts \\ []) do
     # Create mapping from template node ID to execution node UUID
     id_mapping =
       dag_nodes
@@ -121,7 +129,9 @@ defmodule Orchestrator.ExecutionGraph do
           id: exec_id,
           node_type: dag_node.id,
           agent_config: dag_node.agent_config,
-          status: :pending
+          status: :pending,
+          produces_work: dag_node.produces_work || false,
+          parallel_group: dag_node.parallel_group
         }
 
         {exec_id, node}
@@ -145,6 +155,14 @@ defmodule Orchestrator.ExecutionGraph do
     all_tos = edges |> Enum.map(& &1.to) |> Enum.reject(&is_nil/1) |> MapSet.new()
     root_node = Enum.find_value(nodes, fn {id, _node} -> if id not in all_tos, do: id end)
 
+    # Create empty ParallelGroup structs from DAG parallel_groups config
+    parallel_groups =
+      (dag_parallel_groups || %{})
+      |> Enum.map(fn {group_id, config} ->
+        {group_id, ParallelGroup.new(group_id, config.entry_node, config.exit_node, config.max_concurrency)}
+      end)
+      |> Map.new()
+
     %__MODULE__{
       id: generate_id(),
       template_source: Keyword.get(opts, :template_source),
@@ -152,7 +170,8 @@ defmodule Orchestrator.ExecutionGraph do
       started_at: DateTime.utc_now(),
       nodes: nodes,
       edges: edges,
-      root_node: root_node
+      root_node: root_node,
+      parallel_groups: parallel_groups
     }
   end
 
@@ -287,6 +306,24 @@ defmodule Orchestrator.ExecutionGraph do
       has_pending -> :pending
       has_failed -> :failed
       true -> :pending
+    end
+  end
+
+  @doc """
+  Activates a parallel group with work items from a producer node.
+
+  Takes a graph, group_id, and a list of items from the producer's output.
+  Each item should have an `id` and `data` field.
+  """
+  @spec activate_parallel_group(t(), String.t(), [%{id: String.t(), data: map()}]) :: t()
+  def activate_parallel_group(%__MODULE__{parallel_groups: groups} = graph, group_id, items) do
+    case Map.get(groups, group_id) do
+      nil ->
+        graph
+
+      group ->
+        updated_group = ParallelGroup.add_units(group, items)
+        %{graph | parallel_groups: Map.put(groups, group_id, updated_group)}
     end
   end
 
