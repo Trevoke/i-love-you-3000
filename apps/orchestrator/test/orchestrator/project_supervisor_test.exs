@@ -24,6 +24,13 @@ defmodule Orchestrator.ProjectSupervisorTest do
       )
       assert Process.alive?(pid)
 
+      # Also verify BeadsWatcher is running
+      assert [{beads_pid, _}] = Registry.lookup(
+        Orchestrator.ProjectRegistry,
+        {project_id, :beads_watcher}
+      )
+      assert Process.alive?(beads_pid)
+
       Supervisor.stop(sup)
     end
   end
