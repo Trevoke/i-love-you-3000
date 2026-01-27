@@ -52,6 +52,7 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       "id" => graph.id,
       "template_source" => graph.template_source,
       "commit_sha" => graph.commit_sha,
+      "started_at" => if(graph.started_at, do: DateTime.to_iso8601(graph.started_at)),
       "root_node" => graph.root_node,
       "nodes" => graph.nodes |> Enum.map(fn {_id, node} -> node_to_map(node) end),
       "edges" => Enum.map(graph.edges, &edge_to_map/1)
@@ -92,6 +93,7 @@ defmodule Orchestrator.ExecutionGraph.Persistence do
       id: data["id"],
       template_source: data["template_source"],
       commit_sha: data["commit_sha"],
+      started_at: parse_datetime(data["started_at"]),
       root_node: data["root_node"],
       nodes: nodes,
       edges: edges

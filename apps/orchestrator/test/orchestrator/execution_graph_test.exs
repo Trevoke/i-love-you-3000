@@ -71,6 +71,29 @@ defmodule Orchestrator.ExecutionGraphTest do
     end
   end
 
+  describe "started_at" do
+    test "new/1 sets started_at to current time" do
+      before = DateTime.utc_now()
+      graph = ExecutionGraph.new()
+      after_time = DateTime.utc_now()
+
+      assert graph.started_at != nil
+      assert DateTime.compare(graph.started_at, before) in [:gt, :eq]
+      assert DateTime.compare(graph.started_at, after_time) in [:lt, :eq]
+    end
+
+    test "from_template/2 sets started_at to current time" do
+      dag = %Orchestrator.DAG{nodes: [], edges: []}
+      before = DateTime.utc_now()
+      graph = ExecutionGraph.from_template(dag)
+      after_time = DateTime.utc_now()
+
+      assert graph.started_at != nil
+      assert DateTime.compare(graph.started_at, before) in [:gt, :eq]
+      assert DateTime.compare(graph.started_at, after_time) in [:lt, :eq]
+    end
+  end
+
   describe "from_template/1" do
     test "creates execution graph from DAG template" do
       dag = %DAG{
