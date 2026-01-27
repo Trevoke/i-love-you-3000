@@ -3,10 +3,10 @@ defmodule Orchestrator.DAG do
   Manages DAG configuration for node pipelines.
   """
 
-  defstruct nodes: [], edges: []
+  defstruct nodes: [], edges: [], parallel_groups: %{}
 
   defmodule Node do
-    defstruct [:id, :name, :description, :agent_config, :prompt]
+    defstruct [:id, :name, :description, :agent_config, :prompt, produces_work: false, parallel_group: nil]
   end
 
   defmodule Edge do
@@ -15,6 +15,21 @@ defmodule Orchestrator.DAG do
 
   defmodule Item do
     defstruct [:type, :id, :node]
+  end
+
+  defmodule ParallelGroupConfig do
+    @moduledoc """
+    Configuration for a parallel processing group.
+    """
+
+    @type t :: %__MODULE__{
+            max_concurrency: pos_integer(),
+            entry_node: String.t(),
+            exit_node: String.t()
+          }
+
+    @enforce_keys [:max_concurrency, :entry_node, :exit_node]
+    defstruct [:max_concurrency, :entry_node, :exit_node]
   end
 
   @orchestrator_dir ".i-love-you-3000"
@@ -87,10 +102,21 @@ defmodule Orchestrator.DAG do
     build_list(next_id, node_map, edge_map, acc)
   end
 
-  def from_map(%{"nodes" => nodes, "edges" => edges}) do
+  @doc """
+  Parses a DAG from a JSON string.
+  """
+  def from_json(json) when is_binary(json) do
+    case Jason.decode(json) do
+      {:ok, data} -> from_map(data)
+      _ -> %__MODULE__{}
+    end
+  end
+
+  def from_map(%{"nodes" => nodes, "edges" => edges} = map) do
     %__MODULE__{
       nodes: Enum.map(nodes, &node_from_map/1),
-      edges: Enum.map(edges, &edge_from_map/1)
+      edges: Enum.map(edges, &edge_from_map/1),
+      parallel_groups: parse_parallel_groups(Map.get(map, "parallel_groups", %{}))
     }
   end
 
@@ -102,7 +128,9 @@ defmodule Orchestrator.DAG do
       name: Map.get(map, "name", id),
       description: Map.get(map, "description", ""),
       agent_config: Map.get(map, "agent_config"),
-      prompt: Map.get(map, "prompt")
+      prompt: Map.get(map, "prompt"),
+      produces_work: Map.get(map, "produces_work", false),
+      parallel_group: Map.get(map, "parallel_group")
     }
   end
 
@@ -115,15 +143,32 @@ defmodule Orchestrator.DAG do
     }
   end
 
-  defp to_map(%__MODULE__{nodes: nodes, edges: edges}) do
-    %{
+  defp parse_parallel_groups(nil), do: %{}
+  defp parse_parallel_groups(groups) when is_map(groups) do
+    Map.new(groups, fn {id, config} ->
+      {id, %ParallelGroupConfig{
+        max_concurrency: Map.fetch!(config, "max_concurrency"),
+        entry_node: Map.fetch!(config, "entry_node"),
+        exit_node: Map.fetch!(config, "exit_node")
+      }}
+    end)
+  end
+
+  defp to_map(%__MODULE__{nodes: nodes, edges: edges, parallel_groups: parallel_groups}) do
+    base = %{
       "nodes" => Enum.map(nodes, &node_to_map/1),
       "edges" => Enum.map(edges, &edge_to_map/1)
     }
+
+    if map_size(parallel_groups) > 0 do
+      Map.put(base, "parallel_groups", parallel_groups_to_map(parallel_groups))
+    else
+      base
+    end
   end
 
   defp node_to_map(%Node{} = n) do
-    %{
+    base = %{
       "id" => n.id,
       "name" => n.name,
       "description" => n.description,
@@ -132,6 +177,12 @@ defmodule Orchestrator.DAG do
     }
     |> Enum.reject(fn {_k, v} -> is_nil(v) end)
     |> Map.new()
+
+    # Add produces_work only if true (skip default false)
+    base = if n.produces_work, do: Map.put(base, "produces_work", true), else: base
+
+    # Add parallel_group only if set
+    if n.parallel_group, do: Map.put(base, "parallel_group", n.parallel_group), else: base
   end
 
   defp edge_to_map(%Edge{} = e) do
@@ -139,5 +190,15 @@ defmodule Orchestrator.DAG do
     map = if e.fan_out, do: Map.put(map, "fan_out", true), else: map
     map = if e.fan_in, do: Map.put(map, "fan_in", true), else: map
     map
+  end
+
+  defp parallel_groups_to_map(groups) do
+    Map.new(groups, fn {id, %ParallelGroupConfig{} = config} ->
+      {id, %{
+        "max_concurrency" => config.max_concurrency,
+        "entry_node" => config.entry_node,
+        "exit_node" => config.exit_node
+      }}
+    end)
   end
 end

@@ -308,4 +308,85 @@ defmodule Orchestrator.DAGTest do
       assert fan_items == []
     end
   end
+
+  describe "parallel groups" do
+    test "parses produces_work flag on nodes" do
+      json = ~s|{
+        "nodes": [
+          {"id": "create-beads", "agent_config": "create-beads", "produces_work": true}
+        ],
+        "edges": []
+      }|
+
+      dag = DAG.from_json(json)
+      node = hd(dag.nodes)
+
+      assert node.produces_work == true
+    end
+
+    test "parses parallel_group field on nodes" do
+      json = ~s|{
+        "nodes": [
+          {"id": "worker", "agent_config": "worker", "parallel_group": "bead-processing"}
+        ],
+        "edges": []
+      }|
+
+      dag = DAG.from_json(json)
+      node = hd(dag.nodes)
+
+      assert node.parallel_group == "bead-processing"
+    end
+
+    test "parses parallel_groups section" do
+      json = ~s|{
+        "nodes": [],
+        "edges": [],
+        "parallel_groups": {
+          "bead-processing": {
+            "max_concurrency": 3,
+            "entry_node": "worker",
+            "exit_node": "finish-dev"
+          }
+        }
+      }|
+
+      dag = DAG.from_json(json)
+
+      assert map_size(dag.parallel_groups) == 1
+      group = dag.parallel_groups["bead-processing"]
+      assert group.max_concurrency == 3
+      assert group.entry_node == "worker"
+      assert group.exit_node == "finish-dev"
+    end
+
+    test "roundtrips parallel group config through save/load" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create", agent_config: "create", produces_work: true},
+          %DAG.Node{id: "worker", agent_config: "worker", parallel_group: "pg1"}
+        ],
+        edges: [%DAG.Edge{from: "create", to: "worker"}],
+        parallel_groups: %{
+          "pg1" => %DAG.ParallelGroupConfig{
+            max_concurrency: 2,
+            entry_node: "worker",
+            exit_node: "worker"
+          }
+        }
+      }
+
+      project_dir = System.tmp_dir!() |> Path.join("dag_pg_test_#{:rand.uniform(100_000)}")
+      File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000"))
+
+      :ok = DAG.save(project_dir, dag)
+      loaded = DAG.load(project_dir)
+
+      assert loaded.parallel_groups["pg1"].max_concurrency == 2
+      assert hd(loaded.nodes).produces_work == true
+      assert List.last(loaded.nodes).parallel_group == "pg1"
+
+      File.rm_rf!(project_dir)
+    end
+  end
 end
