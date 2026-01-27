@@ -277,6 +277,12 @@ defmodule Orchestrator.PipelineExecutor do
     File.mkdir_p!(runs_dir)
     :ok = GraphPersistence.save(project_path, graph)
 
+    # Register with PipelineRegistry for lookup by run_id
+    Registry.register(Orchestrator.PipelineRegistry, graph.id, %{
+      project_path: project_path,
+      design_doc: design_doc
+    })
+
     # Ensure pipeline outputs directory exists
     outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
     File.mkdir_p!(outputs_dir)
