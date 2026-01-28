@@ -369,6 +369,61 @@ defmodule Orchestrator.ExecutionGraphTest do
       assert edge_to_worker.fan_out == true
     end
 
+    test "retry node inherits parallel_group and produces_work from failed node" do
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create-beads", name: "Create Beads", produces_work: true},
+          %DAG.Node{id: "worker", name: "Worker", parallel_group: "bead-processing"}
+        ],
+        edges: [
+          %DAG.Edge{from: "create-beads", to: "worker"},
+          %DAG.Edge{from: "worker", to: nil}
+        ],
+        parallel_groups: %{
+          "bead-processing" => %DAG.ParallelGroupConfig{
+            entry_node: "worker",
+            exit_node: "worker",
+            max_concurrency: 3
+          }
+        }
+      }
+
+      graph = ExecutionGraph.from_template(dag)
+
+      # Find and fail the worker node (which has parallel_group)
+      worker_node = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "worker")
+      graph = ExecutionGraph.mark_running(graph, worker_node.id, "agent-1")
+      graph = ExecutionGraph.mark_failed(graph, worker_node.id, {:missing_tool, "bd", "needs CLI"})
+
+      # Add recovery path
+      graph = ExecutionGraph.add_recovery_path(graph, worker_node.id, :missing_tool)
+
+      # Find the retry node
+      retry_node = graph.nodes
+        |> Map.values()
+        |> Enum.filter(& &1.node_type == "worker")
+        |> Enum.find(& &1.status == :pending)
+
+      assert retry_node != nil
+      assert retry_node.parallel_group == "bead-processing"
+      assert retry_node.produces_work == false  # worker doesn't produce work
+
+      # Now test a produces_work node
+      create_beads = graph.nodes |> Map.values() |> Enum.find(& &1.node_type == "create-beads")
+      graph = ExecutionGraph.mark_running(graph, create_beads.id, "agent-2")
+      graph = ExecutionGraph.mark_failed(graph, create_beads.id, {:missing_tool, "bd", "needs CLI"})
+      graph = ExecutionGraph.add_recovery_path(graph, create_beads.id, :missing_tool)
+
+      # Find the retry node for create-beads
+      retry_create = graph.nodes
+        |> Map.values()
+        |> Enum.filter(& &1.node_type == "create-beads")
+        |> Enum.find(& &1.status == :pending)
+
+      assert retry_create != nil
+      assert retry_create.produces_work == true
+    end
+
     test "next_runnable returns image-builder after adding recovery path" do
       dag = %DAG{
         nodes: [%DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "bead-creator"}],

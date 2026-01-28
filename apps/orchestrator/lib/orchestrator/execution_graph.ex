@@ -360,11 +360,13 @@ defmodule Orchestrator.ExecutionGraph do
       status: :pending
     }
 
-    # Create retry node (same type as failed)
+    # Create retry node (same type as failed, inheriting parallel_group and produces_work)
     retry_node = %Node{
       id: generate_node_id(),
       node_type: failed_node.node_type,
       agent_config: failed_node.agent_config,
+      parallel_group: failed_node.parallel_group,
+      produces_work: failed_node.produces_work,
       status: :pending
     }
 
