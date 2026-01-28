@@ -96,7 +96,7 @@ defmodule Orchestrator.WorkUnit do
       id: map["id"],
       data: map["data"] || %{},
       current_node: map["current_node"],
-      status: String.to_existing_atom(map["status"]),
+      status: parse_status(map["status"]),
       container_id: map["container_id"],
       started_at: string_to_datetime(map["started_at"]),
       completed_at: string_to_datetime(map["completed_at"]),
@@ -108,9 +108,18 @@ defmodule Orchestrator.WorkUnit do
     Map.new(map, fn {k, v} -> {to_string(k), v} end)
   end
 
+  defp parse_status("pending"), do: :pending
+  defp parse_status("running"), do: :running
+  defp parse_status("completed"), do: :completed
+  defp parse_status("failed"), do: :failed
+
   defp datetime_to_string(nil), do: nil
   defp datetime_to_string(dt), do: DateTime.to_iso8601(dt)
 
   defp string_to_datetime(nil), do: nil
-  defp string_to_datetime(s), do: DateTime.from_iso8601(s) |> elem(1)
+
+  defp string_to_datetime(s) do
+    {:ok, dt, _offset} = DateTime.from_iso8601(s)
+    dt
+  end
 end
