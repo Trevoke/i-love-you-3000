@@ -20,7 +20,11 @@ defmodule Orchestrator.PipelineSupervisorTest do
     setup do
       {:ok, sup} = PipelineSupervisor.start_link(project_id: "test-project-#{System.unique_integer([:positive])}")
       on_exit(fn ->
-        if Process.alive?(sup), do: GenServer.stop(sup)
+        try do
+          if Process.alive?(sup), do: GenServer.stop(sup)
+        catch
+          :exit, _ -> :ok
+        end
       end)
       %{supervisor: sup}
     end

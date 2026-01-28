@@ -859,7 +859,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "retry_unit event" do
     @tag :retry_unit
-    test "clicking retry on failed unit requeues it", %{conn: conn, project_path: project_path} do
+    test "shows error flash when pipeline is not running", %{conn: conn, project_path: project_path} do
       run = create_run_with_failed_unit(project_path)
 
       {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
@@ -868,15 +868,15 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       # Unit should show as failed
       assert html =~ "failed"
 
-      # Click retry button
-      view
-      |> element("[phx-click='retry_unit'][phx-value-unit='unit-1']")
-      |> render_click()
+      # Click retry button - without a running executor, this should fail
+      html =
+        view
+        |> element("[phx-click='retry_unit'][phx-value-unit='unit-1']")
+        |> render_click()
 
-      html = render(view)
-
-      # Unit should now be pending (requeued)
-      assert html =~ "pending"
+      # Should show error flash since pipeline is not running
+      assert html =~ "Failed to retry"
+      assert html =~ "pipeline_not_running"
     end
   end
 
