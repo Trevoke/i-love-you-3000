@@ -228,6 +228,33 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   end
 
   @impl true
+  def handle_event("toggle_group", %{"group" => _group_id}, socket) do
+    # TODO: Implement group collapse/expand state management
+    # For now, groups stay expanded
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_event("select_unit", %{"group" => group_id, "unit" => unit_id}, socket) do
+    # Find the work unit and open its agent panel
+    case get_in(socket.assigns.graph.parallel_groups, [group_id, :work_units, unit_id]) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Unit not found")}
+
+      unit ->
+        if unit.container_id do
+          {:noreply,
+           socket
+           |> assign(:agent_panel_open, true)
+           |> assign(:agent_panel_node, unit.current_node)
+           |> assign(:agent_panel_container, unit.container_id)}
+        else
+          {:noreply, put_flash(socket, :info, "Unit has not started yet")}
+        end
+    end
+  end
+
+  @impl true
   def handle_event("retry_unit", %{"group" => group_id, "unit" => unit_id}, socket) do
     run_id = socket.assigns.run_id
 
