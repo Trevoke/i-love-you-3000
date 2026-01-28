@@ -228,6 +228,26 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   end
 
   @impl true
+  def handle_event("retry_unit", %{"group" => group_id, "unit" => unit_id}, socket) do
+    run_id = socket.assigns.run_id
+
+    case Orchestrator.Pipelines.retry_work_unit(run_id, group_id, unit_id) do
+      :ok ->
+        # Reload the graph to reflect the updated state
+        case GraphPersistence.load(socket.assigns.project_path, run_id) do
+          {:ok, graph} ->
+            {:noreply, assign(socket, :graph, graph)}
+
+          {:error, _} ->
+            {:noreply, socket}
+        end
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to retry: #{reason}")}
+    end
+  end
+
+  @impl true
   def handle_event("reset_lead", _params, socket) do
     project_path = socket.assigns.project_path
 

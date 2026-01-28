@@ -335,6 +335,37 @@ defmodule Orchestrator.PipelineExecutor do
     {:reply, public_state, state}
   end
 
+  @impl true
+  def handle_call({:retry_work_unit, group_id, unit_id}, _from, state) do
+    case get_in(state.graph.parallel_groups, [group_id, Access.key(:work_units), unit_id]) do
+      nil ->
+        {:reply, {:error, :unit_not_found}, state}
+
+      %{status: :failed} ->
+        graph = update_in(
+          state.graph.parallel_groups[group_id],
+          &ParallelGroup.retry_unit(&1, unit_id)
+        )
+
+        state = %{state | graph: graph}
+
+        # Persist the updated graph
+        :ok = GraphPersistence.save(state.project_path, graph)
+
+        # Schedule work units if we're in parallel_group status
+        state = if state.status == :parallel_group do
+          schedule_work_units(state, group_id)
+        else
+          state
+        end
+
+        {:reply, :ok, state}
+
+      _ ->
+        {:reply, {:error, :unit_not_failed}, state}
+    end
+  end
+
   # Derives the current node type from the graph (for backward compat)
   defp derive_current_node(%{active_nodes: active_nodes, graph: graph}) when map_size(active_nodes) > 0 do
     # Get the first active node's type

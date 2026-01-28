@@ -857,6 +857,75 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
   end
 
+  describe "retry_unit event" do
+    @tag :retry_unit
+    test "clicking retry on failed unit requeues it", %{conn: conn, project_path: project_path} do
+      run = create_run_with_failed_unit(project_path)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      html = render(view)
+
+      # Unit should show as failed
+      assert html =~ "failed"
+
+      # Click retry button
+      view
+      |> element("[phx-click='retry_unit'][phx-value-unit='unit-1']")
+      |> render_click()
+
+      html = render(view)
+
+      # Unit should now be pending (requeued)
+      assert html =~ "pending"
+    end
+  end
+
+  # Helper function to create a run with a failed unit
+  defp create_run_with_failed_unit(project_path) do
+    failed_unit = %WorkUnit{
+      id: "unit-1",
+      data: %{path: "a.md"},
+      current_node: "worker",
+      status: :failed,
+      error: "Test failure"
+    }
+
+    group = %ParallelGroup{
+      id: "pg1",
+      entry_node: "worker",
+      exit_node: "worker",
+      max_concurrency: 2,
+      work_units: %{"unit-1" => failed_unit}
+    }
+
+    node1 = %ExecutionGraph.Node{
+      id: "exec-create",
+      node_type: "create-beads",
+      status: :completed
+    }
+
+    node2 = %ExecutionGraph.Node{
+      id: "exec-worker",
+      node_type: "worker",
+      status: :running,
+      parallel_group: "pg1"
+    }
+
+    graph = %ExecutionGraph{
+      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
+      template_source: "docs/plans/test.md",
+      commit_sha: "abc123",
+      started_at: DateTime.utc_now(),
+      nodes: %{node1.id => node1, node2.id => node2},
+      edges: [%ExecutionGraph.Edge{from: node1.id, to: node2.id}],
+      root_node: node1.id,
+      parallel_groups: %{"pg1" => group}
+    }
+
+    :ok = GraphPersistence.save(project_path, graph)
+    graph
+  end
+
   # Helper function to create a run with parallel group
   defp create_run_with_parallel_group(project_path) do
     # Create a parallel group with one pending work unit
