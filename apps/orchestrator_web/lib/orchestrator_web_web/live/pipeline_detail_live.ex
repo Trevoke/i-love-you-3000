@@ -237,20 +237,20 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   @impl true
   def handle_event("select_unit", %{"group" => group_id, "unit" => unit_id}, socket) do
     # Find the work unit and open its agent panel
-    case get_in(socket.assigns.graph.parallel_groups, [group_id, :work_units, unit_id]) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "Unit not found")}
-
-      unit ->
-        if unit.container_id do
-          {:noreply,
-           socket
-           |> assign(:agent_panel_open, true)
-           |> assign(:agent_panel_node, unit.current_node)
-           |> assign(:agent_panel_container, unit.container_id)}
-        else
-          {:noreply, put_flash(socket, :info, "Unit has not started yet")}
-        end
+    # Use struct field access instead of Access syntax (structs don't implement Access)
+    with group when not is_nil(group) <- Map.get(socket.assigns.graph.parallel_groups, group_id),
+         unit when not is_nil(unit) <- Map.get(group.work_units, unit_id) do
+      if unit.container_id do
+        {:noreply,
+         socket
+         |> assign(:agent_panel_open, true)
+         |> assign(:agent_panel_node, unit.current_node)
+         |> assign(:agent_panel_container, unit.container_id)}
+      else
+        {:noreply, put_flash(socket, :info, "Unit has not started yet")}
+      end
+    else
+      nil -> {:noreply, put_flash(socket, :error, "Unit not found")}
     end
   end
 

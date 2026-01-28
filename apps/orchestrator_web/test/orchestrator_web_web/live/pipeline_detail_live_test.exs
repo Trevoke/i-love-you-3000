@@ -880,6 +880,38 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
   end
 
+  describe "select_unit event" do
+    @tag :select_unit
+    test "opens agent panel when clicking on a running unit", %{conn: conn, project_path: project_path} do
+      run = create_run_with_running_unit(project_path)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+
+      # Click on the unit
+      html =
+        view
+        |> element("[phx-click='select_unit'][phx-value-unit='unit-1']")
+        |> render_click()
+
+      # Agent panel should be open (check for container ID in panel)
+      assert html =~ "agent-abc123"
+    end
+
+    @tag :select_unit
+    test "pending units show as queued count, not individually clickable", %{conn: conn, project_path: project_path} do
+      run = create_run_with_pending_unit(project_path)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      html = render(view)
+
+      # Pending units should show as queued count
+      assert html =~ "(1 queued)"
+
+      # Pending units should NOT have a select_unit click handler
+      refute html =~ ~r/phx-click="select_unit"[^>]*phx-value-unit="unit-1"/
+    end
+  end
+
   # Helper function to create a run with a failed unit
   defp create_run_with_failed_unit(project_path) do
     failed_unit = %WorkUnit{
@@ -908,6 +940,100 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       id: "exec-worker",
       node_type: "worker",
       status: :running,
+      parallel_group: "pg1"
+    }
+
+    graph = %ExecutionGraph{
+      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
+      template_source: "docs/plans/test.md",
+      commit_sha: "abc123",
+      started_at: DateTime.utc_now(),
+      nodes: %{node1.id => node1, node2.id => node2},
+      edges: [%ExecutionGraph.Edge{from: node1.id, to: node2.id}],
+      root_node: node1.id,
+      parallel_groups: %{"pg1" => group}
+    }
+
+    :ok = GraphPersistence.save(project_path, graph)
+    graph
+  end
+
+  # Helper function to create a run with a running unit
+  defp create_run_with_running_unit(project_path) do
+    running_unit = %WorkUnit{
+      id: "unit-1",
+      data: %{task: "implement feature"},
+      current_node: "worker",
+      status: :running,
+      container_id: "agent-abc123"
+    }
+
+    group = %ParallelGroup{
+      id: "pg1",
+      entry_node: "worker",
+      exit_node: "finish",
+      max_concurrency: 2,
+      work_units: %{"unit-1" => running_unit}
+    }
+
+    node1 = %ExecutionGraph.Node{
+      id: "exec-create",
+      node_type: "create-beads",
+      status: :completed,
+      produces_work: true
+    }
+
+    node2 = %ExecutionGraph.Node{
+      id: "exec-worker",
+      node_type: "worker",
+      status: :running,
+      parallel_group: "pg1"
+    }
+
+    graph = %ExecutionGraph{
+      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
+      template_source: "docs/plans/test.md",
+      commit_sha: "abc123",
+      started_at: DateTime.utc_now(),
+      nodes: %{node1.id => node1, node2.id => node2},
+      edges: [%ExecutionGraph.Edge{from: node1.id, to: node2.id}],
+      root_node: node1.id,
+      parallel_groups: %{"pg1" => group}
+    }
+
+    :ok = GraphPersistence.save(project_path, graph)
+    graph
+  end
+
+  # Helper function to create a run with a pending unit
+  defp create_run_with_pending_unit(project_path) do
+    pending_unit = %WorkUnit{
+      id: "unit-1",
+      data: %{task: "implement feature"},
+      current_node: "worker",
+      status: :pending,
+      container_id: nil
+    }
+
+    group = %ParallelGroup{
+      id: "pg1",
+      entry_node: "worker",
+      exit_node: "finish",
+      max_concurrency: 2,
+      work_units: %{"unit-1" => pending_unit}
+    }
+
+    node1 = %ExecutionGraph.Node{
+      id: "exec-create",
+      node_type: "create-beads",
+      status: :completed,
+      produces_work: true
+    }
+
+    node2 = %ExecutionGraph.Node{
+      id: "exec-worker",
+      node_type: "worker",
+      status: :pending,
       parallel_group: "pg1"
     }
 
