@@ -110,7 +110,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
     # Create directory structure
     File.mkdir_p!(Path.join([test_dir, ".i-love-you-3000", "agents"]))
-    File.mkdir_p!(Path.join([test_dir, ".i-love-you-3000", "pipeline-outputs"]))
     File.mkdir_p!(Path.join(test_dir, "docs/plans"))
 
     # Create a simple DAG
@@ -152,14 +151,13 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
     %{
       project_path: test_dir,
-      outputs_dir: Path.join([test_dir, ".i-love-you-3000", "pipeline-outputs"]),
       mock_supervisor: mock_sup
     }
   end
 
   describe "complete missing tool recovery flow" do
     test "detects missing tool from output, updates requirements, and can trigger rebuild", ctx do
-      %{project_path: project_path, outputs_dir: outputs_dir, mock_supervisor: mock_sup} = ctx
+      %{project_path: project_path, mock_supervisor: mock_sup} = ctx
 
       # Start pipeline executor
       {:ok, pid} = PipelineExecutor.start_link(
@@ -172,11 +170,14 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       # Wait for initial node to start
       Process.sleep(50)
 
-      # Verify initial state
+      # Verify initial state and get the run_id for outputs dir
       state = PipelineExecutor.get_state(pid)
       assert state.status == :running
       # Verify the step-1 unit is running
       assert state.units["step-1"].status == :running
+
+      # Compute the run-scoped outputs dir
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", state.run_id, "outputs"])
 
       # Verify supervisor was called to spawn worker
       calls = MockSupervisor.get_calls(mock_sup)
@@ -198,7 +199,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       )
 
       # Verify detection works
-      detection_result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "step-1")
+      detection_result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, state.run_id, "step-1")
 
       assert detection_result == {:missing_tool, "jq", "Need jq for JSON parsing"}
 
@@ -411,28 +412,35 @@ defmodule Orchestrator.MissingToolIntegrationTest do
   end
 
   describe "edge cases" do
+    setup ctx do
+      run_id = "test-run-edge-cases"
+      outputs_dir = Path.join([ctx.project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      %{run_id: run_id, outputs_dir: outputs_dir}
+    end
+
     test "handles missing output file gracefully", ctx do
-      %{project_path: project_path} = ctx
+      %{project_path: project_path, run_id: run_id} = ctx
 
       # No output file exists
-      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "nonexistent-node")
+      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "nonexistent-node")
 
       assert result == nil
     end
 
     test "handles malformed output JSON gracefully", ctx do
-      %{project_path: project_path, outputs_dir: outputs_dir} = ctx
+      %{project_path: project_path, run_id: run_id, outputs_dir: outputs_dir} = ctx
 
       # Write malformed JSON
       File.write!(Path.join(outputs_dir, "bad-node.json"), "not valid json {{{")
 
-      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "bad-node")
+      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "bad-node")
 
       assert result == nil
     end
 
     test "handles output without missing_tool error", ctx do
-      %{project_path: project_path, outputs_dir: outputs_dir} = ctx
+      %{project_path: project_path, run_id: run_id, outputs_dir: outputs_dir} = ctx
 
       # Write success output
       File.write!(
@@ -440,13 +448,13 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         Jason.encode!(%{"status" => "success", "output" => "all good"})
       )
 
-      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "success-node")
+      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "success-node")
 
       assert result == nil
     end
 
     test "handles missing_tool error without context field", ctx do
-      %{project_path: project_path, outputs_dir: outputs_dir} = ctx
+      %{project_path: project_path, run_id: run_id, outputs_dir: outputs_dir} = ctx
 
       File.write!(
         Path.join(outputs_dir, "no-context.json"),
@@ -458,7 +466,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         })
       )
 
-      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "no-context")
+      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "no-context")
 
       assert {:missing_tool, "wget", ""} = result
     end
@@ -466,7 +474,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
   describe "GenServer message handling for successful agent with missing_tool output" do
     test "GenServer receives success message and triggers rebuild when output has missing_tool", ctx do
-      %{project_path: project_path, outputs_dir: outputs_dir, mock_supervisor: mock_sup} = ctx
+      %{project_path: project_path, mock_supervisor: mock_sup} = ctx
 
       # Start pipeline executor with mock supervisor
       {:ok, pid} = PipelineExecutor.start_link(
@@ -482,6 +490,9 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       state = PipelineExecutor.get_state(pid)
       assert state.status == :running
       assert state.units["step-1"].status == :running
+
+      # Compute the run-scoped outputs dir
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", state.run_id, "outputs"])
 
       # Get the container_id that was spawned
       calls = MockSupervisor.get_calls(mock_sup)
@@ -525,7 +536,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
     end
 
     test "GenServer advances normally when output has no missing_tool", ctx do
-      %{project_path: project_path, outputs_dir: outputs_dir, mock_supervisor: mock_sup} = ctx
+      %{project_path: project_path, mock_supervisor: mock_sup} = ctx
 
       {:ok, pid} = PipelineExecutor.start_link(
         project_path: project_path,
@@ -535,6 +546,9 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       )
 
       Process.sleep(50)
+
+      state = PipelineExecutor.get_state(pid)
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", state.run_id, "outputs"])
 
       container_id = "container-1"
 

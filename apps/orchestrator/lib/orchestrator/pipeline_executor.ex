@@ -91,9 +91,9 @@ defmodule Orchestrator.PipelineExecutor do
   - {:missing_tool, tool_name, context} if a missing tool was reported
   - nil otherwise
   """
-  @spec check_for_missing_tool_on_failure(String.t(), String.t()) :: {:missing_tool, String.t(), String.t()} | nil
-  def check_for_missing_tool_on_failure(project_path, node_type) do
-    case read_node_output(project_path, node_type) do
+  @spec check_for_missing_tool_on_failure(String.t(), String.t(), String.t()) :: {:missing_tool, String.t(), String.t()} | nil
+  def check_for_missing_tool_on_failure(project_path, run_id, node_type) do
+    case read_node_output(project_path, run_id, node_type) do
       {:ok, output} -> detect_missing_tool(output)
       {:error, _} -> nil
     end
@@ -170,11 +170,15 @@ defmodule Orchestrator.PipelineExecutor do
   """
   @spec build_context_prompt(map()) :: String.t()
   def build_context_prompt(state) do
+    outputs_dir = ".i-love-you-3000/runs/#{state.run_id}/outputs"
+
     if map_size(state.outputs) == 0 do
       # First unit - provide design doc
       """
       [Pipeline context]
       Design document: #{state.design_doc}
+      Output directory: #{outputs_dir}
+      Write your output to: #{outputs_dir}/<your-node-id>.json
 
       """
     else
@@ -190,6 +194,8 @@ defmodule Orchestrator.PipelineExecutor do
       """
       [Pipeline context]
       Design document: #{state.design_doc}
+      Output directory: #{outputs_dir}
+      Write your output to: #{outputs_dir}/<your-node-id>.json
       Previous step outputs:
       #{outputs_text}
 
@@ -200,9 +206,9 @@ defmodule Orchestrator.PipelineExecutor do
   @doc """
   Reads the output file for a completed node.
   """
-  @spec read_node_output(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
-  def read_node_output(project_path, node_id) do
-    path = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs", "#{node_id}.json"])
+  @spec read_node_output(String.t(), String.t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def read_node_output(project_path, run_id, node_id) do
+    path = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs", "#{node_id}.json"])
 
     case File.read(path) do
       {:ok, content} ->
@@ -222,9 +228,9 @@ defmodule Orchestrator.PipelineExecutor do
   @doc """
   Reads the output file for a completed worker bead.
   """
-  @spec read_worker_output(String.t(), String.t()) :: {:ok, map()} | {:error, term()}
-  def read_worker_output(project_path, bead_id) do
-    path = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs", "worker-#{bead_id}.json"])
+  @spec read_worker_output(String.t(), String.t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def read_worker_output(project_path, run_id, bead_id) do
+    path = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs", "worker-#{bead_id}.json"])
 
     case File.read(path) do
       {:ok, content} ->
@@ -295,8 +301,8 @@ defmodule Orchestrator.PipelineExecutor do
       design_doc: design_doc
     })
 
-    # Ensure pipeline outputs directory exists
-    outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+    # Ensure pipeline outputs directory exists (scoped per run)
+    outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
     File.mkdir_p!(outputs_dir)
 
     state = %__MODULE__{
@@ -454,7 +460,7 @@ defmodule Orchestrator.PipelineExecutor do
         Logger.info("Agent stopped for unit #{unit_id}, checking output file")
 
         # Read output file to check for missing_tool or success
-        case read_node_output(state.project_path, unit_id) do
+        case read_node_output(state.project_path, state.run_id, unit_id) do
           {:ok, output} ->
             case detect_missing_tool(output) do
               {:missing_tool, _tool, _context} = _missing_info ->
@@ -535,7 +541,7 @@ defmodule Orchestrator.PipelineExecutor do
     unit = Map.get(state.units, unit_id)
 
     # Read output file
-    output_data = case read_node_output(state.project_path, unit_id) do
+    output_data = case read_node_output(state.project_path, state.run_id, unit_id) do
       {:ok, data} -> data
       {:error, _} -> %{}
     end

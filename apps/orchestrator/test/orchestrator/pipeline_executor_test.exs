@@ -40,7 +40,6 @@ defmodule Orchestrator.PipelineExecutorTest do
     # Create project structure
     File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "agents"]))
     File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "runs"]))
-    File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "pipeline-outputs"]))
     File.mkdir_p!(Path.join(test_project, "docs/plans"))
 
     # Create a simple DAG
@@ -223,31 +222,33 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
-  describe "read_node_output/2" do
+  describe "read_node_output/3" do
     setup do
       test_dir =
         Path.join(System.tmp_dir!(), "pipeline_test_#{System.unique_integer([:positive])}")
 
-      output_dir = Path.join(test_dir, ".i-love-you-3000/pipeline-outputs")
+      run_id = "test-run-read-output"
+      output_dir = Path.join([test_dir, ".i-love-you-3000", "runs", run_id, "outputs"])
       File.mkdir_p!(output_dir)
 
       on_exit(fn -> File.rm_rf!(test_dir) end)
 
-      %{project_path: test_dir, output_dir: output_dir}
+      %{project_path: test_dir, run_id: run_id, output_dir: output_dir}
     end
 
     test "reads and parses node output JSON", %{
       project_path: project_path,
+      run_id: run_id,
       output_dir: output_dir
     } do
       File.write!(Path.join(output_dir, "write-plan.json"), ~s({"output_file": "docs/plan.md"}))
 
       assert {:ok, %{"output_file" => "docs/plan.md"}} =
-               PipelineExecutor.read_node_output(project_path, "write-plan")
+               PipelineExecutor.read_node_output(project_path, run_id, "write-plan")
     end
 
-    test "returns error when file doesn't exist", %{project_path: project_path} do
-      assert {:error, :not_found} = PipelineExecutor.read_node_output(project_path, "nonexistent")
+    test "returns error when file doesn't exist", %{project_path: project_path, run_id: run_id} do
+      assert {:error, :not_found} = PipelineExecutor.read_node_output(project_path, run_id, "nonexistent")
     end
   end
 
@@ -326,20 +327,24 @@ defmodule Orchestrator.PipelineExecutorTest do
   end
 
   describe "build_context_prompt/1" do
-    test "builds context with design_doc when no outputs" do
+    test "builds context with design_doc and output dir when no outputs" do
       state = %{
         design_doc: "docs/designs/feature.md",
+        run_id: "test-run-42",
         outputs: %{}
       }
 
       context = PipelineExecutor.build_context_prompt(state)
 
       assert context =~ "Design document: docs/designs/feature.md"
+      assert context =~ "Output directory: .i-love-you-3000/runs/test-run-42/outputs"
+      assert context =~ "Write your output to: .i-love-you-3000/runs/test-run-42/outputs/<your-node-id>.json"
     end
 
-    test "builds context with previous outputs for subsequent units" do
+    test "builds context with previous outputs and output dir for subsequent units" do
       state = %{
         design_doc: "docs/designs/feature.md",
+        run_id: "test-run-42",
         outputs: %{
           "step-1" => WorkOutput.new(%{
             work_unit_id: "step-1",
@@ -354,23 +359,27 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert context =~ "Previous step outputs:"
       assert context =~ "step-1"
       assert context =~ "output_file"
+      assert context =~ "Output directory: .i-love-you-3000/runs/test-run-42/outputs"
+      assert context =~ "Write your output to: .i-love-you-3000/runs/test-run-42/outputs/<your-node-id>.json"
     end
   end
 
-  describe "check_for_missing_tool_on_failure/2" do
+  describe "check_for_missing_tool_on_failure/3" do
     setup do
       test_dir =
         Path.join(System.tmp_dir!(), "check_mt_#{System.unique_integer([:positive])}")
 
-      outputs_dir = Path.join(test_dir, ".i-love-you-3000/pipeline-outputs")
+      run_id = "test-run-check-mt"
+      outputs_dir = Path.join([test_dir, ".i-love-you-3000", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       on_exit(fn -> File.rm_rf!(test_dir) end)
-      %{project_path: test_dir, outputs_dir: outputs_dir}
+      %{project_path: test_dir, run_id: run_id, outputs_dir: outputs_dir}
     end
 
     test "detects missing_tool from output file", %{
       project_path: project_path,
+      run_id: run_id,
       outputs_dir: outputs_dir
     } do
       # Write missing_tool output
@@ -384,13 +393,14 @@ defmodule Orchestrator.PipelineExecutorTest do
         })
       )
 
-      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, "worker")
+      result = PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "worker")
 
       assert {:missing_tool, "bd (beads CLI)", "Worker needs bd CLI"} = result
     end
 
     test "returns nil when no missing_tool in output", %{
       project_path: project_path,
+      run_id: run_id,
       outputs_dir: outputs_dir
     } do
       File.write!(
@@ -398,11 +408,11 @@ defmodule Orchestrator.PipelineExecutorTest do
         Jason.encode!(%{"status" => "failed", "error" => "unknown"})
       )
 
-      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, "worker")
+      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "worker")
     end
 
-    test "returns nil when output file doesn't exist", %{project_path: project_path} do
-      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, "nonexistent")
+    test "returns nil when output file doesn't exist", %{project_path: project_path, run_id: run_id} do
+      assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "nonexistent")
     end
   end
 
@@ -446,18 +456,20 @@ defmodule Orchestrator.PipelineExecutorTest do
         Path.join(System.tmp_dir!(), "pipeline_mt_flow_#{System.unique_integer([:positive])}")
 
       orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
-      outputs_dir = Path.join(orchestrator_dir, "pipeline-outputs")
+      run_id = "test-run-mt-flow"
+      outputs_dir = Path.join([orchestrator_dir, "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       # Create requirements.txt
       File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
 
       on_exit(fn -> File.rm_rf!(test_dir) end)
-      %{project_path: test_dir, outputs_dir: outputs_dir}
+      %{project_path: test_dir, run_id: run_id, outputs_dir: outputs_dir}
     end
 
     test "detects missing_tool from node output file and updates requirements", %{
       project_path: project_path,
+      run_id: run_id,
       outputs_dir: outputs_dir
     } do
       # Write a missing_tool output file
@@ -471,7 +483,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       File.write!(Path.join(outputs_dir, "format-node.json"), Jason.encode!(output))
 
       # Read and detect
-      {:ok, node_output} = PipelineExecutor.read_node_output(project_path, "format-node")
+      {:ok, node_output} = PipelineExecutor.read_node_output(project_path, run_id, "format-node")
 
       case PipelineExecutor.detect_missing_tool(node_output) do
         {:missing_tool, _, _} = missing_info ->
@@ -550,16 +562,17 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "unit completion" do
     setup %{project_path: project_path} do
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+      # Use a fixed run_id so we can create the outputs dir and pass it to build_state
+      run_id = "test-run-unit-completion"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
-      runs_dir = Path.join([project_path, ".i-love-you-3000", "runs"])
-      File.mkdir_p!(runs_dir)
-      %{outputs_dir: outputs_dir}
+      %{outputs_dir: outputs_dir, run_id: run_id}
     end
 
     test "marks unit completed and triggers schedule_ready", %{
       project_path: project_path,
-      outputs_dir: outputs_dir
+      outputs_dir: outputs_dir,
+      run_id: run_id
     } do
       # Create a running unit
       unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
@@ -574,6 +587,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = build_state(%{
         project_path: project_path,
+        run_id: run_id,
         units: units,
         active: %{"container-abc" => "step-1"}
       })
@@ -598,7 +612,8 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     test "marks unit failed on error", %{
       project_path: project_path,
-      outputs_dir: outputs_dir
+      outputs_dir: outputs_dir,
+      run_id: run_id
     } do
       unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
       running_unit = WorkUnit.start(unit, "container-abc")
@@ -612,6 +627,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = build_state(%{
         project_path: project_path,
+        run_id: run_id,
         units: units,
         active: %{"container-abc" => "step-1"}
       })
@@ -637,7 +653,8 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     test "detects missing_tool in output and triggers rebuild", %{
       project_path: project_path,
-      outputs_dir: outputs_dir
+      outputs_dir: outputs_dir,
+      run_id: run_id
     } do
       unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
       running_unit = WorkUnit.start(unit, "container-abc")
@@ -656,6 +673,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = build_state(%{
         project_path: project_path,
+        run_id: run_id,
         units: units,
         active: %{"container-abc" => "step-1"}
       })
@@ -689,7 +707,8 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     test "completion unblocks dependent units", %{
       project_path: project_path,
-      outputs_dir: outputs_dir
+      outputs_dir: outputs_dir,
+      run_id: run_id
     } do
       # step-1 is running, step-2 blocked by step-1
       step1 = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
@@ -704,6 +723,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = build_state(%{
         project_path: project_path,
+        run_id: run_id,
         units: units,
         active: %{"container-abc" => "step-1"}
       })
@@ -910,7 +930,9 @@ defmodule Orchestrator.PipelineExecutorTest do
       project_id = Path.basename(project_path)
       Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
 
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+      run_id = "test-run-complete"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
 
       # Write success output
       File.write!(
@@ -924,7 +946,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       state = build_state(%{
         project_path: project_path,
         pubsub: pubsub_name,
-        run_id: "test-run-complete",
+        run_id: run_id,
         units: %{"step-1" => running_unit},
         active: %{"container-abc" => "step-1"}
       })
@@ -945,7 +967,9 @@ defmodule Orchestrator.PipelineExecutorTest do
       project_id = Path.basename(project_path)
       Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
 
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+      run_id = "test-run-fail"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
 
       # Write non-missing-tool output
       File.write!(
@@ -959,7 +983,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       state = build_state(%{
         project_path: project_path,
         pubsub: pubsub_name,
-        run_id: "test-run-fail",
+        run_id: run_id,
         units: %{"step-1" => running_unit},
         active: %{"container-abc" => "step-1"}
       })
@@ -976,7 +1000,9 @@ defmodule Orchestrator.PipelineExecutorTest do
 
   describe "sandbox_output handling" do
     test "success message triggers unit completion", %{project_path: project_path} do
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+      run_id = "test-run-sandbox-success"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
 
       File.write!(
         Path.join(outputs_dir, "step-1.json"),
@@ -988,6 +1014,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = build_state(%{
         project_path: project_path,
+        run_id: run_id,
         units: %{"step-1" => running_unit},
         active: %{"container-abc" => "step-1"}
       })
@@ -1000,7 +1027,9 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
 
     test "error message triggers unit failure", %{project_path: project_path} do
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "pipeline-outputs"])
+      run_id = "test-run-sandbox-error"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
 
       File.write!(
         Path.join(outputs_dir, "step-1.json"),
@@ -1012,6 +1041,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = build_state(%{
         project_path: project_path,
+        run_id: run_id,
         units: %{"step-1" => running_unit},
         active: %{"container-abc" => "step-1"}
       })

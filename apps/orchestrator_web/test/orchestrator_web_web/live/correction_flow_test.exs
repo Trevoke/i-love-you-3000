@@ -13,7 +13,7 @@ defmodule OrchestratorWebWeb.CorrectionFlowTest do
     project_dir = Path.join(test_base_dir, "test-project")
 
     File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/pipeline-outputs"))
+    File.mkdir_p!(Path.join([project_dir, ".i-love-you-3000", "runs", @run_id, "outputs"]))
     File.mkdir_p!(Path.join(project_dir, "docs/plans"))
     File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
 

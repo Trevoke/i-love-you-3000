@@ -483,7 +483,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
       Path.join([
         socket.assigns.project_path,
         ".i-love-you-3000",
-        "pipeline-outputs",
+        "runs",
+        socket.assigns.run_id,
+        "outputs",
         "#{node_id}.json"
       ])
 
