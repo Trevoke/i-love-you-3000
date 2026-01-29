@@ -3,31 +3,80 @@ defmodule Orchestrator.WorkUnitTest do
 
   alias Orchestrator.WorkUnit
 
-  describe "new/2" do
-    test "creates work unit with pending status at entry node" do
-      unit = WorkUnit.new("unit-1", %{path: "beads/bead-1.md"}, "worker")
+  describe "new/1" do
+    test "creates work unit from required fields" do
+      unit = WorkUnit.new(%{
+        id: "impl-auth",
+        title: "Implement auth",
+        type: :implement,
+        data: %{prompt: "Build login"}
+      })
 
-      assert unit.id == "unit-1"
-      assert unit.data == %{path: "beads/bead-1.md"}
-      assert unit.current_node == "worker"
+      assert unit.id == "impl-auth"
+      assert unit.title == "Implement auth"
+      assert unit.type == :implement
       assert unit.status == :pending
-      assert unit.container_id == nil
+      assert unit.parent == nil
+      assert unit.blocked_by == []
+      assert unit.data == %{prompt: "Build login"}
+      assert unit.assigned_to == nil
+      assert unit.output == nil
       assert unit.error == nil
+    end
+
+    test "creates work unit with parent and blocked_by" do
+      unit = WorkUnit.new(%{
+        id: "test-auth",
+        title: "Test auth",
+        type: :test,
+        parent: "root",
+        blocked_by: ["impl-auth"],
+        data: %{}
+      })
+
+      assert unit.parent == "root"
+      assert unit.blocked_by == ["impl-auth"]
+    end
+  end
+
+  describe "ready?/2" do
+    test "ready when pending and all blocked_by units are completed" do
+      unit = WorkUnit.new(%{id: "u1", title: "U1", type: :implement, blocked_by: ["u0"], data: %{}})
+      units = %{"u0" => %WorkUnit{id: "u0", status: :completed, type: :implement, blocked_by: [], data: %{}}}
+
+      assert WorkUnit.ready?(unit, units)
+    end
+
+    test "not ready when blocked_by unit is still pending" do
+      unit = WorkUnit.new(%{id: "u1", title: "U1", type: :implement, blocked_by: ["u0"], data: %{}})
+      units = %{"u0" => %WorkUnit{id: "u0", status: :pending, type: :implement, blocked_by: [], data: %{}}}
+
+      refute WorkUnit.ready?(unit, units)
+    end
+
+    test "not ready when status is not pending" do
+      unit = %WorkUnit{id: "u1", status: :running, type: :implement, blocked_by: [], data: %{}}
+      refute WorkUnit.ready?(unit, %{})
+    end
+
+    test "ready when no blocked_by and pending" do
+      unit = WorkUnit.new(%{id: "u1", title: "U1", type: :implement, data: %{}})
+      assert WorkUnit.ready?(unit, %{})
     end
   end
 
   describe "start/2" do
-    test "transitions from pending to running with container_id" do
-      unit = WorkUnit.new("unit-1", %{}, "worker")
+    test "transitions from pending to running with container" do
+      unit = WorkUnit.new(%{id: "u1", title: "U1", type: :implement, data: %{}})
       started = WorkUnit.start(unit, "container-abc")
 
       assert started.status == :running
-      assert started.container_id == "container-abc"
+      assert started.assigned_to == "container-abc"
       assert started.started_at != nil
     end
 
     test "raises if not pending" do
-      unit = %WorkUnit{WorkUnit.new("unit-1", %{}, "worker") | status: :running}
+      unit = %WorkUnit{id: "u1", status: :running, type: :implement, data: %{}}
 
       assert_raise ArgumentError, fn ->
         WorkUnit.start(unit, "container-abc")
@@ -35,30 +84,20 @@ defmodule Orchestrator.WorkUnitTest do
     end
   end
 
-  describe "advance/2" do
-    test "moves unit to next node and resets to pending" do
-      unit = %WorkUnit{WorkUnit.new("unit-1", %{}, "worker") | status: :running, container_id: "abc"}
-      advanced = WorkUnit.advance(unit, "code-review")
-
-      assert advanced.current_node == "code-review"
-      assert advanced.status == :pending
-      assert advanced.container_id == nil
-    end
-  end
-
-  describe "complete/1" do
-    test "marks running unit as completed" do
-      unit = %WorkUnit{WorkUnit.new("unit-1", %{}, "finish-dev") | status: :running}
-      completed = WorkUnit.complete(unit)
+  describe "complete/2" do
+    test "marks running unit as completed with output" do
+      unit = %WorkUnit{id: "u1", status: :running, type: :implement, data: %{}}
+      completed = WorkUnit.complete(unit, %{result: "done"})
 
       assert completed.status == :completed
+      assert completed.output == %{result: "done"}
       assert completed.completed_at != nil
     end
   end
 
   describe "fail/2" do
     test "marks running unit as failed with error" do
-      unit = %WorkUnit{WorkUnit.new("unit-1", %{}, "worker") | status: :running}
+      unit = %WorkUnit{id: "u1", status: :running, type: :implement, data: %{}}
       failed = WorkUnit.fail(unit, "Agent crashed")
 
       assert failed.status == :failed
@@ -67,44 +106,82 @@ defmodule Orchestrator.WorkUnitTest do
   end
 
   describe "reset_for_retry/1" do
-    test "resets failed unit to pending at current node" do
-      unit = %WorkUnit{WorkUnit.new("unit-1", %{}, "worker") | status: :failed, error: "crash"}
+    test "resets failed unit to pending" do
+      unit = %WorkUnit{id: "u1", status: :failed, type: :implement, data: %{}, error: "crash"}
       reset = WorkUnit.reset_for_retry(unit)
 
       assert reset.status == :pending
       assert reset.error == nil
-      assert reset.current_node == "worker"
+      assert reset.assigned_to == nil
+    end
+  end
+
+  describe "parent_complete?/2" do
+    test "parent is complete when all children have terminal status" do
+      units = %{
+        "root" => %WorkUnit{id: "root", status: :pending, type: :implement, parent: nil, data: %{}},
+        "child-1" => %WorkUnit{id: "child-1", status: :completed, type: :implement, parent: "root", data: %{}},
+        "child-2" => %WorkUnit{id: "child-2", status: :completed, type: :implement, parent: "root", data: %{}}
+      }
+
+      assert WorkUnit.parent_complete?("root", units)
+    end
+
+    test "parent is not complete when a child is still running" do
+      units = %{
+        "root" => %WorkUnit{id: "root", status: :pending, type: :implement, parent: nil, data: %{}},
+        "child-1" => %WorkUnit{id: "child-1", status: :completed, type: :implement, parent: "root", data: %{}},
+        "child-2" => %WorkUnit{id: "child-2", status: :running, type: :implement, parent: "root", data: %{}}
+      }
+
+      refute WorkUnit.parent_complete?("root", units)
+    end
+
+    test "parent with no children is not complete" do
+      units = %{
+        "root" => %WorkUnit{id: "root", status: :pending, type: :implement, parent: nil, data: %{}}
+      }
+
+      refute WorkUnit.parent_complete?("root", units)
+    end
+  end
+
+  describe "children/2" do
+    test "returns all direct children of a parent" do
+      units = %{
+        "root" => %WorkUnit{id: "root", parent: nil, status: :pending, type: :implement, data: %{}},
+        "a" => %WorkUnit{id: "a", parent: "root", status: :pending, type: :implement, data: %{}},
+        "b" => %WorkUnit{id: "b", parent: "root", status: :pending, type: :implement, data: %{}},
+        "c" => %WorkUnit{id: "c", parent: "a", status: :pending, type: :implement, data: %{}}
+      }
+
+      children = WorkUnit.children("root", units)
+      ids = Enum.map(children, & &1.id) |> Enum.sort()
+
+      assert ids == ["a", "b"]
     end
   end
 
   describe "serialization" do
-    test "to_map/1 serializes work unit" do
-      unit = WorkUnit.new("u1", %{path: "a.md"}, "worker")
-      |> WorkUnit.start("container-1")
+    test "to_map/1 and from_map/1 round-trip" do
+      unit = WorkUnit.new(%{
+        id: "u1",
+        title: "Test",
+        type: :implement,
+        parent: "root",
+        blocked_by: ["u0"],
+        data: %{prompt: "hello"}
+      })
 
       map = WorkUnit.to_map(unit)
+      restored = WorkUnit.from_map(map)
 
-      assert map["id"] == "u1"
-      assert map["data"] == %{"path" => "a.md"}
-      assert map["current_node"] == "worker"
-      assert map["status"] == "running"
-      assert map["container_id"] == "container-1"
-    end
-
-    test "from_map/1 deserializes work unit" do
-      map = %{
-        "id" => "u1",
-        "data" => %{"path" => "a.md"},
-        "current_node" => "worker",
-        "status" => "running",
-        "container_id" => "c1"
-      }
-
-      unit = WorkUnit.from_map(map)
-
-      assert unit.id == "u1"
-      assert unit.status == :running
-      assert unit.container_id == "c1"
+      assert restored.id == unit.id
+      assert restored.title == unit.title
+      assert restored.type == unit.type
+      assert restored.parent == unit.parent
+      assert restored.blocked_by == unit.blocked_by
+      assert restored.status == unit.status
     end
   end
 end
