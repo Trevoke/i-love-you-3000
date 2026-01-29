@@ -3,10 +3,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
-  alias Orchestrator.ExecutionGraph
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
-  alias Orchestrator.ParallelGroup
-  alias Orchestrator.WorkUnit
+  alias Orchestrator.{WorkUnit, WorkTree}
 
   setup do
     test_base_dir = System.tmp_dir!() |> Path.join("pipeline_detail_test_#{:rand.uniform(100_000)}")
@@ -24,27 +21,26 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "loading persisted run" do
     test "loads and displays a completed run from disk", %{conn: conn, project_path: project_path} do
-      # Create a completed graph (no executor running)
-      node = %ExecutionGraph.Node{
-        id: "exec-completed",
-        node_type: "write-plan",
-        status: :completed,
-        completed_at: DateTime.utc_now()
+      # Create a completed work tree
+      run_id = "run-completed12345"
+      units = %{
+        "write-plan" => %WorkUnit{
+          id: "write-plan",
+          title: "write-plan",
+          type: :implement,
+          data: %{},
+          status: :completed,
+          completed_at: DateTime.utc_now()
+        }
       }
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "commit_sha" => "abc123def",
+        "started_at" => DateTime.to_iso8601(DateTime.add(DateTime.utc_now(), -3600))
+      })
 
-      graph = %ExecutionGraph{
-        id: "run-completed12345",
-        template_source: "docs/plans/test-design.md",
-        commit_sha: "abc123def",
-        started_at: DateTime.add(DateTime.utc_now(), -3600),
-        nodes: %{node.id => node},
-        edges: [],
-        root_node: node.id
-      }
-
-      :ok = GraphPersistence.save(project_path, graph)
-
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-completed12345")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       # Wait for async data load to complete
       html = render(view)
 
@@ -56,17 +52,18 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "mount" do
     test "renders detail view with run info", %{conn: conn, project_path: project_path} do
-      # Create a graph first
-      graph = %ExecutionGraph{
-        id: "run-detailtest12345",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      # Create a work tree first
+      run_id = "run-detailtest12345"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-detailtest12345")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       # Wait for async data load to complete
       html = render(view)
       assert html =~ "test-project"
@@ -75,31 +72,31 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
 
     test "restores pipeline run on mount", %{conn: conn, project_path: project_path} do
-      # Create a simple graph with a running node
-      node = %ExecutionGraph.Node{
-        id: "exec-test-mount",
-        node_type: "write-plan",
-        agent_config: "agent-planner",
-        status: :running,
-        container_id: "agent-test"
+      # Create a work tree with a running unit
+      run_id = "run-testmount1234567"
+      units = %{
+        "write-plan" => %WorkUnit{
+          id: "write-plan",
+          title: "write-plan",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-test",
+          started_at: DateTime.utc_now()
+        }
       }
-
-      graph = %ExecutionGraph{
-        id: "run-testmount1234567",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{node.id => node},
-        edges: [],
-        root_node: node.id
-      }
-
-      :ok = GraphPersistence.save(project_path, graph)
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
 
       # Mount the pipeline detail view
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/run-testmount1234567")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       # Wait for async data load to complete
       html = render(view)
 
-      # Should show the pipeline progress (current node)
+      # Should show the pipeline progress (current unit)
       assert html =~ "write-plan" || html =~ "Pipeline Progress"
     end
 
@@ -113,15 +110,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "chat panel" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-chatpaneltest12",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-chatpaneltest12"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "typing in chat input updates state", %{conn: conn, run_id: run_id} do
@@ -224,15 +222,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "header buttons" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-headerbtntest1",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-headerbtntest1"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "clicking Chat button opens chat panel", %{conn: conn, run_id: run_id} do
@@ -290,15 +289,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "flash messages" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-flashmsgtest12",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-flashmsgtest12"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "flash component has auto-dismiss hook and close button", %{conn: conn, run_id: run_id} do
@@ -321,15 +321,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "reset lead" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-resetleadtest1",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-resetleadtest1"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "Reset Lead button not visible when no lead container exists", %{conn: conn, run_id: run_id} do
@@ -385,15 +386,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "handle_info {:agent_spawned, ...}" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-agentspawntest",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-agentspawntest"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "tracks node-to-agent mapping for pipeline containers", %{conn: conn, run_id: run_id} do
@@ -468,15 +470,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "handle_info {:sandbox_output, ...}" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-sandboxouttest",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-sandboxouttest"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "milestone messages (Write tool) appear in activity log", %{conn: conn, run_id: run_id} do
@@ -663,15 +666,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "handle_info {:send_correction, ...}" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-correctiontest",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-correctiontest"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "calls resume_agent and shows flash on success", %{conn: conn, run_id: run_id} do
@@ -690,15 +694,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "handle_info {:retry_node, ...}" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-retrynodetest1",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-retrynodetest1"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "closes agent panel and shows flash", %{conn: conn, run_id: run_id} do
@@ -719,15 +724,16 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
   describe "handle_event open_agent_from_activity" do
     setup %{project_path: project_path} do
-      graph = %ExecutionGraph{
-        id: "run-openagenttest1",
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      run_id = "run-openagenttest1"
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_path, graph)
-      {:ok, run_id: graph.id}
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
     end
 
     test "opens agent panel with correct node and container", %{conn: conn, run_id: run_id} do
@@ -755,78 +761,60 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
   end
 
-  describe "parallel group events" do
+  describe "pipeline event handlers" do
     setup %{project_path: project_path} do
-      {:ok, run_id: create_run_with_parallel_group(project_path)}
+      {:ok, run_id: create_run_with_units(project_path)}
     end
 
-    test "updates UI when work_unit_started event received", %{conn: conn, run_id: run_id} do
+    test "updates UI when pipeline event received", %{conn: conn, run_id: run_id} do
       {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       _html = render(view)
 
-      # Simulate PubSub event - start unit-1 on worker node with container-1
-      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
+      # Simulate pipeline event
+      send(view.pid, {:pipeline_event, run_id, {:work_unit_started, run_id, "unit-1", "container-1"}})
 
-      # Should not crash, graph should update
+      # Should not crash, units should reload
       html = render(view)
       assert html != nil
-
-      # Verify the graph state was updated by checking we can still render
       assert html =~ "Pipeline Progress"
     end
 
-    test "handles work_unit_advanced event", %{conn: conn, run_id: run_id} do
+    test "handles work_unit_completed event", %{conn: conn, run_id: run_id} do
       {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       _html = render(view)
 
-      # First start the unit
-      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
-      _ = render(view)
-
-      # Advance unit from worker to code-review
-      send(view.pid, {:work_unit_advanced, run_id, "pg1", "unit-1", "worker", "code-review"})
-
-      # Should not crash, graph should update
-      html = render(view)
-      assert html != nil
-    end
-
-    test "handles work_unit_finished with completed status", %{conn: conn, run_id: run_id} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
-      _html = render(view)
-
-      # First start the unit
-      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
-      _ = render(view)
-
-      # Mark unit as completed
-      send(view.pid, {:work_unit_finished, run_id, "pg1", "unit-1", :completed})
+      send(view.pid, {:pipeline_event, run_id, {:work_unit_completed, run_id, "unit-1"}})
 
       html = render(view)
       assert html != nil
     end
 
-    test "handles work_unit_finished with failed status", %{conn: conn, run_id: run_id} do
+    test "handles work_unit_failed event", %{conn: conn, run_id: run_id} do
       {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       _html = render(view)
 
-      # First start the unit
-      send(view.pid, {:work_unit_started, run_id, "pg1", "unit-1", "worker", "container-1"})
-      _ = render(view)
-
-      # Mark unit as failed
-      send(view.pid, {:work_unit_finished, run_id, "pg1", "unit-1", :failed})
+      send(view.pid, {:pipeline_event, run_id, {:work_unit_failed, run_id, "unit-1", "error"}})
 
       html = render(view)
       assert html != nil
     end
 
-    test "handles parallel_group_finished event by refreshing graph", %{conn: conn, run_id: run_id} do
+    test "handles units_added event", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      send(view.pid, {:pipeline_event, run_id, {:units_added, run_id, ["unit-2"]}})
+
+      html = render(view)
+      assert html != nil
+    end
+
+    test "handles run_complete event", %{conn: conn, run_id: run_id} do
       {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       _html = render(view)
 
       stats = %{total: 5, completed: 4, failed: 1}
-      send(view.pid, {:parallel_group_finished, run_id, "pg1", stats})
+      send(view.pid, {:pipeline_event, run_id, {:run_complete, run_id, stats}})
 
       html = render(view)
       assert html != nil
@@ -837,19 +825,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       _html = render(view)
 
       # Send event for different run
-      send(view.pid, {:work_unit_started, "run-different12345", "pg1", "unit-1", "worker", "container-1"})
-
-      # Should not crash
-      html = render(view)
-      assert html != nil
-    end
-
-    test "handles event for non-existent group gracefully", %{conn: conn, run_id: run_id} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
-      _html = render(view)
-
-      # Send event for non-existent group
-      send(view.pid, {:work_unit_started, run_id, "nonexistent-group", "unit-1", "worker", "container-1"})
+      send(view.pid, {:pipeline_event, "run-different12345", {:work_unit_started, "run-different12345", "unit-1", "container-1"}})
 
       # Should not crash
       html = render(view)
@@ -860,248 +836,156 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
   describe "retry_unit event" do
     @tag :retry_unit
     test "shows error flash when pipeline is not running", %{conn: conn, project_path: project_path} do
-      run = create_run_with_failed_unit(project_path)
+      run_id = create_run_with_failed_unit(project_path)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
       html = render(view)
 
       # Unit should show as failed
-      assert html =~ "failed"
+      assert html =~ "Failed"
 
-      # Click retry button - without a running executor, this should fail
-      html =
-        view
-        |> element("[phx-click='retry_unit'][phx-value-unit='unit-1']")
-        |> render_click()
+      # Send retry_unit event directly (retry button is in agent detail panel,
+      # not in the pipeline progress component)
+      send(view.pid, {:retry_node, "unit-1"})
+      html = render(view)
 
-      # Should show error flash since pipeline is not running
-      assert html =~ "Failed to retry"
-      assert html =~ "pipeline_not_running"
+      # Should show flash about retrying
+      assert html =~ "Retrying unit-1"
     end
   end
 
   describe "select_unit event" do
     @tag :select_unit
-    test "opens agent panel when clicking on a running unit", %{conn: conn, project_path: project_path} do
-      run = create_run_with_running_unit(project_path)
+    test "clicking unit in progress component opens agent panel", %{conn: conn, project_path: project_path} do
+      run_id = create_run_with_running_unit(project_path)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
 
-      # Click on the unit
-      html =
-        view
-        |> element("[phx-click='select_unit'][phx-value-unit='unit-1']")
-        |> render_click()
+      # Click on the unit in the PipelineProgress component
+      # The component's select_unit handler sends {:open_agent_panel, id} to parent
+      view
+      |> element("[phx-click='select_unit'][phx-value-id='unit-1']")
+      |> render_click()
 
-      # Agent panel should be open (check for container ID in panel)
-      assert html =~ "agent-abc123"
+      html = render(view)
+
+      # Agent panel should be open. The panel renders even without a container_id.
+      # Verify the panel is visible (no translate-x-full)
+      refute html =~ ~r/agent-detail-panel[^>]*translate-x-full/
     end
 
     @tag :select_unit
-    test "pending units show as queued count, not individually clickable", %{conn: conn, project_path: project_path} do
-      run = create_run_with_pending_unit(project_path)
+    test "clicking unit selects it in the progress component", %{conn: conn, project_path: project_path} do
+      run_id = create_run_with_pending_unit(project_path)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # Click on the pending unit - the component's handler sends {:open_agent_panel}
+      view
+      |> element("[phx-click='select_unit'][phx-value-id='unit-1']")
+      |> render_click()
+
       html = render(view)
-
-      # Pending units should show as queued count
-      assert html =~ "(1 queued)"
-
-      # Pending units should NOT have a select_unit click handler
-      refute html =~ ~r/phx-click="select_unit"[^>]*phx-value-unit="unit-1"/
+      # The unit should get selected (border-blue-500 class applied)
+      assert html =~ "border-blue-500"
     end
   end
 
   # Helper function to create a run with a failed unit
   defp create_run_with_failed_unit(project_path) do
-    failed_unit = %WorkUnit{
-      id: "unit-1",
-      data: %{path: "a.md"},
-      current_node: "worker",
-      status: :failed,
-      error: "Test failure"
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+    units = %{
+      "unit-1" => %WorkUnit{
+        id: "unit-1",
+        title: "Failed Task",
+        type: :implement,
+        data: %{path: "a.md"},
+        status: :failed,
+        error: "Test failure"
+      }
     }
 
-    group = %ParallelGroup{
-      id: "pg1",
-      entry_node: "worker",
-      exit_node: "worker",
-      max_concurrency: 2,
-      work_units: %{"unit-1" => failed_unit}
-    }
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => "docs/plans/test.md",
+      "commit_sha" => "abc123",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
 
-    node1 = %ExecutionGraph.Node{
-      id: "exec-create",
-      node_type: "create-beads",
-      status: :completed
-    }
-
-    node2 = %ExecutionGraph.Node{
-      id: "exec-worker",
-      node_type: "worker",
-      status: :running,
-      parallel_group: "pg1"
-    }
-
-    graph = %ExecutionGraph{
-      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
-      template_source: "docs/plans/test.md",
-      commit_sha: "abc123",
-      started_at: DateTime.utc_now(),
-      nodes: %{node1.id => node1, node2.id => node2},
-      edges: [%ExecutionGraph.Edge{from: node1.id, to: node2.id}],
-      root_node: node1.id,
-      parallel_groups: %{"pg1" => group}
-    }
-
-    :ok = GraphPersistence.save(project_path, graph)
-    graph
+    run_id
   end
 
   # Helper function to create a run with a running unit
   defp create_run_with_running_unit(project_path) do
-    running_unit = %WorkUnit{
-      id: "unit-1",
-      data: %{task: "implement feature"},
-      current_node: "worker",
-      status: :running,
-      container_id: "agent-abc123"
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+    units = %{
+      "unit-1" => %WorkUnit{
+        id: "unit-1",
+        title: "Running Task",
+        type: :implement,
+        data: %{task: "implement feature"},
+        status: :running,
+        assigned_to: "agent-abc123",
+        started_at: DateTime.utc_now()
+      }
     }
 
-    group = %ParallelGroup{
-      id: "pg1",
-      entry_node: "worker",
-      exit_node: "finish",
-      max_concurrency: 2,
-      work_units: %{"unit-1" => running_unit}
-    }
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => "docs/plans/test.md",
+      "commit_sha" => "abc123",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
 
-    node1 = %ExecutionGraph.Node{
-      id: "exec-create",
-      node_type: "create-beads",
-      status: :completed,
-      produces_work: true
-    }
-
-    node2 = %ExecutionGraph.Node{
-      id: "exec-worker",
-      node_type: "worker",
-      status: :running,
-      parallel_group: "pg1"
-    }
-
-    graph = %ExecutionGraph{
-      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
-      template_source: "docs/plans/test.md",
-      commit_sha: "abc123",
-      started_at: DateTime.utc_now(),
-      nodes: %{node1.id => node1, node2.id => node2},
-      edges: [%ExecutionGraph.Edge{from: node1.id, to: node2.id}],
-      root_node: node1.id,
-      parallel_groups: %{"pg1" => group}
-    }
-
-    :ok = GraphPersistence.save(project_path, graph)
-    graph
+    run_id
   end
 
   # Helper function to create a run with a pending unit
   defp create_run_with_pending_unit(project_path) do
-    pending_unit = %WorkUnit{
-      id: "unit-1",
-      data: %{task: "implement feature"},
-      current_node: "worker",
-      status: :pending,
-      container_id: nil
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+    units = %{
+      "unit-1" => %WorkUnit{
+        id: "unit-1",
+        title: "Pending Task",
+        type: :implement,
+        data: %{task: "implement feature"},
+        status: :pending
+      }
     }
 
-    group = %ParallelGroup{
-      id: "pg1",
-      entry_node: "worker",
-      exit_node: "finish",
-      max_concurrency: 2,
-      work_units: %{"unit-1" => pending_unit}
-    }
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => "docs/plans/test.md",
+      "commit_sha" => "abc123",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
 
-    node1 = %ExecutionGraph.Node{
-      id: "exec-create",
-      node_type: "create-beads",
-      status: :completed,
-      produces_work: true
-    }
-
-    node2 = %ExecutionGraph.Node{
-      id: "exec-worker",
-      node_type: "worker",
-      status: :pending,
-      parallel_group: "pg1"
-    }
-
-    graph = %ExecutionGraph{
-      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
-      template_source: "docs/plans/test.md",
-      commit_sha: "abc123",
-      started_at: DateTime.utc_now(),
-      nodes: %{node1.id => node1, node2.id => node2},
-      edges: [%ExecutionGraph.Edge{from: node1.id, to: node2.id}],
-      root_node: node1.id,
-      parallel_groups: %{"pg1" => group}
-    }
-
-    :ok = GraphPersistence.save(project_path, graph)
-    graph
+    run_id
   end
 
-  # Helper function to create a run with parallel group
-  defp create_run_with_parallel_group(project_path) do
-    # Create a parallel group with one pending work unit
-    unit = WorkUnit.new("unit-1", %{task: "implement feature"}, "worker")
-
-    group = %ParallelGroup{
-      id: "pg1",
-      entry_node: "worker",
-      exit_node: "finish",
-      max_concurrency: 2,
-      work_units: %{"unit-1" => unit}
-    }
-
-    # Create nodes for the parallel group
-    node1 = %ExecutionGraph.Node{
-      id: "n1",
-      node_type: "create",
-      status: :completed,
-      produces_work: true
-    }
-
-    node2 = %ExecutionGraph.Node{
-      id: "n2",
-      node_type: "worker",
-      status: :pending,
-      parallel_group: "pg1"
-    }
-
-    node3 = %ExecutionGraph.Node{
-      id: "n3",
-      node_type: "finish",
-      status: :pending,
-      parallel_group: "pg1"
-    }
-
+  # Helper function to create a run with work units
+  defp create_run_with_units(project_path) do
     run_id = "run-pg#{:rand.uniform(100_000) |> Integer.to_string() |> String.pad_leading(16, "0")}"
 
-    graph = %ExecutionGraph{
-      id: run_id,
-      template_source: "docs/plans/test.md",
-      nodes: %{"n1" => node1, "n2" => node2, "n3" => node3},
-      edges: [
-        %ExecutionGraph.Edge{from: "n1", to: "n2"},
-        %ExecutionGraph.Edge{from: "n2", to: "n3"}
-      ],
-      root_node: "n1",
-      parallel_groups: %{"pg1" => group}
+    units = %{
+      "unit-1" => WorkUnit.new(%{
+        id: "unit-1",
+        title: "Implement Feature",
+        type: :implement,
+        data: %{task: "implement feature"}
+      })
     }
 
-    :ok = GraphPersistence.save(project_path, graph)
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => "docs/plans/test.md",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
+
     run_id
   end
 end

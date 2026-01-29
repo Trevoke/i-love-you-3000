@@ -3,8 +3,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
-  alias Orchestrator.ExecutionGraph
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+  alias Orchestrator.{WorkUnit, WorkTree}
 
   setup do
     test_project_dir = System.tmp_dir!() |> Path.join("dag_editor_test_#{:rand.uniform(100_000)}")
@@ -18,19 +17,20 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
 
     Application.put_env(:orchestrator_web, :projects_base_path, Path.dirname(test_project_dir))
 
-    # Create a graph for tests to navigate to
-    graph = %ExecutionGraph{
-      id: "run-dageditortest12",
-      template_source: "docs/plans/test-design.md",
-      nodes: %{},
-      edges: [],
-      root_node: nil
+    # Create a work tree for tests to navigate to
+    run_id = "run-dageditortest12"
+    units = %{
+      "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
     }
-    :ok = GraphPersistence.save(test_project_dir, graph)
+    :ok = WorkTree.Persistence.save(test_project_dir, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(test_project_dir, run_id, %{
+      "template_source" => "docs/plans/test-design.md",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
 
     on_exit(fn -> File.rm_rf!(test_project_dir) end)
 
-    {:ok, project_name: Path.basename(test_project_dir), run_id: graph.id}
+    {:ok, project_name: Path.basename(test_project_dir), run_id: run_id}
   end
 
   describe "DAG editor" do

@@ -5,117 +5,127 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
   import Phoenix.LiveViewTest
 
   alias OrchestratorWebWeb.Components.PipelineProgress
-  alias Orchestrator.ExecutionGraph
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
-  alias Orchestrator.DAG
-  alias Orchestrator.ParallelGroup
-  alias Orchestrator.WorkUnit
+  alias Orchestrator.{WorkUnit, WorkTree}
 
-  describe "rendering execution graph" do
-    test "renders nodes with correct status colors" do
-      dag = %DAG{
-        nodes: [
-          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"},
-          %DAG.Node{id: "step-2", name: "Step 2", agent_config: "test"}
-        ],
-        edges: [
-          %DAG.Edge{from: "step-1", to: "step-2"},
-          %DAG.Edge{from: "step-2", to: nil}
-        ]
+  describe "rendering work tree" do
+    test "renders units with correct status colors" do
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          data: %{},
+          status: :completed,
+          completed_at: DateTime.utc_now()
+        },
+        "step-2" => %WorkUnit{
+          id: "step-2",
+          title: "Step 2",
+          type: :implement,
+          data: %{},
+          status: :pending,
+          blocked_by: ["step-1"]
+        }
       }
 
-      graph = ExecutionGraph.from_template(dag)
-      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
-      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
-      graph = ExecutionGraph.mark_completed(graph, step1.id, %{})
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :pending
+      )
 
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
-
-      # Completed node should have green indicator
+      # Completed unit should have green indicator
       assert html =~ "step-1"
       assert html =~ "bg-green"
 
-      # Pending node should have gray indicator
+      # Pending unit should have gray indicator
       assert html =~ "step-2"
       assert html =~ "bg-gray"
     end
 
-    test "renders running node with blue indicator" do
-      dag = %DAG{
-        nodes: [
-          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}
-        ],
-        edges: [
-          %DAG.Edge{from: "step-1", to: nil}
-        ]
+    test "renders running unit with blue indicator" do
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
       }
 
-      graph = ExecutionGraph.from_template(dag)
-      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
-      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
-
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
 
       assert html =~ "step-1"
       assert html =~ "bg-blue"
     end
 
-    test "renders failed node with red indicator" do
-      dag = %DAG{
-        nodes: [
-          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}
-        ],
-        edges: [
-          %DAG.Edge{from: "step-1", to: nil}
-        ]
+    test "renders failed unit with red indicator" do
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          data: %{},
+          status: :failed,
+          error: "some error"
+        }
       }
 
-      graph = ExecutionGraph.from_template(dag)
-      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
-      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
-      graph = ExecutionGraph.mark_failed(graph, step1.id, "some error")
-
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :failed
+      )
 
       assert html =~ "step-1"
       assert html =~ "bg-red"
     end
 
-    test "shows overall graph status" do
-      dag = %DAG{
-        nodes: [
-          %DAG.Node{id: "step-1", name: "Step 1", agent_config: "test"}
-        ],
-        edges: [
-          %DAG.Edge{from: "step-1", to: nil}
-        ]
+    test "shows overall run status" do
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
       }
 
-      graph = ExecutionGraph.from_template(dag)
-      step1 = graph.nodes |> Map.values() |> Enum.find(&(&1.node_type == "step-1"))
-      graph = ExecutionGraph.mark_running(graph, step1.id, "agent-1")
-
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
 
       assert html =~ "Running"
     end
 
-    test "shows no active pipeline when graph is nil" do
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: nil)
+    test "shows no active pipeline when units is nil or empty" do
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: %{},
+        run_status: :pending
+      )
 
       assert html =~ "No active pipeline"
     end
 
-    test "renders empty graph without crashing" do
-      graph = %ExecutionGraph{
-        id: "test-run",
-        template_source: nil,
-        nodes: %{},
-        edges: [],
-        root_node: nil
-      }
-
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+    test "renders empty units map without crashing" do
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: %{},
+        run_status: :pending
+      )
 
       # Should render without crashing
       assert html =~ "Pipeline Progress"
@@ -123,55 +133,79 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
   end
 
   describe "stop button visibility" do
-    test "shows Stop button when status is :running" do
-      dag = %DAG{
-        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
-        edges: [%DAG.Edge{from: "node-1", to: nil}]
+    test "shows Stop button when run_status is :running" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
       }
-      graph = ExecutionGraph.from_template(dag)
-      node = graph.nodes |> Map.values() |> List.first()
-      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
 
-      html = render_component(PipelineProgress, id: "test", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :running
+      )
 
       assert html =~ "Stop"
       assert html =~ "phx-click=\"request_stop_pipeline\""
     end
 
-    test "does not show Stop button when status is :completed" do
-      dag = %DAG{
-        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
-        edges: [%DAG.Edge{from: "node-1", to: nil}]
+    test "does not show Stop button when run_status is :completed" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :completed,
+          completed_at: DateTime.utc_now()
+        }
       }
-      graph = ExecutionGraph.from_template(dag)
-      node = graph.nodes |> Map.values() |> List.first()
-      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
-      graph = ExecutionGraph.mark_completed(graph, node.id, %{})
 
-      html = render_component(PipelineProgress, id: "test", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :completed
+      )
 
       assert html =~ "Completed"
       refute html =~ "phx-click=\"request_stop_pipeline\""
     end
 
-    test "does not show Stop button when status is :failed" do
-      dag = %DAG{
-        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
-        edges: [%DAG.Edge{from: "node-1", to: nil}]
+    test "does not show Stop button when run_status is :failed" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :failed,
+          error: "error"
+        }
       }
-      graph = ExecutionGraph.from_template(dag)
-      node = graph.nodes |> Map.values() |> List.first()
-      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
-      graph = ExecutionGraph.mark_failed(graph, node.id, "error")
 
-      html = render_component(PipelineProgress, id: "test", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :failed
+      )
 
       assert html =~ "Failed"
       refute html =~ "phx-click=\"request_stop_pipeline\""
     end
 
-    test "does not show Stop button when no graph" do
-      html = render_component(PipelineProgress, id: "test", graph: nil)
+    test "does not show Stop button when no units" do
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: %{},
+        run_status: :pending
+      )
 
       assert html =~ "No active pipeline"
       refute html =~ "Stop"
@@ -180,15 +214,23 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
   describe "stop confirmation modal" do
     test "confirmation modal is hidden by default" do
-      dag = %DAG{
-        nodes: [%DAG.Node{id: "node-1", name: "Node 1", agent_config: "test"}],
-        edges: [%DAG.Edge{from: "node-1", to: nil}]
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
       }
-      graph = ExecutionGraph.from_template(dag)
-      node = graph.nodes |> Map.values() |> List.first()
-      graph = ExecutionGraph.mark_running(graph, node.id, "agent-1")
 
-      html = render_component(PipelineProgress, id: "test", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :running
+      )
 
       refute html =~ "Stop Pipeline?"
     end
@@ -210,16 +252,16 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
 
       Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 
-      # Create a graph for tests to navigate to
+      # Create a work tree for tests to navigate to
       run_id = "run-pipestopflowtest"
-      graph = %ExecutionGraph{
-        id: run_id,
-        template_source: "docs/plans/test-design.md",
-        nodes: %{},
-        edges: [],
-        root_node: nil
+      units = %{
+        "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
       }
-      :ok = GraphPersistence.save(project_dir, graph)
+      :ok = WorkTree.Persistence.save(project_dir, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_dir, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
 
       on_exit(fn -> File.rm_rf(test_base_dir) end)
 
@@ -237,214 +279,82 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
     end
   end
 
-  describe "parallel group rendering" do
-    test "renders parallel group panel when group is active" do
-      # Create a graph with an active parallel group
-      graph = %ExecutionGraph{
-        id: "run-123",
-        template_source: nil,
-        nodes: %{
-          "n1" => %ExecutionGraph.Node{
-            id: "n1",
-            node_type: "create",
-            agent_config: "creator",
-            status: :completed,
-            produces_work: true
-          },
-          "n2" => %ExecutionGraph.Node{
-            id: "n2",
-            node_type: "worker",
-            agent_config: "worker-agent",
-            status: :pending,
-            parallel_group: "pg1"
-          },
-          "n3" => %ExecutionGraph.Node{
-            id: "n3",
-            node_type: "finish",
-            agent_config: "finisher",
-            status: :pending,
-            parallel_group: "pg1"
-          },
-          "n4" => %ExecutionGraph.Node{
-            id: "n4",
-            node_type: "merge",
-            agent_config: "merger",
-            status: :pending
-          }
+  describe "tree rendering" do
+    test "renders parent group with children" do
+      # Create a parent unit with children
+      units = %{
+        "group-1" => %WorkUnit{
+          id: "group-1",
+          title: "Feature Group",
+          type: :implement,
+          data: %{},
+          status: :pending
         },
-        edges: [
-          %ExecutionGraph.Edge{from: "n1", to: "n2"},
-          %ExecutionGraph.Edge{from: "n2", to: "n3"},
-          %ExecutionGraph.Edge{from: "n3", to: "n4"}
-        ],
-        root_node: "n1",
-        parallel_groups: %{
-          "pg1" => %ParallelGroup{
-            id: "pg1",
-            entry_node: "worker",
-            exit_node: "finish",
-            max_concurrency: 2,
-            work_units: %{
-              "u1" => %WorkUnit{
-                id: "u1",
-                data: %{},
-                current_node: "worker",
-                status: :running,
-                container_id: "c1"
-              }
-            }
-          }
+        "child-1" => %WorkUnit{
+          id: "child-1",
+          title: "Child Task 1",
+          type: :implement,
+          data: %{},
+          parent: "group-1",
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        },
+        "child-2" => %WorkUnit{
+          id: "child-2",
+          title: "Child Task 2",
+          type: :review,
+          data: %{},
+          parent: "group-1",
+          status: :completed,
+          completed_at: DateTime.utc_now()
         }
       }
 
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
 
-      # Should show the parallel group panel
-      assert html =~ "pg1"
+      # Should show the parent group
+      assert html =~ "Feature Group"
+      # Progress indicator (1 of 2 children done)
       assert html =~ "1/2"
-      assert html =~ "u1"
 
-      # Should still show non-group nodes
-      assert html =~ "create"
-      assert html =~ "merge"
+      # Should show child units
+      assert html =~ "Child Task 1"
+      assert html =~ "Child Task 2"
     end
 
-    test "renders nodes normally when parallel group has no work units" do
-      # Empty parallel group - nodes should render normally
-      graph = %ExecutionGraph{
-        id: "run-456",
-        template_source: nil,
-        nodes: %{
-          "n1" => %ExecutionGraph.Node{
-            id: "n1",
-            node_type: "create",
-            agent_config: "creator",
-            status: :completed,
-            produces_work: true
-          },
-          "n2" => %ExecutionGraph.Node{
-            id: "n2",
-            node_type: "worker",
-            agent_config: "worker-agent",
-            status: :pending,
-            parallel_group: "pg1"
-          },
-          "n3" => %ExecutionGraph.Node{
-            id: "n3",
-            node_type: "finish",
-            agent_config: "finisher",
-            status: :pending,
-            parallel_group: "pg1"
-          }
+    test "renders flat units when no parent grouping" do
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          data: %{},
+          status: :completed,
+          completed_at: DateTime.utc_now()
         },
-        edges: [
-          %ExecutionGraph.Edge{from: "n1", to: "n2"},
-          %ExecutionGraph.Edge{from: "n2", to: "n3"}
-        ],
-        root_node: "n1",
-        parallel_groups: %{
-          "pg1" => %ParallelGroup{
-            id: "pg1",
-            entry_node: "worker",
-            exit_node: "finish",
-            max_concurrency: 2,
-            work_units: %{}
-          }
+        "step-2" => %WorkUnit{
+          id: "step-2",
+          title: "Step 2",
+          type: :review,
+          data: %{},
+          status: :pending
         }
       }
 
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :pending
+      )
 
-      # Should show individual nodes since group is inactive
-      assert html =~ "worker"
-      assert html =~ "finish"
-
-      # Should not show parallel group panel (no "active" indicator)
-      refute html =~ "parallel-group"
-    end
-
-    test "does not render non-entry nodes in active group separately" do
-      # Create a graph with an active parallel group
-      graph = %ExecutionGraph{
-        id: "run-789",
-        template_source: nil,
-        nodes: %{
-          "n1" => %ExecutionGraph.Node{
-            id: "n1",
-            node_type: "create",
-            agent_config: "creator",
-            status: :completed,
-            produces_work: true
-          },
-          "n2" => %ExecutionGraph.Node{
-            id: "n2",
-            node_type: "worker",
-            agent_config: "worker-agent",
-            status: :pending,
-            parallel_group: "pg1"
-          },
-          "n3" => %ExecutionGraph.Node{
-            id: "n3",
-            node_type: "code-review",
-            agent_config: "reviewer",
-            status: :pending,
-            parallel_group: "pg1"
-          },
-          "n4" => %ExecutionGraph.Node{
-            id: "n4",
-            node_type: "finish-dev",
-            agent_config: "finisher",
-            status: :pending,
-            parallel_group: "pg1"
-          },
-          "n5" => %ExecutionGraph.Node{
-            id: "n5",
-            node_type: "merge",
-            agent_config: "merger",
-            status: :pending
-          }
-        },
-        edges: [
-          %ExecutionGraph.Edge{from: "n1", to: "n2"},
-          %ExecutionGraph.Edge{from: "n2", to: "n3"},
-          %ExecutionGraph.Edge{from: "n3", to: "n4"},
-          %ExecutionGraph.Edge{from: "n4", to: "n5"}
-        ],
-        root_node: "n1",
-        parallel_groups: %{
-          "pg1" => %ParallelGroup{
-            id: "pg1",
-            entry_node: "worker",
-            exit_node: "finish-dev",
-            max_concurrency: 3,
-            work_units: %{
-              "u1" => %WorkUnit{
-                id: "u1",
-                data: %{},
-                current_node: "worker",
-                status: :running,
-                container_id: "c1"
-              }
-            }
-          }
-        }
-      }
-
-      html = render_component(PipelineProgress, id: "pipeline-progress", graph: graph)
-
-      # The parallel group panel should be rendered
-      assert html =~ "parallel-group"
-      assert html =~ "pg1"
-
-      # The non-group nodes should still appear
-      assert html =~ "create"
-      assert html =~ "merge"
-
-      # Count how many times "code-review" and "finish-dev" appear as separate node boxes
-      # They should only appear INSIDE the parallel group panel, not as separate graph-node boxes
-      # We verify by checking that the parallel-group contains them
-      assert html =~ "code-review"
-      assert html =~ "finish-dev"
+      # Should show individual units
+      assert html =~ "Step 1"
+      assert html =~ "Step 2"
     end
   end
 end

@@ -7,8 +7,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
-  alias Orchestrator.ExecutionGraph
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+  alias Orchestrator.{WorkUnit, WorkTree}
 
   setup do
     test_base_dir = System.tmp_dir!() |> Path.join("visibility_int_#{:rand.uniform(100_000)}")
@@ -221,7 +220,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
 
   describe "detail view displays run information" do
     test "shows pipeline progress and run metadata", %{conn: conn, project_path: project_path} do
-      run = create_run_with_multiple_nodes(project_path, "docs/plans/feature-a-design.md")
+      run = create_run_with_multiple_units(project_path, "docs/plans/feature-a-design.md")
 
       {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run.id}")
       # Wait for async data load
@@ -252,81 +251,90 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
   # Helper functions
 
   defp create_run(project_path, template_source, status) do
-    node_status = if status == :running, do: :running, else: status
-
-    node = %ExecutionGraph.Node{
-      id: "exec-#{:rand.uniform(100_000)}",
-      node_type: "write-plan",
-      status: node_status
-    }
-
-    graph = %ExecutionGraph{
-      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
-      template_source: template_source,
-      commit_sha: "abc123#{:rand.uniform(1000)}",
-      started_at: DateTime.utc_now(),
-      nodes: %{node.id => node},
-      edges: [],
-      root_node: node.id
-    }
-
-    :ok = GraphPersistence.save(project_path, graph)
-    graph
+    create_old_run(project_path, template_source, status, 0)
   end
 
   defp create_old_run(project_path, template_source, status, seconds_ago) do
-    node_status = if status == :running, do: :running, else: status
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
 
-    node = %ExecutionGraph.Node{
-      id: "exec-#{:rand.uniform(100_000)}",
-      node_type: "write-plan",
-      status: node_status
+    unit_status = case status do
+      :running -> :running
+      :completed -> :completed
+      :failed -> :failed
+      _ -> :pending
+    end
+
+    units = %{
+      "write-plan" => %WorkUnit{
+        id: "write-plan",
+        title: "write-plan",
+        type: :implement,
+        data: %{},
+        status: unit_status,
+        assigned_to: if(unit_status == :running, do: "agent-test"),
+        started_at: if(unit_status in [:running, :completed], do: DateTime.utc_now()),
+        completed_at: if(unit_status == :completed, do: DateTime.utc_now()),
+        error: if(unit_status == :failed, do: "test failure")
+      }
     }
 
-    graph = %ExecutionGraph{
-      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
+    started_at = DateTime.add(DateTime.utc_now(), seconds_ago, :second)
+
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => template_source,
+      "commit_sha" => "abc123#{:rand.uniform(1000)}",
+      "started_at" => DateTime.to_iso8601(started_at)
+    })
+
+    %{
+      id: run_id,
       template_source: template_source,
       commit_sha: "abc123#{:rand.uniform(1000)}",
-      started_at: DateTime.add(DateTime.utc_now(), seconds_ago, :second),
-      nodes: %{node.id => node},
-      edges: [],
-      root_node: node.id
+      started_at: started_at,
+      status: status
     }
-
-    :ok = GraphPersistence.save(project_path, graph)
-    graph
   end
 
-  defp create_run_with_multiple_nodes(project_path, template_source) do
-    node1 = %ExecutionGraph.Node{
-      id: "exec-1-#{:rand.uniform(100_000)}",
-      node_type: "write-plan",
-      status: :completed
+  defp create_run_with_multiple_units(project_path, template_source) do
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+    commit_sha = "def456#{:rand.uniform(1000)}"
+
+    units = %{
+      "write-plan" => %WorkUnit{
+        id: "write-plan",
+        title: "write-plan",
+        type: :implement,
+        data: %{},
+        status: :completed,
+        completed_at: DateTime.utc_now()
+      },
+      "implement" => %WorkUnit{
+        id: "implement",
+        title: "implement",
+        type: :implement,
+        data: %{},
+        status: :running,
+        assigned_to: "agent-test",
+        started_at: DateTime.utc_now(),
+        blocked_by: ["write-plan"]
+      }
     }
 
-    node2 = %ExecutionGraph.Node{
-      id: "exec-2-#{:rand.uniform(100_000)}",
-      node_type: "implement",
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => template_source,
+      "commit_sha" => commit_sha,
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
+
+    %{
+      id: run_id,
+      template_source: template_source,
+      commit_sha: commit_sha,
+      started_at: DateTime.utc_now(),
       status: :running
     }
-
-    edge = %ExecutionGraph.Edge{
-      from: node1.id,
-      to: node2.id
-    }
-
-    graph = %ExecutionGraph{
-      id: "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}",
-      template_source: template_source,
-      commit_sha: "def456#{:rand.uniform(1000)}",
-      started_at: DateTime.utc_now(),
-      nodes: %{node1.id => node1, node2.id => node2},
-      edges: [edge],
-      root_node: node1.id
-    }
-
-    :ok = GraphPersistence.save(project_path, graph)
-    graph
   end
 
   defp short_id("run-" <> rest), do: "run-#{String.slice(rest, 0, 8)}"

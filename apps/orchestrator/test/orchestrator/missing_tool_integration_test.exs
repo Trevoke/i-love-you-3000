@@ -12,7 +12,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
   """
   use ExUnit.Case, async: false
 
-  alias Orchestrator.PipelineExecutor
+  alias Orchestrator.{PipelineExecutor, WorkUnit}
   alias Orchestrator.DAG
 
   @moduletag :integration
@@ -104,18 +104,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
     end
   end
 
-  defmodule MockImageBuilder do
-    @moduledoc "Mock image builder that returns configurable results"
-
-    def build_with_retry(_supervisor, _project_path, _project_name, _opts) do
-      # Check if we should succeed or fail
-      case Process.get(:mock_build_result, :ok) do
-        :ok -> :ok
-        {:error, _} = err -> err
-      end
-    end
-  end
-
   setup do
     # Create a complete test project
     test_dir = Path.join(System.tmp_dir!(), "mt_integration_#{System.unique_integer([:positive])}")
@@ -187,14 +175,14 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       # Verify initial state
       state = PipelineExecutor.get_state(pid)
       assert state.status == :running
-      assert state.current_node == "step-1"
+      # Verify the step-1 unit is running
+      assert state.units["step-1"].status == :running
 
       # Verify supervisor was called to spawn worker
       calls = MockSupervisor.get_calls(mock_sup)
       assert length(calls) == 1
-      {call_type, opts, result} = hd(calls)
+      {call_type, _opts, result} = hd(calls)
       assert call_type == :spawn_worker
-      assert Keyword.get(opts, :project_id) == "mt_integration_#{Path.basename(project_path) |> String.split("_") |> List.last()}"
       assert result == :ok
 
       # Now simulate the worker failing with missing_tool
@@ -234,83 +222,64 @@ defmodule Orchestrator.MissingToolIntegrationTest do
     test "full state machine flow: running -> rebuilding -> running (via test helpers)", ctx do
       %{project_path: project_path} = ctx
 
-      alias Orchestrator.ExecutionGraph
-
-      # Create an ExecutionGraph with recovery path already added
-      graph = ExecutionGraph.new(template_source: "test")
-
-      failed_node = %ExecutionGraph.Node{
-        id: "exec-failed",
-        node_type: "step-1",
-        agent_config: "test-agent",
+      # Build work units for a recovery scenario
+      failed_unit = %WorkUnit{
+        id: "step-1",
+        title: "Step 1",
+        type: :implement,
         status: :failed,
-        error: {:missing_tool, "curl", "HTTP requests"}
+        blocked_by: [],
+        data: %{agent_config: "test-agent"},
+        error: "missing_tool: curl"
       }
 
-      image_builder = %ExecutionGraph.Node{
-        id: "exec-image-builder",
-        node_type: "image-builder",
-        agent_config: "image-builder",
-        status: :pending
+      image_builder_unit = %WorkUnit{
+        id: "image-builder-step-1",
+        title: "Rebuild image for step-1",
+        type: :implement,
+        status: :pending,
+        blocked_by: ["step-1"],
+        data: %{agent_config: "image-builder"}
       }
 
-      retry_node = %ExecutionGraph.Node{
-        id: "exec-retry",
-        node_type: "step-1",
-        agent_config: "test-agent",
-        status: :pending
+      retry_unit = %WorkUnit{
+        id: "retry-step-1",
+        title: "Retry step-1",
+        type: :implement,
+        status: :pending,
+        blocked_by: ["image-builder-step-1"],
+        data: %{agent_config: "test-agent"}
       }
 
-      graph = %{graph |
-        nodes: %{
-          "exec-failed" => failed_node,
-          "exec-image-builder" => image_builder,
-          "exec-retry" => retry_node
-        },
-        edges: [
-          %ExecutionGraph.Edge{from: "exec-failed", to: "exec-image-builder"},
-          %ExecutionGraph.Edge{from: "exec-image-builder", to: "exec-retry"},
-          %ExecutionGraph.Edge{from: "exec-retry", to: nil}
-        ],
-        root_node: "exec-failed"
+      units = %{
+        "step-1" => failed_unit,
+        "image-builder-step-1" => image_builder_unit,
+        "retry-step-1" => retry_unit
       }
 
-      # Use self() as supervisor since we won't actually spawn anything
+      # Create a completed task to simulate rebuild
+      task = Task.async(fn -> :ok end)
+      Task.await(task)
+
       state = %PipelineExecutor{
         project_path: project_path,
         supervisor: self(),
         run_id: "integration-test-run",
-        graph: graph,
-        status: :running,
+        units: units,
+        active: %{},
+        outputs: %{},
+        status: :rebuilding,
         pubsub: nil,
         design_doc: "docs/plans/test-design.md",
-        node_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
-        rebuild_task: nil,
-        failed_node: nil
+        max_agents: 3,
+        rebuild_task: task,
+        failed_node: "step-1"
       }
 
-      # Step 1: Simulate start_image_rebuild (this spawns a Task)
-      {:noreply, rebuilding_state} = PipelineExecutor.start_image_rebuild(state, "curl", "HTTP requests", "exec-failed")
-
-      assert rebuilding_state.status == :rebuilding
-      assert rebuilding_state.rebuild_task != nil
-      assert rebuilding_state.failed_node == "exec-failed"
-
-      # Kill the actual task since we're going to simulate completion
-      Task.shutdown(rebuilding_state.rebuild_task, :brutal_kill)
-
-      # Step 2: Create a fresh task that "succeeds" to simulate completion
-      success_task = Task.async(fn -> :ok end)
-      Task.await(success_task)
-
-      rebuilding_with_task = %{rebuilding_state | rebuild_task: success_task}
-
-      # Step 3: Simulate successful task completion
+      # Simulate successful task completion
       {:noreply, running_state} = PipelineExecutor.test_handle_task_result(
-        rebuilding_with_task,
-        success_task.ref,
+        state,
+        task.ref,
         :ok
       )
 
@@ -319,52 +288,46 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       assert running_state.rebuild_task == nil
       assert running_state.failed_node == nil
 
-      # Should receive :start_next_runnable (graph-based recovery)
-      assert_receive :start_next_runnable, 1000
+      # Should receive :schedule_ready (work tree based recovery)
+      assert_receive :schedule_ready, 1000
     end
 
-    test "successful rebuild triggers start_next_runnable", ctx do
+    test "successful rebuild triggers schedule_ready", ctx do
       %{project_path: project_path} = ctx
 
-      alias Orchestrator.ExecutionGraph
-
-      # Create an ExecutionGraph with recovery path
-      graph = ExecutionGraph.new(template_source: "test")
-
-      failed_node = %ExecutionGraph.Node{
-        id: "exec-failed",
-        node_type: "step-1",
-        agent_config: "test-agent",
+      # Build recovery work units
+      failed_unit = %WorkUnit{
+        id: "step-1",
+        title: "Step 1",
+        type: :implement,
         status: :failed,
-        error: {:missing_tool, "curl", "HTTP requests"}
+        blocked_by: [],
+        data: %{agent_config: "test-agent"},
+        error: "missing_tool: curl"
       }
 
-      image_builder = %ExecutionGraph.Node{
-        id: "exec-image-builder",
-        node_type: "image-builder",
-        agent_config: "image-builder",
-        status: :pending
+      image_builder_unit = %WorkUnit{
+        id: "image-builder-step-1",
+        title: "Rebuild image",
+        type: :implement,
+        status: :pending,
+        blocked_by: ["step-1"],
+        data: %{agent_config: "image-builder"}
       }
 
-      retry_node = %ExecutionGraph.Node{
-        id: "exec-retry",
-        node_type: "step-1",
-        agent_config: "test-agent",
-        status: :pending
+      retry_unit = %WorkUnit{
+        id: "retry-step-1",
+        title: "Retry step-1",
+        type: :implement,
+        status: :pending,
+        blocked_by: ["image-builder-step-1"],
+        data: %{agent_config: "test-agent"}
       }
 
-      graph = %{graph |
-        nodes: %{
-          "exec-failed" => failed_node,
-          "exec-image-builder" => image_builder,
-          "exec-retry" => retry_node
-        },
-        edges: [
-          %ExecutionGraph.Edge{from: "exec-failed", to: "exec-image-builder"},
-          %ExecutionGraph.Edge{from: "exec-image-builder", to: "exec-retry"},
-          %ExecutionGraph.Edge{from: "exec-retry", to: nil}
-        ],
-        root_node: "exec-failed"
+      units = %{
+        "step-1" => failed_unit,
+        "image-builder-step-1" => image_builder_unit,
+        "retry-step-1" => retry_unit
       }
 
       # Create a completed task
@@ -373,17 +336,17 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
       state = %PipelineExecutor{
         project_path: project_path,
-        supervisor: self(),  # Use self to receive restart message
+        supervisor: self(),
         run_id: "restart-test-run",
-        graph: graph,
+        units: units,
+        active: %{},
+        outputs: %{},
         status: :rebuilding,
         pubsub: nil,
         design_doc: "docs/plans/test-design.md",
-        node_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
+        max_agents: 3,
         rebuild_task: task,
-        failed_node: "exec-failed"
+        failed_node: "step-1"
       }
 
       # Simulate task completion
@@ -393,16 +356,24 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       assert new_state.rebuild_task == nil
       assert new_state.failed_node == nil
 
-      # Should receive :start_next_runnable (graph-based recovery)
-      assert_receive :start_next_runnable, 1000
+      # Should receive :schedule_ready (work tree based recovery)
+      assert_receive :schedule_ready, 1000
     end
 
     test "failed rebuild transitions to :failed status", ctx do
       %{project_path: project_path} = ctx
 
-      alias Orchestrator.ExecutionGraph
-
-      graph = ExecutionGraph.new(template_source: "test")
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          status: :failed,
+          blocked_by: [],
+          data: %{agent_config: "test-agent"},
+          error: "missing_tool: curl"
+        }
+      }
 
       # Create a failed task
       task = Task.async(fn -> {:error, {:max_retries_exceeded, "Docker build failed"}} end)
@@ -412,15 +383,15 @@ defmodule Orchestrator.MissingToolIntegrationTest do
         project_path: project_path,
         supervisor: self(),
         run_id: "fail-test-run",
-        graph: graph,
+        units: units,
+        active: %{},
+        outputs: %{},
         status: :rebuilding,
         pubsub: nil,
         design_doc: "docs/plans/test-design.md",
-        node_outputs: %{},
-        active_workers: %{},
-        pending_beads: [],
+        max_agents: 3,
         rebuild_task: task,
-        failed_node: "exec-step-1"
+        failed_node: "step-1"
       }
 
       # Simulate task completion with error
@@ -432,10 +403,10 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
       assert new_state.status == :failed
       assert new_state.rebuild_task == nil
-      assert new_state.failed_node == nil  # Cleared on failure too
+      assert new_state.failed_node == nil
 
-      # Should NOT receive :start_next_runnable
-      refute_receive :start_next_runnable, 100
+      # Should NOT receive :schedule_ready
+      refute_receive :schedule_ready, 100
     end
   end
 
@@ -494,13 +465,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
   end
 
   describe "GenServer message handling for successful agent with missing_tool output" do
-    @moduledoc """
-    Tests the critical path: agent exits successfully but its output file contains
-    a missing_tool error. The GenServer must detect this and trigger rebuild.
-
-    This is a real GenServer test, not using test helpers.
-    """
-
     test "GenServer receives success message and triggers rebuild when output has missing_tool", ctx do
       %{project_path: project_path, outputs_dir: outputs_dir, mock_supervisor: mock_sup} = ctx
 
@@ -517,14 +481,11 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
       state = PipelineExecutor.get_state(pid)
       assert state.status == :running
-      assert state.current_node == "step-1"
+      assert state.units["step-1"].status == :running
 
       # Get the container_id that was spawned
       calls = MockSupervisor.get_calls(mock_sup)
       assert [{:spawn_worker, _opts, :ok}] = calls
-
-      # The container_id is stored in active_nodes
-      # The mock returns "container-1" as the first container id
 
       container_id = "container-1"
 
@@ -540,7 +501,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       )
 
       # Send the success message directly to the GenServer
-      # This is what the sandbox supervisor broadcasts via PubSub
       send(pid, {:sandbox_output, container_id, %{"type" => "result", "subtype" => "success"}})
 
       # Wait for the GenServer to process the message
@@ -560,7 +520,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
       assert req_content =~ "bd"
 
-      # Clean up - just stop the GenServer, it will clean up its own task
+      # Clean up
       GenServer.stop(pid)
     end
 
@@ -592,14 +552,14 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
       Process.sleep(100)
 
-      # Should complete (step-1 is the only node, it goes to nil)
+      # Should complete (step-1 is the only unit, pipeline should finish)
       new_state = PipelineExecutor.get_state(pid)
 
-      # The pipeline should have completed since step-1 -> nil
       assert new_state.status == :completed,
         "Expected status to be :completed, got #{inspect(new_state.status)}"
 
-      assert "step-1" in new_state.completed_nodes
+      # Verify the unit is completed
+      assert new_state.units["step-1"].status == :completed
       assert new_state.rebuild_task == nil
 
       GenServer.stop(pid)

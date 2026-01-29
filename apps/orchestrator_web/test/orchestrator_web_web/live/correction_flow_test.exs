@@ -2,8 +2,7 @@ defmodule OrchestratorWebWeb.CorrectionFlowTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
-  alias Orchestrator.ExecutionGraph
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+  alias Orchestrator.{WorkUnit, WorkTree}
 
   @moduletag :integration
 
@@ -18,15 +17,15 @@ defmodule OrchestratorWebWeb.CorrectionFlowTest do
     File.mkdir_p!(Path.join(project_dir, "docs/plans"))
     File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
 
-    # Create a graph for tests to navigate to
-    graph = %ExecutionGraph{
-      id: @run_id,
-      template_source: "docs/plans/test-design.md",
-      nodes: %{},
-      edges: [],
-      root_node: nil
+    # Create a work tree for tests to navigate to
+    units = %{
+      "step-1" => WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
     }
-    :ok = GraphPersistence.save(project_dir, graph)
+    :ok = WorkTree.Persistence.save(project_dir, @run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_dir, @run_id, %{
+      "template_source" => "docs/plans/test-design.md",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
 
     Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 

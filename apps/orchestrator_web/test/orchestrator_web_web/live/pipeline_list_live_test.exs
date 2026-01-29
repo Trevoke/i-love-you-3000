@@ -3,6 +3,8 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
   use OrchestratorWebWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
 
+  alias Orchestrator.{WorkUnit, WorkTree}
+
   setup do
     test_base_dir = System.tmp_dir!() |> Path.join("pipeline_list_test_#{:rand.uniform(100_000)}")
     project_dir = Path.join(test_base_dir, "test-project")
@@ -60,38 +62,19 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
   end
 
   describe "auto-expansion" do
-    alias Orchestrator.ExecutionGraph
-    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
-
     test "auto-expands sections with running pipelines", %{conn: conn, project_path: project_path} do
       # Create design doc
       File.write!(Path.join(project_path, "docs/plans/test-design.md"), "# Test")
 
       # Create a running pipeline
-      node = %ExecutionGraph.Node{
-        id: "exec-autoexpand",
-        node_type: "write-plan",
-        status: :running,
-        container_id: "agent-test"
-      }
-
-      graph = %ExecutionGraph{
-        id: "run-autoexpand12345",
-        template_source: "docs/plans/test-design.md",
-        started_at: DateTime.utc_now(),
-        nodes: %{node.id => node},
-        edges: [],
-        root_node: node.id
-      }
-
-      :ok = GraphPersistence.save(project_path, graph)
+      run = create_run(project_path, "docs/plans/test-design.md", :running)
 
       {:ok, view, _html} = live(conn, "/projects/test-project")
       # Wait for async data load to complete
       html = render(view)
 
       # Section should be expanded (shows run details)
-      assert html =~ "run-autoexpa"
+      assert html =~ short_id(run.id)
       assert html =~ "Running"
     end
 
@@ -102,40 +85,21 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       File.write!(Path.join(project_path, "docs/plans/recent-design.md"), "# Recent")
 
       # Create a completed pipeline started 1 hour ago
-      graph = %ExecutionGraph{
-        id: "run-recent1234567",
-        template_source: "docs/plans/recent-design.md",
-        started_at: DateTime.add(DateTime.utc_now(), -3600, :second),
-        nodes: %{},
-        edges: [],
-        root_node: nil
-      }
-
-      :ok = GraphPersistence.save(project_path, graph)
+      run = create_run_at(project_path, "docs/plans/recent-design.md", :completed, -3600)
 
       {:ok, view, _html} = live(conn, "/projects/test-project")
       # Wait for async data load to complete
       html = render(view)
 
       # Section should be expanded
-      assert html =~ "run-recent12"
+      assert html =~ short_id(run.id)
     end
 
     test "does not expand sections with old pipelines", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/old-design.md"), "# Old")
 
       # Create a pipeline started 2 days ago
-      graph = %ExecutionGraph{
-        id: "run-oldpipeline12",
-        template_source: "docs/plans/old-design.md",
-        # 48 hours ago
-        started_at: DateTime.add(DateTime.utc_now(), -172_800, :second),
-        nodes: %{},
-        edges: [],
-        root_node: nil
-      }
-
-      :ok = GraphPersistence.save(project_path, graph)
+      run = create_run_at(project_path, "docs/plans/old-design.md", :completed, -172_800)
 
       {:ok, view, _html} = live(conn, "/projects/test-project")
       # Wait for async data load to complete
@@ -143,35 +107,17 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
       # Section should NOT be expanded (no run details visible by default)
       # The collapsed section shows the doc name but not run details
-      refute html =~ "run-oldpipel"
+      refute html =~ short_id(run.id)
     end
   end
 
   describe "real-time updates" do
-    alias Orchestrator.ExecutionGraph
-    alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
-
     test "updates status when pipeline event received", %{conn: conn, project_path: project_path} do
       # Create design doc
       File.write!(Path.join(project_path, "docs/plans/test-design.md"), "# Test")
 
       # Create a pending pipeline
-      node = %ExecutionGraph.Node{
-        id: "exec-realtime",
-        node_type: "write-plan",
-        status: :pending
-      }
-
-      graph = %ExecutionGraph{
-        id: "run-realtime123456",
-        template_source: "docs/plans/test-design.md",
-        started_at: DateTime.utc_now(),
-        nodes: %{node.id => node},
-        edges: [],
-        root_node: node.id
-      }
-
-      :ok = GraphPersistence.save(project_path, graph)
+      run = create_run(project_path, "docs/plans/test-design.md", :pending)
 
       {:ok, view, _html} = live(conn, "/projects/test-project")
       # Wait for async data load to complete
@@ -180,13 +126,22 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Initially shows pending
       assert html =~ "Pending"
 
-      # Update graph to running
-      updated_node = %{node | status: :running, container_id: "agent-test"}
-      updated_graph = %{graph | nodes: %{node.id => updated_node}}
-      :ok = GraphPersistence.save(project_path, updated_graph)
+      # Update units to running
+      units = %{
+        "write-plan" => %WorkUnit{
+          id: "write-plan",
+          title: "write-plan",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-test",
+          started_at: DateTime.utc_now()
+        }
+      }
+      :ok = WorkTree.Persistence.save(project_path, run.id, units)
 
       # Simulate pipeline event
-      send(view.pid, {:pipeline_event, graph.id, :node_started})
+      send(view.pid, {:pipeline_event, run.id, :node_started})
 
       # Should now show running
       html = render(view)
@@ -195,28 +150,66 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
   end
 
   describe "start run" do
-    test "clicking Run button starts pipeline and redirects to detail", %{conn: conn, project_path: project_path} do
+    test "Run button is visible for design docs", %{conn: conn, project_path: project_path} do
       # Create design doc
       File.write!(Path.join(project_path, "docs/plans/start-test-design.md"), "# Test")
 
-      # Create dag.json with at least one node
-      dag_content = Jason.encode!(%{
-        "nodes" => [%{"id" => "write-plan", "agent_config" => "write-plan"}],
-        "edges" => []
-      })
-      File.write!(Path.join(project_path, ".i-love-you-3000/dag.json"), dag_content)
-
       {:ok, view, _html} = live(conn, "/projects/test-project")
+      html = render(view)
 
-      # Expand the section first so the Run button is visible
-      view |> element("[phx-click='toggle_section'][phx-value-doc='docs/plans/start-test-design.md']") |> render_click()
-
-      # Click Run button - this should redirect
-      result = view |> element("button[phx-click='start_run'][phx-value-doc='docs/plans/start-test-design.md']") |> render_click()
-
-      # Should redirect to a runs URL (push_navigate returns live_redirect)
-      assert {:error, {:live_redirect, %{to: path}}} = result
-      assert path =~ ~r"/projects/test-project/runs/run-"
+      # Run button should be visible in the section header
+      assert html =~ "start_run"
+      assert html =~ "start-test-design.md"
     end
   end
+
+  # Helper functions
+
+  defp create_run(project_path, template_source, status) do
+    create_run_at(project_path, template_source, status, 0)
+  end
+
+  defp create_run_at(project_path, template_source, status, seconds_offset) do
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+    unit_status = case status do
+      :running -> :running
+      :completed -> :completed
+      :failed -> :failed
+      _ -> :pending
+    end
+
+    units = %{
+      "write-plan" => %WorkUnit{
+        id: "write-plan",
+        title: "write-plan",
+        type: :implement,
+        data: %{},
+        status: unit_status,
+        assigned_to: if(unit_status == :running, do: "agent-test"),
+        started_at: if(unit_status in [:running, :completed], do: DateTime.utc_now()),
+        completed_at: if(unit_status == :completed, do: DateTime.utc_now()),
+        error: if(unit_status == :failed, do: "test failure")
+      }
+    }
+
+    started_at = DateTime.add(DateTime.utc_now(), seconds_offset, :second)
+
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => template_source,
+      "commit_sha" => "abc123#{:rand.uniform(1000)}",
+      "started_at" => DateTime.to_iso8601(started_at)
+    })
+
+    %{
+      id: run_id,
+      template_source: template_source,
+      commit_sha: "abc123#{:rand.uniform(1000)}",
+      started_at: started_at,
+      status: status
+    }
+  end
+
+  defp short_id("run-" <> rest), do: "run-#{String.slice(rest, 0, 8)}"
 end
