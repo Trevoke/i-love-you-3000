@@ -75,15 +75,15 @@ defmodule Orchestrator.Pipelines do
   end
 
   @doc """
-  Retries a failed work unit in a parallel group.
+  Retries a failed work unit.
 
   Returns :ok on success, {:error, reason} on failure.
   """
-  @spec retry_work_unit(String.t(), String.t(), String.t()) :: :ok | {:error, atom()}
-  def retry_work_unit(run_id, group_id, unit_id) do
+  @spec retry_work_unit(String.t(), String.t()) :: :ok | {:error, atom()}
+  def retry_work_unit(run_id, unit_id) do
     case find(run_id) do
       {:ok, pid} ->
-        GenServer.call(pid, {:retry_work_unit, group_id, unit_id})
+        GenServer.call(pid, {:retry_work_unit, unit_id})
       :not_running ->
         {:error, :pipeline_not_running}
     end

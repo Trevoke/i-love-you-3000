@@ -8,7 +8,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   alias OrchestratorWebWeb.Components.PipelineProgress
   alias OrchestratorWebWeb.ActivityFormatter
   alias Orchestrator.Store
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+  alias Orchestrator.WorkTree.Persistence, as: TreePersistence
 
   @impl true
   def mount(%{"project_name" => project_name, "run_id" => run_id}, _session, socket) do
@@ -37,7 +37,10 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
      |> assign(:lead_container_id, nil)
      |> assign(:lead_container, nil)
      |> assign(:chat_messages, [])
-     |> assign(:graph, nil)
+     |> assign(:units, %{})
+     |> assign(:run_status, :pending)
+     |> assign(:design_doc_path, nil)
+     |> assign(:commit_sha, nil)
      |> assign(:pipeline_cost, 0.0)
      |> assign(:node_agents, %{})
      |> assign(:agent_panel_open, false)
@@ -67,11 +70,11 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
           </a>
           <span class="text-gray-500">|</span>
           <span class="text-gray-100">{short_id(@run_id)}</span>
-          <span :if={@graph && @graph.template_source} class="text-gray-400">
-            {Path.basename(@graph.template_source)}
+          <span :if={@design_doc_path} class="text-gray-400">
+            {Path.basename(@design_doc_path)}
           </span>
-          <span :if={@graph && @graph.commit_sha} class="text-gray-500 font-mono text-sm">
-            {String.slice(@graph.commit_sha, 0, 7)}
+          <span :if={@commit_sha} class="text-gray-500 font-mono text-sm">
+            {String.slice(@commit_sha, 0, 7)}
           </span>
         </div>
         <div class="flex items-center gap-4">
@@ -118,7 +121,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
             <.live_component
               module={PipelineProgress}
               id="pipeline-progress"
-              graph={@graph}
+              units={@units}
+              run_status={@run_status}
             />
           </div>
 
@@ -127,12 +131,12 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
             <.panel title="" class="h-full">
               <%!-- Header with design doc and cost --%>
               <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
-                <div :if={@graph && get_design_doc(@graph)} class="text-gray-100 font-medium">
-                  <a href={"#{@project_path}/#{get_design_doc(@graph)}"} class="hover:text-cyan-400">
-                    <%= Path.basename(get_design_doc(@graph)) %>
+                <div :if={@design_doc_path} class="text-gray-100 font-medium">
+                  <a href={"#{@project_path}/#{@design_doc_path}"} class="hover:text-cyan-400">
+                    <%= Path.basename(@design_doc_path) %>
                   </a>
                 </div>
-                <div :if={@graph == nil} class="text-gray-400">
+                <div :if={@design_doc_path == nil} class="text-gray-400">
                   Activity
                 </div>
                 <div :if={@pipeline_cost > 0} class="text-green-400 font-mono text-sm">
@@ -178,7 +182,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
         project_path={@project_path}
         node_id={@agent_panel_node}
         container_id={@agent_panel_container}
-        status={get_node_status(@graph, @agent_panel_node)}
+        status={get_node_status(assigns, @agent_panel_node)}
         visible={@agent_panel_open}
       />
 
@@ -218,7 +222,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
 
   @impl true
   def handle_event("open_agent_from_activity", %{"container" => container_id} = params, socket) do
-    node_id = Map.get(params, "node")  # May be nil for infra agents
+    node_id = Map.get(params, "node")
 
     {:noreply,
      socket
@@ -228,42 +232,33 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   end
 
   @impl true
-  def handle_event("toggle_group", %{"group" => _group_id}, socket) do
-    # TODO: Implement group collapse/expand state management
-    # For now, groups stay expanded
-    {:noreply, socket}
-  end
+  def handle_event("select_unit", %{"id" => unit_id}, socket) do
+    case Map.get(socket.assigns.units, unit_id) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Unit not found")}
 
-  @impl true
-  def handle_event("select_unit", %{"group" => group_id, "unit" => unit_id}, socket) do
-    # Find the work unit and open its agent panel
-    # Use struct field access instead of Access syntax (structs don't implement Access)
-    with group when not is_nil(group) <- Map.get(socket.assigns.graph.parallel_groups, group_id),
-         unit when not is_nil(unit) <- Map.get(group.work_units, unit_id) do
-      if unit.container_id do
-        {:noreply,
-         socket
-         |> assign(:agent_panel_open, true)
-         |> assign(:agent_panel_node, unit.current_node)
-         |> assign(:agent_panel_container, unit.container_id)}
-      else
-        {:noreply, put_flash(socket, :info, "Unit has not started yet")}
-      end
-    else
-      nil -> {:noreply, put_flash(socket, :error, "Unit not found")}
+      unit ->
+        if unit.assigned_to do
+          {:noreply,
+           socket
+           |> assign(:agent_panel_open, true)
+           |> assign(:agent_panel_node, unit_id)
+           |> assign(:agent_panel_container, unit.assigned_to)}
+        else
+          {:noreply, put_flash(socket, :info, "Unit has not started yet")}
+        end
     end
   end
 
   @impl true
-  def handle_event("retry_unit", %{"group" => group_id, "unit" => unit_id}, socket) do
+  def handle_event("retry_unit", %{"unit" => unit_id}, socket) do
     run_id = socket.assigns.run_id
 
-    case Orchestrator.Pipelines.retry_work_unit(run_id, group_id, unit_id) do
+    case Orchestrator.Pipelines.retry_work_unit(run_id, unit_id) do
       :ok ->
-        # Reload the graph to reflect the updated state
-        case GraphPersistence.load(socket.assigns.project_path, run_id) do
-          {:ok, graph} ->
-            {:noreply, assign(socket, :graph, graph)}
+        case TreePersistence.load(socket.assigns.project_path, run_id) do
+          {:ok, units} ->
+            {:noreply, assign(socket, :units, units)}
 
           {:error, _} ->
             {:noreply, socket}
@@ -335,13 +330,20 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
         |> List.first()
 
       # Load the specific run
-      case GraphPersistence.load(project_path, run_id) do
-        {:ok, graph} ->
+      case TreePersistence.load(project_path, run_id) do
+        {:ok, units} ->
+          # Load metadata for design doc path and commit sha
+          meta = load_run_metadata(project_path, run_id)
+          run_status = compute_run_status(units)
+
           {:noreply,
            socket
            |> assign(:loading, false)
            |> assign(:lead_container, lead_container)
-           |> assign(:graph, graph)}
+           |> assign(:units, units)
+           |> assign(:run_status, run_status)
+           |> assign(:design_doc_path, meta[:template_source])
+           |> assign(:commit_sha, meta[:commit_sha])}
 
         {:error, _} ->
           {:noreply,
@@ -377,7 +379,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
         {:noreply,
          socket
          |> assign(:pipeline_starter_open, false)
-         |> assign(:graph, state.graph)
+         |> assign(:units, state.units)
+         |> assign(:run_status, state.status)
+         |> assign(:design_doc_path, state.design_doc)
          |> assign(:pipeline_cost, 0.0)
          |> assign(:activity, [])
          |> put_flash(:info, "Pipeline started: #{Path.basename(design_doc)}")}
@@ -466,6 +470,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
          ) do
       :ok ->
         {:noreply, put_flash(socket, :info, "Correction sent to #{node_id}")}
+
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, "Failed to send correction: #{inspect(reason)}")}
     end
@@ -474,7 +479,14 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   @impl true
   def handle_info({:retry_node, node_id}, socket) do
     # Clear output file and restart node
-    output_path = Path.join([socket.assigns.project_path, ".i-love-you-3000", "pipeline-outputs", "#{node_id}.json"])
+    output_path =
+      Path.join([
+        socket.assigns.project_path,
+        ".i-love-you-3000",
+        "pipeline-outputs",
+        "#{node_id}.json"
+      ])
+
     File.rm(output_path)
 
     # Tell pipeline executor to restart this node
@@ -584,37 +596,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   def handle_info({:agent_spawned, container}, socket) do
     agent = %{id: container.id, type: to_string(container.type), status: "running"}
 
-    # Track which node this agent is for (extract from bead_id like "pipeline-run-xxx-write-plan")
-    # bead_id format: "pipeline-{run_id}-{node_id}" where run_id is "run-{16 hex chars}"
-    # Extract node_id as everything after the run_id pattern
-    node_agents =
-      case container.current_bead do
-        "pipeline-" <> rest ->
-          # run_id is "run-{16 hex chars}" - extract node_id after it
-          case Regex.run(~r/^run-[a-f0-9]{16}-(.+)$/, rest) do
-            [_, node_id] ->
-              Map.put(socket.assigns.node_agents, node_id, container.id)
-
-            _ ->
-              socket.assigns.node_agents
-          end
-
-        _ ->
-          socket.assigns.node_agents
-      end
-
-    # Extract node_id for pipeline containers
-    node_id =
-      case container.current_bead do
-        "pipeline-" <> rest ->
-          case Regex.run(~r/^run-[a-f0-9]{16}-(.+)$/, rest) do
-            [_, nid] -> nid
-            _ -> nil
-          end
-
-        _ ->
-          nil
-      end
+    # The unit_id IS the bead_id directly
+    node_id = container.current_bead
+    node_agents = Map.put(socket.assigns.node_agents, node_id, container.id)
 
     event = %{
       time: format_time(),
@@ -661,15 +645,36 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
      |> assign(:activity, [event | socket.assigns.activity] |> Enum.take(100))}
   end
 
+  # Work tree event handlers
+  @impl true
+  def handle_info({:pipeline_event, run_id, {:work_unit_started, run_id, _unit_id, _container_id}}, socket) do
+    reload_units(socket, run_id)
+  end
+
+  @impl true
+  def handle_info({:pipeline_event, run_id, {:work_unit_completed, run_id, _unit_id}}, socket) do
+    reload_units(socket, run_id)
+  end
+
+  @impl true
+  def handle_info({:pipeline_event, run_id, {:work_unit_failed, run_id, _unit_id, _error}}, socket) do
+    reload_units(socket, run_id)
+  end
+
+  @impl true
+  def handle_info({:pipeline_event, run_id, {:units_added, run_id, _unit_ids}}, socket) do
+    reload_units(socket, run_id)
+  end
+
+  @impl true
+  def handle_info({:pipeline_event, run_id, {:run_complete, run_id, _stats}}, socket) do
+    reload_units(socket, run_id)
+  end
+
   @impl true
   def handle_info({:pipeline_event, run_id, _event}, socket) do
-    case GraphPersistence.load(socket.assigns.project_path, run_id) do
-      {:ok, graph} ->
-        {:noreply, assign(socket, :graph, graph)}
-
-      {:error, _} ->
-        {:noreply, socket}
-    end
+    # Catch-all for other pipeline events - reload units
+    reload_units(socket, run_id)
   end
 
   @impl true
@@ -704,64 +709,56 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
      |> assign(:agent_panel_container, container_id)}
   end
 
-  # Parallel group PubSub event handlers
-  @impl true
-  def handle_info({:work_unit_started, run_id, group_id, unit_id, _node_id, container_id}, socket) do
-    if socket.assigns.run_id == run_id do
-      graph = update_parallel_group(socket.assigns.graph, group_id, fn group ->
-        Orchestrator.ParallelGroup.start_unit(group, unit_id, container_id)
-      end)
-      {:noreply, assign(socket, graph: graph)}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-  def handle_info({:work_unit_advanced, run_id, group_id, unit_id, _from, to_node}, socket) do
-    if socket.assigns.run_id == run_id do
-      graph = update_parallel_group(socket.assigns.graph, group_id, fn group ->
-        Orchestrator.ParallelGroup.advance_unit(group, unit_id, to_node)
-      end)
-      {:noreply, assign(socket, graph: graph)}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-  def handle_info({:work_unit_finished, run_id, group_id, unit_id, status}, socket) do
-    if socket.assigns.run_id == run_id do
-      graph = update_parallel_group(socket.assigns.graph, group_id, fn group ->
-        case status do
-          :completed -> Orchestrator.ParallelGroup.complete_unit(group, unit_id)
-          :failed -> group  # Error info would be in a separate event or graph persistence
-        end
-      end)
-      {:noreply, assign(socket, graph: graph)}
-    else
-      {:noreply, socket}
-    end
-  end
-
-  @impl true
-  def handle_info({:parallel_group_finished, run_id, _group_id, _stats}, socket) do
-    if socket.assigns.run_id == run_id do
-      # Refresh graph from persistence to get final state
-      case GraphPersistence.load(socket.assigns.project_path, run_id) do
-        {:ok, graph} ->
-          {:noreply, assign(socket, graph: graph)}
-
-        {:error, _} ->
-          {:noreply, socket}
-      end
-    else
-      {:noreply, socket}
-    end
-  end
-
   @impl true
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  # Private helpers
+
+  defp reload_units(socket, run_id) do
+    case TreePersistence.load(socket.assigns.project_path, run_id) do
+      {:ok, units} ->
+        {:noreply,
+         socket
+         |> assign(:units, units)
+         |> assign(:run_status, compute_run_status(units))}
+
+      {:error, _} ->
+        {:noreply, socket}
+    end
+  end
+
+  defp compute_run_status(units) do
+    stats = Orchestrator.WorkTree.stats(units)
+
+    cond do
+      stats.running > 0 -> :running
+      stats.failed > 0 -> :failed
+      stats.pending > 0 -> :pending
+      stats.completed == stats.total -> :completed
+      true -> :pending
+    end
+  end
+
+  defp load_run_metadata(project_path, run_id) do
+    path = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "metadata.json"])
+
+    case File.read(path) do
+      {:ok, content} ->
+        case Jason.decode(content) do
+          {:ok, data} ->
+            %{
+              template_source: data["template_source"],
+              commit_sha: data["commit_sha"]
+            }
+
+          {:error, _} ->
+            %{}
+        end
+
+      {:error, _} ->
+        %{}
+    end
+  end
 
   # Update thinking indicator based on sandbox output
   defp update_thinking_status(%{"type" => "assistant", "message" => %{"content" => content}})
@@ -822,30 +819,15 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
     Map.get(socket.assigns.node_agents, node_id)
   end
 
-  # Get design doc from ExecutionGraph
-  defp get_design_doc(%Orchestrator.ExecutionGraph{template_source: source}), do: source
-  defp get_design_doc(_), do: nil
-
-  defp get_node_status(nil, _node_id), do: nil
-
-  defp get_node_status(%Orchestrator.ExecutionGraph{nodes: nodes}, node_id) do
-    # Find the node by node_type (template node ID)
-    case Enum.find(nodes, fn {_exec_id, node} -> node.node_type == node_id end) do
-      {_exec_id, node} -> node.status
+  defp get_node_status(assigns, node_id) when is_binary(node_id) do
+    case Map.get(assigns.units, node_id) do
+      %{status: status} -> status
       nil -> :pending
     end
   end
 
+  defp get_node_status(_assigns, _node_id), do: nil
+
   defp short_id("run-" <> rest), do: "run-#{String.slice(rest, 0, 8)}"
   defp short_id(id), do: id
-
-  # Updates a parallel group in the graph using the given function
-  defp update_parallel_group(%Orchestrator.ExecutionGraph{parallel_groups: groups} = graph, group_id, fun) do
-    case Map.get(groups, group_id) do
-      nil -> graph
-      group -> %{graph | parallel_groups: Map.put(groups, group_id, fun.(group))}
-    end
-  end
-
-  defp update_parallel_group(nil, _group_id, _fun), do: nil
 end

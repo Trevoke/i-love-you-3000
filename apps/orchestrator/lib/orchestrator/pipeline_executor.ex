@@ -282,6 +282,13 @@ defmodule Orchestrator.PipelineExecutor do
     File.mkdir_p!(runs_dir)
     :ok = TreePersistence.save(project_path, run_id, units)
 
+    # Save run metadata
+    TreePersistence.save_metadata(project_path, run_id, %{
+      "template_source" => design_doc,
+      "commit_sha" => get_commit_sha(project_path),
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
+
     # Register with PipelineRegistry for lookup by run_id
     Registry.register(Orchestrator.PipelineRegistry, run_id, %{
       project_path: project_path,
@@ -655,7 +662,7 @@ defmodule Orchestrator.PipelineExecutor do
     {:noreply, new_state}
   end
 
-  defp get_head_sha(project_path) do
+  defp get_commit_sha(project_path) do
     case System.cmd("git", ["rev-parse", "HEAD"], cd: project_path, stderr_to_stdout: true) do
       {sha, 0} -> String.trim(sha)
       _ -> nil

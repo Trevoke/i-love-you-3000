@@ -5,8 +5,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   """
   use OrchestratorWebWeb, :live_view
 
-  alias Orchestrator.ExecutionGraph
-  alias Orchestrator.ExecutionGraph.Persistence, as: GraphPersistence
+  alias Orchestrator.WorkTree.Persistence, as: TreePersistence
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
@@ -124,7 +123,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       href={"/projects/#{@project_name}/runs/#{@run.id}"}
       class="flex items-center gap-4 py-2 hover:bg-gray-700/50 px-2 rounded"
     >
-      <span class={["w-2 h-2 rounded-full", status_color(@run)]}></span>
+      <span class={["w-2 h-2 rounded-full", status_color(@run.status)]}></span>
       <span class="font-mono text-sm text-gray-300">{short_id(@run.id)}</span>
       <span class="font-mono text-xs text-gray-500">{short_sha(@run.commit_sha)}</span>
       <span class="text-sm text-gray-400">{relative_time(@run.started_at)}</span>
@@ -182,8 +181,8 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       end
 
       # Load design docs and runs
-      design_docs = GraphPersistence.list_available_designs(project_path)
-      runs = GraphPersistence.list_runs(project_path)
+      design_docs = TreePersistence.list_available_designs(project_path)
+      runs = TreePersistence.list_runs(project_path)
 
       # Sort docs by activity and compute auto-expanded sections
       design_docs = sort_docs_by_activity(design_docs, runs)
@@ -201,7 +200,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   @impl true
   def handle_info({:pipeline_event, _run_id, _event}, socket) do
     # Reload runs when pipeline events occur
-    runs = GraphPersistence.list_runs(socket.assigns.project_path)
+    runs = TreePersistence.list_runs(socket.assigns.project_path)
     {:noreply, assign(socket, :runs, runs)}
   end
 
@@ -238,28 +237,21 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     end
   end
 
-  defp status_color(run) do
-    case ExecutionGraph.status(run) do
-      :completed -> "bg-green-500"
-      :running -> "bg-blue-500"
-      :failed -> "bg-red-500"
-      :rebuilding -> "bg-yellow-500"
-      :pending -> "bg-gray-500"
-    end
-  end
+  defp status_color(:completed), do: "bg-green-500"
+  defp status_color(:running), do: "bg-blue-500"
+  defp status_color(:failed), do: "bg-red-500"
+  defp status_color(:rebuilding), do: "bg-yellow-500"
+  defp status_color(:pending), do: "bg-gray-500"
+  defp status_color(_), do: "bg-gray-500"
 
   defp progress_text(run) do
-    status = ExecutionGraph.status(run)
-    nodes = Map.values(run.nodes)
-    total = length(nodes)
-    completed = Enum.count(nodes, fn n -> n.status == :completed end)
-
-    case status do
-      :running -> "Running #{completed}/#{total}"
+    case run.status do
+      :running -> "Running #{run.stats.completed}/#{run.stats.total}"
       :completed -> "Completed"
       :failed -> "Failed"
-      :rebuilding -> "Rebuilding #{completed}/#{total}"
+      :rebuilding -> "Rebuilding #{run.stats.completed}/#{run.stats.total}"
       :pending -> "Pending"
+      _ -> "Unknown"
     end
   end
 
@@ -273,7 +265,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
 
       Enum.any?(doc_runs, fn run ->
         # Running pipeline
-        ExecutionGraph.status(run) == :running ||
+        run.status == :running ||
           # Recent pipeline (started within 24h)
           (run.started_at && DateTime.compare(run.started_at, twenty_four_hours_ago) == :gt)
       end)
@@ -285,7 +277,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     Enum.sort_by(docs, fn doc ->
       doc_runs = Enum.filter(runs, &(&1.template_source == doc))
 
-      has_running = Enum.any?(doc_runs, &(ExecutionGraph.status(&1) == :running))
+      has_running = Enum.any?(doc_runs, &(&1.status == :running))
 
       latest_start =
         doc_runs

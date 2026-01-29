@@ -1,7 +1,7 @@
 defmodule OrchestratorWebWeb.Components.PipelineStarter do
   use OrchestratorWebWeb, :live_component
 
-  alias Orchestrator.{ExecutionGraph.Persistence, ProjectSettings}
+  alias Orchestrator.{WorkTree.Persistence, ProjectSettings}
 
   @impl true
   def mount(socket) do
