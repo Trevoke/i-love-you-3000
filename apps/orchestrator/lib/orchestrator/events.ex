@@ -1,27 +1,37 @@
 defmodule Orchestrator.Events do
   @moduledoc """
-  Event factory for pipeline and parallel group events.
+  Event factory for pipeline events.
 
   These events are broadcast via PubSub and consumed by LiveView for UI updates.
   """
 
-  @doc "Unit started execution at a node"
-  def work_unit_started(run_id, group_id, unit_id, node_id, container_id) do
-    {:work_unit_started, run_id, group_id, unit_id, node_id, container_id}
+  @doc "A work unit started execution"
+  def work_unit_started(run_id, unit_id, container_id) do
+    {:work_unit_started, run_id, unit_id, container_id}
   end
 
-  @doc "Unit advanced from one node to next"
-  def work_unit_advanced(run_id, group_id, unit_id, from_node, to_node) do
-    {:work_unit_advanced, run_id, group_id, unit_id, from_node, to_node}
+  @doc "A work unit completed"
+  def work_unit_completed(run_id, unit_id) do
+    {:work_unit_completed, run_id, unit_id}
   end
 
-  @doc "Unit finished (completed or failed)"
-  def work_unit_finished(run_id, group_id, unit_id, status) do
-    {:work_unit_finished, run_id, group_id, unit_id, status}
+  @doc "A work unit failed"
+  def work_unit_failed(run_id, unit_id, error) do
+    {:work_unit_failed, run_id, unit_id, error}
   end
 
-  @doc "Parallel group finished processing all units"
-  def parallel_group_finished(run_id, group_id, stats) do
-    {:parallel_group_finished, run_id, group_id, stats}
+  @doc "A parent grouping completed (all children terminal)"
+  def grouping_complete(run_id, parent_id) do
+    {:grouping_complete, run_id, parent_id}
+  end
+
+  @doc "New work units were added to the tree"
+  def units_added(run_id, unit_ids) do
+    {:units_added, run_id, unit_ids}
+  end
+
+  @doc "Pipeline run completed (root grouping done)"
+  def run_complete(run_id, stats) do
+    {:run_complete, run_id, stats}
   end
 end
