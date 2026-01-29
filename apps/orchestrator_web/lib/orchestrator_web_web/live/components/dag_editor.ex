@@ -210,6 +210,12 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
     {:noreply, assign(socket, dag: dag, items: items)}
   end
 
+  @impl true
+  def handle_event("close", _params, socket) do
+    send(self(), :close_dag_editor)
+    {:noreply, socket}
+  end
+
   # Process reorder IDs to extract node order and fan marker assignments
   # Returns {node_ids, fan_out_nodes, fan_in_nodes}
   defp process_reorder_ids(ids) do
@@ -233,12 +239,6 @@ defmodule OrchestratorWebWeb.Components.DAGEditor do
       end)
 
     {node_ids, fan_outs, fan_ins}
-  end
-
-  @impl true
-  def handle_event("close", _params, socket) do
-    send(self(), :close_dag_editor)
-    {:noreply, socket}
   end
 
   defp add_edge_to_end(dag, new_id) do

@@ -202,21 +202,6 @@ defmodule Orchestrator.SandboxSupervisor do
     end
   end
 
-  # Find the most recent lead container with a session_id for the given project
-  defp find_existing_lead_session(state, project_id) do
-    state.containers
-    |> Map.values()
-    |> Enum.filter(fn c ->
-      c.type == :lead and c.project_id == project_id and c.session_id != nil
-    end)
-    |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
-    |> List.first()
-    |> case do
-      nil -> nil
-      container -> container.session_id
-    end
-  end
-
   @impl true
   def handle_call({:spawn_image_builder, opts}, _from, state) do
     container =
@@ -356,6 +341,21 @@ defmodule Orchestrator.SandboxSupervisor do
           {:error, reason} ->
             {:reply, {:error, reason}, state}
         end
+    end
+  end
+
+  # Find the most recent lead container with a session_id for the given project
+  defp find_existing_lead_session(state, project_id) do
+    state.containers
+    |> Map.values()
+    |> Enum.filter(fn c ->
+      c.type == :lead and c.project_id == project_id and c.session_id != nil
+    end)
+    |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
+    |> List.first()
+    |> case do
+      nil -> nil
+      container -> container.session_id
     end
   end
 
