@@ -12,7 +12,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
   """
   use ExUnit.Case, async: false
 
-  alias Orchestrator.{PipelineExecutor, WorkUnit}
+  alias Orchestrator.PipelineExecutor
   alias Orchestrator.DAG
 
   @moduletag :integration
@@ -220,195 +220,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       GenServer.stop(pid)
     end
 
-    test "full state machine flow: running -> rebuilding -> running (via test helpers)", ctx do
-      %{project_path: project_path} = ctx
-
-      # Build work units for a recovery scenario
-      failed_unit = %WorkUnit{
-        id: "step-1",
-        title: "Step 1",
-        type: :implement,
-        status: :failed,
-        blocked_by: [],
-        data: %{agent_config: "test-agent"},
-        error: "missing_tool: curl"
-      }
-
-      image_builder_unit = %WorkUnit{
-        id: "image-builder-step-1",
-        title: "Rebuild image for step-1",
-        type: :implement,
-        status: :pending,
-        blocked_by: ["step-1"],
-        data: %{agent_config: "image-builder"}
-      }
-
-      retry_unit = %WorkUnit{
-        id: "retry-step-1",
-        title: "Retry step-1",
-        type: :implement,
-        status: :pending,
-        blocked_by: ["image-builder-step-1"],
-        data: %{agent_config: "test-agent"}
-      }
-
-      units = %{
-        "step-1" => failed_unit,
-        "image-builder-step-1" => image_builder_unit,
-        "retry-step-1" => retry_unit
-      }
-
-      # Create a completed task to simulate rebuild
-      task = Task.async(fn -> :ok end)
-      Task.await(task)
-
-      state = %PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "integration-test-run",
-        units: units,
-        active: %{},
-        outputs: %{},
-        status: :rebuilding,
-        pubsub: nil,
-        design_doc: "docs/plans/test-design.md",
-        max_agents: 3,
-        rebuild_task: task,
-        failed_node: "step-1"
-      }
-
-      # Simulate successful task completion
-      {:noreply, running_state} = PipelineExecutor.test_handle_task_result(
-        state,
-        task.ref,
-        :ok
-      )
-
-      # Verify state transitions back to running
-      assert running_state.status == :running
-      assert running_state.rebuild_task == nil
-      assert running_state.failed_node == nil
-
-      # Should receive :schedule_ready (work tree based recovery)
-      assert_receive :schedule_ready, 1000
-    end
-
-    test "successful rebuild triggers schedule_ready", ctx do
-      %{project_path: project_path} = ctx
-
-      # Build recovery work units
-      failed_unit = %WorkUnit{
-        id: "step-1",
-        title: "Step 1",
-        type: :implement,
-        status: :failed,
-        blocked_by: [],
-        data: %{agent_config: "test-agent"},
-        error: "missing_tool: curl"
-      }
-
-      image_builder_unit = %WorkUnit{
-        id: "image-builder-step-1",
-        title: "Rebuild image",
-        type: :implement,
-        status: :pending,
-        blocked_by: ["step-1"],
-        data: %{agent_config: "image-builder"}
-      }
-
-      retry_unit = %WorkUnit{
-        id: "retry-step-1",
-        title: "Retry step-1",
-        type: :implement,
-        status: :pending,
-        blocked_by: ["image-builder-step-1"],
-        data: %{agent_config: "test-agent"}
-      }
-
-      units = %{
-        "step-1" => failed_unit,
-        "image-builder-step-1" => image_builder_unit,
-        "retry-step-1" => retry_unit
-      }
-
-      # Create a completed task
-      task = Task.async(fn -> :ok end)
-      Task.await(task)
-
-      state = %PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "restart-test-run",
-        units: units,
-        active: %{},
-        outputs: %{},
-        status: :rebuilding,
-        pubsub: nil,
-        design_doc: "docs/plans/test-design.md",
-        max_agents: 3,
-        rebuild_task: task,
-        failed_node: "step-1"
-      }
-
-      # Simulate task completion
-      {:noreply, new_state} = PipelineExecutor.test_handle_task_result(state, task.ref, :ok)
-
-      assert new_state.status == :running
-      assert new_state.rebuild_task == nil
-      assert new_state.failed_node == nil
-
-      # Should receive :schedule_ready (work tree based recovery)
-      assert_receive :schedule_ready, 1000
-    end
-
-    test "failed rebuild transitions to :failed status", ctx do
-      %{project_path: project_path} = ctx
-
-      units = %{
-        "step-1" => %WorkUnit{
-          id: "step-1",
-          title: "Step 1",
-          type: :implement,
-          status: :failed,
-          blocked_by: [],
-          data: %{agent_config: "test-agent"},
-          error: "missing_tool: curl"
-        }
-      }
-
-      # Create a failed task
-      task = Task.async(fn -> {:error, {:max_retries_exceeded, "Docker build failed"}} end)
-      Task.await(task)
-
-      state = %PipelineExecutor{
-        project_path: project_path,
-        supervisor: self(),
-        run_id: "fail-test-run",
-        units: units,
-        active: %{},
-        outputs: %{},
-        status: :rebuilding,
-        pubsub: nil,
-        design_doc: "docs/plans/test-design.md",
-        max_agents: 3,
-        rebuild_task: task,
-        failed_node: "step-1"
-      }
-
-      # Simulate task completion with error
-      {:noreply, new_state} = PipelineExecutor.test_handle_task_result(
-        state,
-        task.ref,
-        {:error, {:max_retries_exceeded, "Docker build failed"}}
-      )
-
-      assert new_state.status == :failed
-      assert new_state.rebuild_task == nil
-      assert new_state.failed_node == nil
-
-      # Should NOT receive :schedule_ready
-      refute_receive :schedule_ready, 100
-    end
   end
 
   describe "edge cases" do
@@ -583,7 +394,6 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
       # Verify the unit is completed
       assert new_state.units["step-1"].status == :completed
-      assert new_state.rebuild_task == nil
 
       GenServer.stop(pid)
     end

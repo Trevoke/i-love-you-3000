@@ -97,8 +97,6 @@ defmodule Orchestrator.PipelineExecutorTest do
       units: %{},
       active: %{},
       outputs: %{},
-      rebuild_task: nil,
-      failed_node: nil,
       dag: nil
     }
 
@@ -206,20 +204,6 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       state = PipelineExecutor.get_state(pid)
       assert state.outputs == %{}
-    end
-  end
-
-  describe "rebuild state fields" do
-    test "initial state has nil rebuild_task and failed_node", %{project_path: project_path} do
-      {:ok, pid} =
-        PipelineExecutor.start_link(
-          project_path: project_path,
-          design_doc: "docs/plans/2026-01-19-test-design.md"
-        )
-
-      state = PipelineExecutor.get_state(pid)
-      assert state.rebuild_task == nil
-      assert state.failed_node == nil
     end
   end
 
@@ -414,40 +398,6 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     test "returns nil when output file doesn't exist", %{project_path: project_path, run_id: run_id} do
       assert nil == PipelineExecutor.check_for_missing_tool_on_failure(project_path, run_id, "nonexistent")
-    end
-  end
-
-  describe "start_image_rebuild/4" do
-    setup do
-      test_dir = Path.join(System.tmp_dir!(), "rebuild_#{System.unique_integer([:positive])}")
-      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
-      File.mkdir_p!(orchestrator_dir)
-      File.mkdir_p!(Path.join(test_dir, "docs/plans"))
-
-      # Create minimal files
-      File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
-      File.write!(Path.join(test_dir, "docs/plans/test.md"), "# Test")
-
-      on_exit(fn -> File.rm_rf!(test_dir) end)
-      %{project_path: test_dir}
-    end
-
-    test "transitions to :rebuilding state and spawns async task", %{project_path: project_path} do
-      state = build_state(%{
-        project_path: project_path,
-        outputs: %{}
-      })
-
-      {:noreply, new_state} =
-        PipelineExecutor.start_image_rebuild(state, "bd", "needs CLI", "step-1")
-
-      assert new_state.status == :rebuilding
-      assert new_state.failed_node == "step-1"
-      assert new_state.rebuild_task != nil
-      assert is_struct(new_state.rebuild_task, Task)
-
-      # Clean up the spawned task
-      Task.shutdown(new_state.rebuild_task, :brutal_kill)
     end
   end
 
@@ -788,52 +738,6 @@ defmodule Orchestrator.PipelineExecutorTest do
       {:noreply, new_state} = PipelineExecutor.handle_info(:schedule_ready, state)
 
       assert new_state.status == :failed
-    end
-  end
-
-  describe "rebuild task completion" do
-    test "successful rebuild transitions to :running and schedules ready", %{project_path: project_path} do
-      # Create a completed task
-      task = Task.async(fn -> :ok end)
-      Task.await(task)
-
-      state = build_state(%{
-        project_path: project_path,
-        status: :rebuilding,
-        rebuild_task: task,
-        failed_node: "step-1"
-      })
-
-      {:noreply, new_state} = PipelineExecutor.test_handle_task_result(state, task.ref, :ok)
-
-      assert new_state.status == :running
-      assert new_state.rebuild_task == nil
-      assert new_state.failed_node == nil
-
-      # Should have scheduled :schedule_ready
-      assert_receive :schedule_ready
-    end
-
-    test "failed rebuild transitions to :failed", %{project_path: project_path} do
-      task = Task.async(fn -> {:error, {:max_retries_exceeded, "build failed"}} end)
-      Task.await(task)
-
-      state = build_state(%{
-        project_path: project_path,
-        status: :rebuilding,
-        rebuild_task: task,
-        failed_node: "step-1"
-      })
-
-      {:noreply, new_state} =
-        PipelineExecutor.test_handle_task_result(
-          state,
-          task.ref,
-          {:error, {:max_retries_exceeded, "build failed"}}
-        )
-
-      assert new_state.status == :failed
-      assert new_state.rebuild_task == nil
     end
   end
 

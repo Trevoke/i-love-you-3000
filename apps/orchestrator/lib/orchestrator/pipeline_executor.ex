@@ -27,7 +27,7 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
-  alias Orchestrator.{Events, WorkUnit, WorkTree, WorkOutput, ProjectImageBuilder, SandboxSupervisor}
+  alias Orchestrator.{Events, WorkUnit, WorkTree, WorkOutput, SandboxSupervisor}
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
 
   defstruct [
@@ -37,8 +37,6 @@ defmodule Orchestrator.PipelineExecutor do
     :supervisor,
     :pubsub,
     :max_agents,
-    :rebuild_task,
-    :failed_node,
     :dag,
     status: :running,
     units: %{},           # %{id => WorkUnit}
@@ -126,44 +124,6 @@ defmodule Orchestrator.PipelineExecutor do
     File.write!(req_path, existing <> new_line)
 
     :rebuild_required
-  end
-
-  @doc """
-  Starts an async image rebuild task and transitions to :rebuilding state.
-
-  This spawns a Task that calls ProjectImageBuilder.build_with_retry and
-  stores the task reference in state so we can handle the result.
-
-  The failed_unit_id parameter identifies which unit failed.
-  """
-  @spec start_image_rebuild(%__MODULE__{}, String.t(), String.t(), String.t()) :: {:noreply, %__MODULE__{}}
-  def start_image_rebuild(state, tool, context, failed_unit_id) do
-    Logger.info("Starting image rebuild for missing tool: #{tool}")
-
-    # Broadcast state change
-    broadcast_state_change(state, {:rebuilding, tool, context})
-
-    # Spawn async task for image building
-    project_name = Path.basename(state.project_path)
-
-    task =
-      Task.async(fn ->
-        ProjectImageBuilder.build_with_retry(
-          state.supervisor,
-          state.project_path,
-          project_name,
-          max_retries: 3
-        )
-      end)
-
-    new_state = %{
-      state
-      | status: :rebuilding,
-        rebuild_task: task,
-        failed_node: failed_unit_id
-    }
-
-    {:noreply, new_state}
   end
 
   @doc """
@@ -466,8 +426,6 @@ defmodule Orchestrator.PipelineExecutor do
       units: state.units,
       active: state.active,
       outputs: state.outputs,
-      rebuild_task: state.rebuild_task,
-      failed_node: state.failed_node,
       dag: state.dag
     }
 
@@ -653,24 +611,6 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  # Handle Task completion for image rebuild
-  @impl true
-  def handle_info({ref, result}, %{rebuild_task: %Task{ref: task_ref}} = state)
-      when ref == task_ref do
-    # Demonitor and flush the DOWN message
-    Process.demonitor(ref, [:flush])
-
-    handle_rebuild_result(state, result)
-  end
-
-  # Handle Task crash for image rebuild
-  @impl true
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{rebuild_task: %Task{ref: task_ref}} = state)
-      when ref == task_ref do
-    Logger.error("Image rebuild task crashed: #{inspect(reason)}")
-    handle_rebuild_result(state, {:error, {:task_crashed, reason}})
-  end
-
   @impl true
   def handle_info(_msg, state) do
     {:noreply, state}
@@ -679,6 +619,14 @@ defmodule Orchestrator.PipelineExecutor do
   # Private functions
 
   defp spawn_unit(state, unit) do
+    if unit.data["agent_config"] == "image-builder" do
+      spawn_image_builder_unit(state, unit)
+    else
+      spawn_worker_unit(state, unit)
+    end
+  end
+
+  defp spawn_worker_unit(state, unit) do
     context = build_context_prompt(state, unit)
 
     case SandboxSupervisor.spawn_worker(
@@ -701,6 +649,33 @@ defmodule Orchestrator.PipelineExecutor do
 
       {:error, reason} ->
         Logger.error("Failed to spawn unit #{unit.id}: #{inspect(reason)}")
+        failed_unit = unit |> WorkUnit.start("spawn-failed") |> WorkUnit.fail(inspect(reason))
+        units = Map.put(state.units, unit.id, failed_unit)
+        broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit.id, inspect(reason)))
+        %{state | units: units}
+    end
+  end
+
+  defp spawn_image_builder_unit(state, unit) do
+    acceptance_criteria = unit.data["context"] || "Rebuild image for missing tool: #{unit.data["tool"]}"
+
+    case SandboxSupervisor.spawn_image_builder(
+      state.supervisor,
+      project_id: Path.basename(state.project_path),
+      codebase_path: state.project_path,
+      acceptance_criteria: acceptance_criteria,
+      env: []
+    ) do
+      {:ok, container} ->
+        started_unit = WorkUnit.start(unit, container.id)
+        units = Map.put(state.units, unit.id, started_unit)
+        active = Map.put(state.active, container.id, unit.id)
+        TreePersistence.save(state.project_path, state.run_id, units)
+        broadcast_state_change(state, Events.work_unit_started(state.run_id, unit.id, container.id))
+        %{state | units: units, active: active}
+
+      {:error, reason} ->
+        Logger.error("Failed to spawn image builder #{unit.id}: #{inspect(reason)}")
         failed_unit = unit |> WorkUnit.start("spawn-failed") |> WorkUnit.fail(inspect(reason))
         units = Map.put(state.units, unit.id, failed_unit)
         broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit.id, inspect(reason)))
@@ -858,41 +833,6 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
-  defp handle_rebuild_result(state, :ok) do
-    Logger.info("Image rebuild successful, resuming pipeline for failed unit: #{state.failed_node}")
-
-    # Broadcast state change
-    broadcast_state_change(state, :rebuild_complete)
-
-    # Clear rebuild state and resume
-    new_state = %{
-      state
-      | status: :running,
-        rebuild_task: nil,
-        failed_node: nil
-    }
-
-    # Schedule ready units (the retry unit should now be unblocked)
-    send(self(), :schedule_ready)
-
-    {:noreply, new_state}
-  end
-
-  defp handle_rebuild_result(state, {:error, reason}) do
-    Logger.error("Image rebuild failed: #{inspect(reason)}")
-
-    new_state = %{
-      state
-      | status: :failed,
-        rebuild_task: nil,
-        failed_node: nil
-    }
-
-    broadcast_state_change(state, {:rebuild_failed, reason})
-
-    {:noreply, new_state}
-  end
-
   defp get_commit_sha(project_path) do
     case System.cmd("git", ["rev-parse", "HEAD"], cd: project_path, stderr_to_stdout: true) do
       {sha, 0} -> String.trim(sha)
@@ -1008,10 +948,6 @@ defmodule Orchestrator.PipelineExecutor do
   # Test helpers - expose private functions for testing
   # Only available in test environment
   if Mix.env() == :test do
-    def test_handle_task_result(state, _ref, result) do
-      handle_rebuild_result(state, result)
-    end
-
     @doc """
     Test helper: Calls real unit completion handler.
     """
