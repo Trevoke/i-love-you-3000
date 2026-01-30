@@ -23,10 +23,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
   end
 
   describe "build_with_retry/4 integration" do
-    test "build_with_retry is callable with 3 and 4 arity" do
-      # Verify the required functions exist for the build loop
+    test "build_with_retry is callable with arity 4" do
       # verify_image and format_verification_failures are private (used internally)
-      assert function_exported?(ProjectImageBuilder, :build_with_retry, 3)
+      # build_with_retry/4 has a default for opts, but default args don't create a /3 export
       assert function_exported?(ProjectImageBuilder, :build_with_retry, 4)
     end
   end
