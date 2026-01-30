@@ -357,4 +357,59 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
       assert html =~ "Step 2"
     end
   end
+
+  describe "topological ordering" do
+    test "renders units in execution order, not alphabetical" do
+      # z-step has no deps (should be first), a-step depends on z-step (should be second)
+      units = %{
+        "z-step" => %WorkUnit{
+          id: "z-step",
+          title: "First Step",
+          type: :implement,
+          data: %{},
+          blocked_by: [],
+          status: :completed,
+          completed_at: DateTime.utc_now()
+        },
+        "a-step" => %WorkUnit{
+          id: "a-step",
+          title: "Second Step",
+          type: :implement,
+          data: %{},
+          blocked_by: ["z-step"],
+          status: :pending
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :pending
+      )
+
+      # z-step should appear before a-step in the HTML
+      z_pos = :binary.match(html, "First Step") |> elem(0)
+      a_pos = :binary.match(html, "Second Step") |> elem(0)
+      assert z_pos < a_pos, "Expected 'First Step' before 'Second Step' but got z_pos=#{z_pos}, a_pos=#{a_pos}"
+    end
+
+    test "children within a parent are sorted by execution order" do
+      units = %{
+        "parent" => %WorkUnit{id: "parent", title: "Group", type: :implement, data: %{}, status: :pending},
+        "z-child" => %WorkUnit{id: "z-child", title: "First Child", type: :implement, data: %{}, parent: "parent", blocked_by: ["source"], status: :pending},
+        "a-child" => %WorkUnit{id: "a-child", title: "Second Child", type: :implement, data: %{}, parent: "parent", blocked_by: ["z-child"], status: :pending},
+        "source" => %WorkUnit{id: "source", title: "Source", type: :implement, data: %{}, status: :completed, completed_at: DateTime.utc_now()}
+      }
+
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :pending
+      )
+
+      z_pos = :binary.match(html, "First Child") |> elem(0)
+      a_pos = :binary.match(html, "Second Child") |> elem(0)
+      assert z_pos < a_pos
+    end
+  end
 end

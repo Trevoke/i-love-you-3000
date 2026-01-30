@@ -98,7 +98,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
     # Start with root-level units (no parent)
     roots = Map.get(children_map, nil, [])
 
-    Enum.sort_by(roots, & &1.id)
+    topo_sort(roots)
     |> Enum.map(fn unit -> build_tree_node(unit, children_map) end)
   end
 
@@ -106,14 +106,82 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
     children = Map.get(children_map, unit.id, [])
 
     child_nodes =
-      children
-      |> Enum.sort_by(& &1.id)
+      topo_sort(children)
       |> Enum.map(fn child -> build_tree_node(child, children_map) end)
 
     %{unit: unit, children: child_nodes}
   end
 
-  # Recursive tree node component
+  # Topological sort using Kahn's algorithm
+  # Units with no (local) blocked_by come first
+  defp topo_sort([]), do: []
+
+  defp topo_sort(units_list) do
+    ids = MapSet.new(units_list, & &1.id)
+    unit_map = Map.new(units_list, &{&1.id, &1})
+
+    # In-degree: count of blocked_by refs within this subset
+    in_degree =
+      Map.new(units_list, fn u ->
+        deg = Enum.count(u.blocked_by, &(&1 in ids))
+        {u.id, deg}
+      end)
+
+    # Adjacency: if B blocked_by A, then A -> B
+    adjacency =
+      Enum.reduce(units_list, %{}, fn u, acc ->
+        Enum.reduce(u.blocked_by, acc, fn dep_id, acc2 ->
+          if dep_id in ids do
+            Map.update(acc2, dep_id, [u.id], &[u.id | &1])
+          else
+            acc2
+          end
+        end)
+      end)
+
+    do_topo_sort(in_degree, adjacency, unit_map, [])
+  end
+
+  defp do_topo_sort(in_degree, _adjacency, _unit_map, result)
+       when map_size(in_degree) == 0 do
+    result
+  end
+
+  defp do_topo_sort(in_degree, adjacency, unit_map, result) do
+    # Find nodes with in-degree 0
+    zeroes =
+      in_degree
+      |> Enum.filter(fn {_id, deg} -> deg == 0 end)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.sort()
+
+    if zeroes == [] do
+      # Remaining nodes have cycles - append them sorted by ID
+      remaining = Map.keys(in_degree) |> Enum.sort()
+      result ++ Enum.map(remaining, &Map.get(unit_map, &1))
+    else
+      new_result = result ++ Enum.map(zeroes, &Map.get(unit_map, &1))
+
+      # Remove zeroes and reduce in-degrees of neighbors
+      new_in_degree = Map.drop(in_degree, zeroes)
+
+      new_in_degree =
+        Enum.reduce(zeroes, new_in_degree, fn zero_id, acc ->
+          neighbors = Map.get(adjacency, zero_id, [])
+
+          Enum.reduce(neighbors, acc, fn n_id, acc2 ->
+            if Map.has_key?(acc2, n_id) do
+              Map.update!(acc2, n_id, &max(&1 - 1, 0))
+            else
+              acc2
+            end
+          end)
+        end)
+
+      do_topo_sort(new_in_degree, adjacency, unit_map, new_result)
+    end
+  end
+
   defp tree_node(assigns) do
     ~H"""
     <div style={"margin-left: #{@depth * 16}px"}>
