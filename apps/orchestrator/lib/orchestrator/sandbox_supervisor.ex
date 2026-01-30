@@ -732,6 +732,11 @@ defmodule Orchestrator.SandboxSupervisor do
   defp default_volumes do
     home = System.user_home!()
     claude_dir = Path.join(home, ".claude")
-    [{claude_dir, "/root/.claude"}]
+
+    if File.dir?(claude_dir) do
+      [{claude_dir, "/root/.claude"}]
+    else
+      []
+    end
   end
 end
