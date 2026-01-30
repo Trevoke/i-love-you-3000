@@ -833,6 +833,95 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
   end
 
+  describe "pipeline events with fan-out tree" do
+    test "units_added event renders new children after fan-out expansion", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      # Start with a simple tree (pre-expansion)
+      run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+      initial_units = %{
+        "create-beads" => %WorkUnit{
+          id: "create-beads", title: "Create Beads", type: :implement,
+          data: %{}, status: :completed, completed_at: DateTime.utc_now()
+        },
+        "worker" => %WorkUnit{
+          id: "worker", title: "Worker Group", type: :implement,
+          data: %{}, status: :pending, blocked_by: ["create-beads"]
+        },
+        "finish" => %WorkUnit{
+          id: "finish", title: "Finish", type: :complete,
+          data: %{}, status: :pending, blocked_by: ["worker"]
+        }
+      }
+
+      :ok = WorkTree.Persistence.save(project_path, run_id, initial_units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      html = render(view)
+
+      # Before expansion: no bead children visible
+      refute html =~ "Auth Worker"
+
+      # Simulate fan-out expansion: save expanded tree to disk
+      expanded_units = Map.merge(initial_units, %{
+        "bead-1-worker" => %WorkUnit{
+          id: "bead-1-worker", title: "Auth Worker", type: :implement,
+          parent: "worker", data: %{"bead_id" => "bead-1"},
+          status: :pending, blocked_by: ["create-beads"]
+        },
+        "bead-2-worker" => %WorkUnit{
+          id: "bead-2-worker", title: "API Worker", type: :implement,
+          parent: "worker", data: %{"bead_id" => "bead-2"},
+          status: :pending, blocked_by: ["create-beads"]
+        }
+      })
+
+      :ok = WorkTree.Persistence.save(project_path, run_id, expanded_units)
+
+      # Fire units_added event
+      send(view.pid, {:pipeline_event, run_id, {:units_added, run_id, ["bead-1-worker", "bead-2-worker"]}})
+      html = render(view)
+
+      # After event: bead children now visible
+      assert html =~ "Auth Worker"
+      assert html =~ "API Worker"
+    end
+
+    test "work_unit_completed event updates tree status display", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      run_id = create_fan_out_run(project_path)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      html = render(view)
+
+      # Initially shows running (bead-1-review is running)
+      assert html =~ "bg-blue"
+
+      # Simulate bead-1-review completing: update persisted tree
+      {:ok, units} = WorkTree.Persistence.load(project_path, run_id)
+      review = units["bead-1-review"]
+      updated_review = %{review | status: :completed, completed_at: DateTime.utc_now()}
+      updated_units = Map.put(units, "bead-1-review", updated_review)
+      :ok = WorkTree.Persistence.save(project_path, run_id, updated_units)
+
+      # Fire completion event
+      send(view.pid, {:pipeline_event, run_id, {:work_unit_completed, run_id, "bead-1-review"}})
+      html = render(view)
+
+      # Tree should still render (doesn't crash on reload with mixed types)
+      assert html =~ "Pipeline Progress"
+      assert html =~ "Auth Review"
+    end
+  end
+
   describe "retry_unit event" do
     @tag :retry_unit
     test "shows error flash when pipeline is not running", %{conn: conn, project_path: project_path} do
@@ -890,6 +979,102 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       # The unit should get selected (border-blue-500 class applied)
       assert html =~ "border-blue-500"
     end
+  end
+
+  describe "fan-out tree rendering" do
+    test "loads and renders fan-out tree with parent grouping and mixed child states", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      run_id = create_fan_out_run(project_path)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      html = render(view)
+
+      # Parent group renders with progress counter
+      assert html =~ "Worker Group"
+      assert html =~ "1/3"
+
+      # Children render with correct titles
+      assert html =~ "Auth Worker"
+      assert html =~ "Auth Review"
+      assert html =~ "API Worker"
+
+      # Status colors: completed=green, running=blue, failed=red
+      assert html =~ "bg-green"
+      assert html =~ "bg-blue"
+      assert html =~ "bg-red"
+
+      # Sequential units render
+      assert html =~ "Create Beads"
+      assert html =~ "Finish"
+    end
+
+    test "fan-out tree renders in topological order", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      run_id = create_fan_out_run(project_path)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      html = render(view)
+
+      # create-beads should appear before worker group, worker group before finish
+      create_pos = :binary.match(html, "Create Beads") |> elem(0)
+      worker_pos = :binary.match(html, "Worker Group") |> elem(0)
+      finish_pos = :binary.match(html, "Finish") |> elem(0)
+
+      assert create_pos < worker_pos,
+        "Expected 'Create Beads' before 'Worker Group'"
+      assert worker_pos < finish_pos,
+        "Expected 'Worker Group' before 'Finish'"
+    end
+  end
+
+  # Helper function to create a fan-out run
+  defp create_fan_out_run(project_path) do
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+    units = %{
+      "create-beads" => %WorkUnit{
+        id: "create-beads", title: "Create Beads", type: :implement,
+        data: %{}, status: :completed, completed_at: DateTime.utc_now()
+      },
+      "worker" => %WorkUnit{
+        id: "worker", title: "Worker Group", type: :implement,
+        data: %{}, status: :pending, blocked_by: ["create-beads"]
+      },
+      "bead-1-worker" => %WorkUnit{
+        id: "bead-1-worker", title: "Auth Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-1"},
+        status: :completed, blocked_by: ["create-beads"],
+        completed_at: DateTime.utc_now()
+      },
+      "bead-1-review" => %WorkUnit{
+        id: "bead-1-review", title: "Auth Review", type: :review,
+        parent: "worker", data: %{"bead_id" => "bead-1"},
+        status: :running, blocked_by: ["bead-1-worker"],
+        assigned_to: "agent-1", started_at: DateTime.utc_now()
+      },
+      "bead-2-worker" => %WorkUnit{
+        id: "bead-2-worker", title: "API Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-2"},
+        status: :failed, blocked_by: ["create-beads"],
+        error: "Agent crashed"
+      },
+      "finish" => %WorkUnit{
+        id: "finish", title: "Finish", type: :complete,
+        data: %{}, status: :pending, blocked_by: ["worker"]
+      }
+    }
+
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => "docs/plans/test-design.md",
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
+
+    run_id
   end
 
   # Helper function to create a run with a failed unit

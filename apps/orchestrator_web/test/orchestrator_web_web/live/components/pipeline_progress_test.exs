@@ -412,4 +412,153 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
       assert z_pos < a_pos
     end
   end
+
+  describe "realistic fan-out tree" do
+    setup do
+      %{units: fan_out_tree()}
+    end
+
+    test "renders full pipeline in topological order", %{units: units} do
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
+
+      # Root-level ordering: write-plan → create-beads → worker (parent) → finish
+      wp_pos = :binary.match(html, "Write Plan") |> elem(0)
+      cb_pos = :binary.match(html, "Create Beads") |> elem(0)
+      wg_pos = :binary.match(html, "Worker Group") |> elem(0)
+      fi_pos = :binary.match(html, "Finish Dev") |> elem(0)
+
+      assert wp_pos < cb_pos, "write-plan before create-beads"
+      assert cb_pos < wg_pos, "create-beads before worker group"
+      assert wg_pos < fi_pos, "worker group before finish"
+    end
+
+    test "parent group shows progress counter", %{units: units} do
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
+
+      # 3 of 5 children terminal (2 completed + 1 failed)
+      assert html =~ "3/5"
+    end
+
+    test "parent shows blue when any child is running", %{units: units} do
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
+
+      # Parent should have blue indicator (child is running)
+      assert html =~ "Worker Group"
+      assert html =~ "bg-blue"
+    end
+
+    test "parent shows red when all children terminal and any failed" do
+      units = %{
+        "parent" => %WorkUnit{
+          id: "parent", title: "Parent", type: :implement, data: %{},
+          status: :failed, error: "children failed"
+        },
+        "child-1" => %WorkUnit{
+          id: "child-1", title: "OK Child", type: :implement,
+          parent: "parent", data: %{}, status: :completed,
+          completed_at: DateTime.utc_now()
+        },
+        "child-2" => %WorkUnit{
+          id: "child-2", title: "Bad Child", type: :implement,
+          parent: "parent", data: %{}, status: :failed,
+          error: "crash"
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :failed
+      )
+
+      assert html =~ "Parent"
+      assert html =~ "bg-red"
+    end
+
+    test "children render inside parent group", %{units: units} do
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
+
+      # All bead children should render
+      assert html =~ "Auth Worker"
+      assert html =~ "Auth Review"
+      assert html =~ "API Worker"
+      assert html =~ "DB Worker"
+      assert html =~ "UI Worker"
+    end
+  end
+
+  # Builds a realistic fan-out tree:
+  # write-plan → create-beads → [worker parent with 5 bead children] → finish
+  defp fan_out_tree do
+    %{
+      "write-plan" => %WorkUnit{
+        id: "write-plan", title: "Write Plan", type: :implement,
+        data: %{}, status: :completed, blocked_by: [],
+        completed_at: DateTime.utc_now()
+      },
+      "create-beads" => %WorkUnit{
+        id: "create-beads", title: "Create Beads", type: :implement,
+        data: %{}, status: :completed, blocked_by: ["write-plan"],
+        completed_at: DateTime.utc_now()
+      },
+      "worker" => %WorkUnit{
+        id: "worker", title: "Worker Group", type: :implement,
+        data: %{}, status: :pending, blocked_by: ["create-beads"]
+      },
+      # Bead 1: completed
+      "bead-1-worker" => %WorkUnit{
+        id: "bead-1-worker", title: "Auth Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-1"},
+        status: :completed, blocked_by: ["create-beads"],
+        completed_at: DateTime.utc_now()
+      },
+      "bead-1-review" => %WorkUnit{
+        id: "bead-1-review", title: "Auth Review", type: :review,
+        parent: "worker", data: %{"bead_id" => "bead-1"},
+        status: :running, blocked_by: ["bead-1-worker"],
+        assigned_to: "agent-1", started_at: DateTime.utc_now()
+      },
+      # Bead 2: completed
+      "bead-2-worker" => %WorkUnit{
+        id: "bead-2-worker", title: "API Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-2"},
+        status: :completed, blocked_by: ["create-beads"],
+        completed_at: DateTime.utc_now()
+      },
+      # Bead 3: failed
+      "bead-3-worker" => %WorkUnit{
+        id: "bead-3-worker", title: "DB Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-3"},
+        status: :failed, blocked_by: ["create-beads"],
+        error: "Agent crashed"
+      },
+      # Bead 4: pending
+      "bead-4-worker" => %WorkUnit{
+        id: "bead-4-worker", title: "UI Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-4"},
+        status: :pending, blocked_by: ["create-beads"]
+      },
+      # Finish
+      "finish" => %WorkUnit{
+        id: "finish", title: "Finish Dev", type: :complete,
+        data: %{}, status: :pending, blocked_by: ["worker"]
+      }
+    }
+  end
 end

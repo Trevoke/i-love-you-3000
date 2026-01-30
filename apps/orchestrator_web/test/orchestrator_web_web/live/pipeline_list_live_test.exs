@@ -163,6 +163,73 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     end
   end
 
+  describe "loading fan-out tree data" do
+    test "page loads without crash when run contains fan-out tree with various unit types", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      File.write!(Path.join(project_path, "docs/plans/fanout-design.md"), "# Fan-out")
+
+      run = create_fan_out_run(project_path, "docs/plans/fanout-design.md")
+
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      html = render(view)
+
+      # Page loads without crash and shows the run
+      assert html =~ short_id(run.id)
+      # Should show mixed status (has running children)
+      assert html =~ "Running"
+    end
+
+    test "page loads with multiple unit types in persisted tree", %{
+      conn: conn,
+      project_path: project_path
+    } do
+      File.write!(Path.join(project_path, "docs/plans/types-design.md"), "# Types")
+
+      run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+      units = %{
+        "research-step" => %WorkUnit{
+          id: "research-step", title: "Research", type: :research,
+          data: %{}, status: :completed, completed_at: DateTime.utc_now()
+        },
+        "implement-step" => %WorkUnit{
+          id: "implement-step", title: "Implement", type: :implement,
+          data: %{}, status: :completed, blocked_by: ["research-step"],
+          completed_at: DateTime.utc_now()
+        },
+        "review-step" => %WorkUnit{
+          id: "review-step", title: "Review", type: :review,
+          data: %{}, status: :completed, blocked_by: ["implement-step"],
+          completed_at: DateTime.utc_now()
+        },
+        "assess-step" => %WorkUnit{
+          id: "assess-step", title: "Assess", type: :assess,
+          data: %{}, status: :completed, blocked_by: ["review-step"],
+          completed_at: DateTime.utc_now()
+        },
+        "complete-step" => %WorkUnit{
+          id: "complete-step", title: "Complete", type: :complete,
+          data: %{}, status: :completed, blocked_by: ["assess-step"],
+          completed_at: DateTime.utc_now()
+        }
+      }
+
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/types-design.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      html = render(view)
+
+      assert html =~ short_id(run_id)
+      assert html =~ "Completed"
+    end
+  end
+
   # Helper functions
 
   defp create_run(project_path, template_source, status) do
@@ -209,6 +276,51 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       started_at: started_at,
       status: status
     }
+  end
+
+  defp create_fan_out_run(project_path, template_source) do
+    run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
+
+    units = %{
+      "create-beads" => %WorkUnit{
+        id: "create-beads", title: "Create Beads", type: :implement,
+        data: %{}, status: :completed, completed_at: DateTime.utc_now()
+      },
+      "worker" => %WorkUnit{
+        id: "worker", title: "Worker Group", type: :implement,
+        data: %{}, status: :pending, blocked_by: ["create-beads"]
+      },
+      "bead-1-worker" => %WorkUnit{
+        id: "bead-1-worker", title: "Auth Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-1"},
+        status: :completed, blocked_by: ["create-beads"],
+        completed_at: DateTime.utc_now()
+      },
+      "bead-1-review" => %WorkUnit{
+        id: "bead-1-review", title: "Auth Review", type: :review,
+        parent: "worker", data: %{"bead_id" => "bead-1"},
+        status: :running, blocked_by: ["bead-1-worker"],
+        assigned_to: "agent-1", started_at: DateTime.utc_now()
+      },
+      "bead-2-worker" => %WorkUnit{
+        id: "bead-2-worker", title: "API Worker", type: :implement,
+        parent: "worker", data: %{"bead_id" => "bead-2"},
+        status: :failed, blocked_by: ["create-beads"],
+        error: "missing_tool"
+      },
+      "finish" => %WorkUnit{
+        id: "finish", title: "Finish", type: :complete,
+        data: %{}, status: :pending, blocked_by: ["worker"]
+      }
+    }
+
+    :ok = WorkTree.Persistence.save(project_path, run_id, units)
+    :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+      "template_source" => template_source,
+      "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+    })
+
+    %{id: run_id, template_source: template_source}
   end
 
   defp short_id("run-" <> rest), do: "run-#{String.slice(rest, 0, 8)}"
