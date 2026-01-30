@@ -5,7 +5,9 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   """
   use OrchestratorWebWeb, :live_view
 
+  alias Orchestrator.Store
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
+  alias OrchestratorWebWeb.Components.ChatPanel
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
@@ -14,6 +16,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     # Subscribe to events immediately (before loading data)
     if connected?(socket) do
       Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "pipeline:#{project_name}")
+      Phoenix.PubSub.subscribe(OrchestratorWeb.PubSub, "sandbox:#{project_name}")
       # Trigger async data load
       send(self(), {:load_data, project_path})
     end
@@ -25,7 +28,10 @@ defmodule OrchestratorWebWeb.PipelineListLive do
      |> assign(:project_path, project_path)
      |> assign(:design_docs, [])
      |> assign(:runs, [])
-     |> assign(:expanded, MapSet.new())}
+     |> assign(:expanded, MapSet.new())
+     |> assign(:chat_open, false)
+     |> assign(:lead_container_id, nil)
+     |> assign(:lead_container, nil)}
   end
 
   defp get_project_path(name) do
@@ -51,6 +57,20 @@ defmodule OrchestratorWebWeb.PipelineListLive do
           >
             Settings
           </a>
+          <button
+            :if={@lead_container_id != nil or @lead_container != nil}
+            phx-click="reset_lead"
+            data-confirm="Reset the lead agent? This will stop the current session and clear conversation history."
+            class="px-4 py-2 text-sm rounded-lg bg-red-600 hover:bg-red-700 text-white"
+          >
+            Reset Lead
+          </button>
+          <button
+            phx-click="toggle_chat"
+            class="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+          >
+            Chat
+          </button>
         </div>
       </header>
 
@@ -113,6 +133,16 @@ defmodule OrchestratorWebWeb.PipelineListLive do
           </div>
         </div>
       </main>
+
+      <%!-- Chat slide-out panel --%>
+      <.live_component
+        module={ChatPanel}
+        id="chat-panel"
+        project_name={@project_name}
+        lead_container={@lead_container}
+        lead_active={@lead_container_id != nil}
+        visible={@chat_open}
+      />
     </div>
     """
   end
@@ -144,6 +174,38 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       end
 
     {:noreply, assign(socket, :expanded, expanded)}
+  end
+
+  @impl true
+  def handle_event("toggle_chat", _params, socket) do
+    {:noreply, assign(socket, :chat_open, !socket.assigns.chat_open)}
+  end
+
+  @impl true
+  def handle_event("reset_lead", _params, socket) do
+    project_path = socket.assigns.project_path
+
+    if socket.assigns.lead_container_id do
+      Orchestrator.SandboxSupervisor.stop_container(
+        Orchestrator.SandboxSupervisor,
+        socket.assigns.lead_container_id
+      )
+    end
+
+    if socket.assigns.lead_container do
+      Store.delete_container(project_path, socket.assigns.lead_container.id)
+    end
+
+    socket =
+      socket
+      |> assign(:lead_container_id, nil)
+      |> assign(:lead_container, nil)
+
+    if socket.assigns.chat_open do
+      send_update(ChatPanel, id: "chat-panel", reset: true)
+    end
+
+    {:noreply, put_flash(socket, :info, "Lead agent reset successfully")}
   end
 
   @impl true
@@ -184,6 +246,13 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       design_docs = TreePersistence.list_available_designs(project_path)
       runs = TreePersistence.list_runs(project_path)
 
+      # Load persisted lead container
+      lead_container =
+        Store.load_containers(project_path)
+        |> Enum.filter(&(&1.type == :lead))
+        |> Enum.sort_by(& &1.started_at, {:desc, DateTime})
+        |> List.first()
+
       # Sort docs by activity and compute auto-expanded sections
       design_docs = sort_docs_by_activity(design_docs, runs)
       expanded = compute_auto_expanded(design_docs, runs)
@@ -193,7 +262,8 @@ defmodule OrchestratorWebWeb.PipelineListLive do
        |> assign(:loading, false)
        |> assign(:design_docs, design_docs)
        |> assign(:runs, runs)
-       |> assign(:expanded, expanded)}
+       |> assign(:expanded, expanded)
+       |> assign(:lead_container, lead_container)}
     end
   end
 
@@ -202,6 +272,115 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     # Reload runs when pipeline events occur
     runs = TreePersistence.list_runs(socket.assigns.project_path)
     {:noreply, assign(socket, :runs, runs)}
+  end
+
+  @impl true
+  def handle_info({:send_chat, message}, socket) do
+    project_name = socket.assigns.project_name
+    project_path = socket.assigns.project_path
+
+    socket =
+      case socket.assigns.lead_container_id do
+        nil ->
+          case Orchestrator.SandboxSupervisor.spawn_lead(
+                 Orchestrator.SandboxSupervisor,
+                 project_id: project_name,
+                 codebase_path: project_path,
+                 initial_message: message,
+                 agent_config: "lead-default",
+                 env: []
+               ) do
+            {:ok, container} ->
+              assign(socket, :lead_container_id, container.id)
+
+            {:error, _reason} ->
+              put_flash(socket, :error, "Failed to spawn lead agent")
+          end
+
+        container_id ->
+          case Orchestrator.SandboxSupervisor.send_to_lead(
+                 Orchestrator.SandboxSupervisor,
+                 container_id,
+                 message
+               ) do
+            :ok ->
+              socket
+
+            {:error, :not_found} ->
+              case Orchestrator.SandboxSupervisor.spawn_lead(
+                     Orchestrator.SandboxSupervisor,
+                     project_id: project_name,
+                     codebase_path: project_path,
+                     initial_message: message,
+                     agent_config: "lead-default",
+                     env: []
+                   ) do
+                {:ok, container} ->
+                  assign(socket, :lead_container_id, container.id)
+
+                {:error, _} ->
+                  put_flash(socket, :error, "Failed to spawn lead agent")
+              end
+          end
+      end
+
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info(:close_chat, socket) do
+    {:noreply, assign(socket, :chat_open, false)}
+  end
+
+  @impl true
+  def handle_info({:revive_lead, session_id}, socket) do
+    project_name = socket.assigns.project_name
+    project_path = socket.assigns.project_path
+
+    case Orchestrator.SandboxSupervisor.spawn_lead(
+           Orchestrator.SandboxSupervisor,
+           project_id: project_name,
+           codebase_path: project_path,
+           initial_message: "Continue from where we left off.",
+           resume_session: session_id,
+           agent_config: "lead-default",
+           env: []
+         ) do
+      {:ok, container} ->
+        {:noreply, assign(socket, :lead_container_id, container.id)}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to revive lead agent")}
+    end
+  end
+
+  @impl true
+  def handle_info({:sandbox_output, _container_id, output}, socket) do
+    if socket.assigns.chat_open do
+      update_thinking_status(output)
+
+      case extract_chat_message(output) do
+        {:ok, content} ->
+          send_update(ChatPanel, id: "chat-panel", new_message: %{role: :lead, content: content})
+
+        :skip ->
+          :ok
+      end
+    end
+
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info({:agent_stopped, container_id}, socket) do
+    socket =
+      if socket.assigns.lead_container_id == container_id do
+        assign(socket, :lead_container_id, nil)
+      else
+        socket
+      end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -272,6 +451,43 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     end)
     |> MapSet.new()
   end
+
+  defp update_thinking_status(%{"type" => "assistant", "message" => %{"content" => content}})
+       when is_list(content) do
+    tool_use = Enum.find(content, &(&1["type"] == "tool_use"))
+
+    if tool_use do
+      tool_name = tool_use["name"] || "tool"
+      send_update(ChatPanel, id: "chat-panel", thinking: "Using #{tool_name}...")
+    else
+      :ok
+    end
+  end
+
+  defp update_thinking_status(%{"type" => "result"}) do
+    send_update(ChatPanel, id: "chat-panel", thinking: nil)
+  end
+
+  defp update_thinking_status(_output), do: :ok
+
+  defp extract_chat_message(%{"type" => "assistant", "message" => msg}) do
+    content = msg["content"] || []
+
+    text =
+      content
+      |> Enum.filter(&(&1["type"] == "text"))
+      |> Enum.map(& &1["text"])
+      |> Enum.join("")
+      |> String.trim()
+
+    if String.length(text) > 10 do
+      {:ok, text}
+    else
+      :skip
+    end
+  end
+
+  defp extract_chat_message(_), do: :skip
 
   defp sort_docs_by_activity(docs, runs) do
     Enum.sort_by(docs, fn doc ->
