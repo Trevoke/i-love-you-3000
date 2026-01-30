@@ -718,14 +718,40 @@ defmodule Orchestrator.PipelineExecutor do
         TreePersistence.save(state.project_path, state.run_id, units)
         broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit_id, "missing_tool: #{tool}"))
 
-        # Update requirements.txt and trigger rebuild
+        # Update requirements.txt
         handle_missing_tool(%{project_path: state.project_path}, missing_info)
-        start_image_rebuild(
-          %{state | units: units, active: active, outputs: outputs},
-          tool,
-          context,
-          unit_id
-        )
+
+        # Create image-builder and retry tree units instead of async Task
+        builder_id = "image-builder-#{unit_id}"
+        builder_unit = WorkUnit.new(%{
+          id: builder_id,
+          title: "Rebuild image for #{unit_id}",
+          type: :implement,
+          blocked_by: [],
+          data: %{
+            "agent_config" => "image-builder",
+            "tool" => tool,
+            "context" => context,
+            "rebuild_for" => unit_id
+          }
+        })
+
+        retry_id = "retry-#{unit_id}"
+        retry_unit = WorkUnit.new(%{
+          id: retry_id,
+          title: "Retry #{unit.title || unit_id}",
+          type: unit.type,
+          blocked_by: [builder_id],
+          data: unit.data
+        })
+
+        units = Map.merge(units, %{builder_id => builder_unit, retry_id => retry_unit})
+        TreePersistence.save(state.project_path, state.run_id, units)
+        broadcast_state_change(state, Events.units_added(state.run_id, [builder_id, retry_id]))
+
+        new_state = %{state | units: units, active: active, outputs: outputs}
+        send(self(), :schedule_ready)
+        {:noreply, new_state}
 
       nil ->
         # No missing tool - process normally

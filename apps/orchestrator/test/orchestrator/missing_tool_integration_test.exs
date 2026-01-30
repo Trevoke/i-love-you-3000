@@ -517,15 +517,24 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       # Wait for the GenServer to process the message
       Process.sleep(100)
 
-      # Check the state - should be rebuilding
+      # Check the state - should have tree units for rebuild
       new_state = PipelineExecutor.get_state(pid)
 
-      assert new_state.status == :rebuilding,
-        "Expected status to be :rebuilding, got #{inspect(new_state.status)}. " <>
-        "The GenServer should detect missing_tool in output and trigger rebuild."
+      # Original unit should be failed
+      assert new_state.units["step-1"].status == :failed
 
-      assert new_state.failed_node == "step-1"
-      assert new_state.rebuild_task != nil
+      # Should have image-builder and retry units in the tree
+      assert Map.has_key?(new_state.units, "image-builder-step-1"),
+        "Expected image-builder-step-1 unit in tree. Units: #{inspect(Map.keys(new_state.units))}"
+      assert Map.has_key?(new_state.units, "retry-step-1"),
+        "Expected retry-step-1 unit in tree. Units: #{inspect(Map.keys(new_state.units))}"
+
+      builder = new_state.units["image-builder-step-1"]
+      assert builder.type == :implement
+      assert builder.blocked_by == []
+
+      retry = new_state.units["retry-step-1"]
+      assert retry.blocked_by == ["image-builder-step-1"]
 
       # Verify requirements.txt was updated
       req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))

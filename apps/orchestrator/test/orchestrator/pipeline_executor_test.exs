@@ -690,20 +690,23 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Should be removed from active
       refute Map.has_key?(new_state.active, "container-abc")
 
-      # State should be :rebuilding with rebuild_task spawned
-      assert new_state.status == :rebuilding
-      assert new_state.rebuild_task != nil
-      assert new_state.failed_node == "step-1"
+      # Should have image-builder and retry units in the tree
+      assert Map.has_key?(new_state.units, "image-builder-step-1")
+      assert Map.has_key?(new_state.units, "retry-step-1")
+
+      builder = new_state.units["image-builder-step-1"]
+      assert builder.type == :implement
+      assert builder.blocked_by == []
+
+      retry = new_state.units["retry-step-1"]
+      assert retry.blocked_by == ["image-builder-step-1"]
 
       # requirements.txt should be updated
       req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
       assert String.contains?(req_content, "jq")
 
-      # Should NOT receive :schedule_ready (we're rebuilding, not advancing)
-      refute_receive :schedule_ready
-
-      # Clean up the spawned task
-      if new_state.rebuild_task, do: Task.shutdown(new_state.rebuild_task, :brutal_kill)
+      # Should receive :schedule_ready (tree units are scheduled normally)
+      assert_receive :schedule_ready
     end
 
     test "completion unblocks dependent units", %{
@@ -1360,5 +1363,100 @@ defmodule Orchestrator.PipelineExecutorTest do
       GenServer.stop(mock_supervisor)
     end
   end
+
+  describe "image rebuild as tree unit" do
+    test "creates image-builder and retry units in tree on missing_tool" do
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{"agent_config" => "test-agent"}})
+      running_unit = WorkUnit.start(unit, "container-abc")
+      units = %{"step-1" => running_unit}
+
+      run_id = "test-run-rebuild-tree"
+      project_path = System.tmp_dir!() |> Path.join("rebuild_tree_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"error" => "missing_tool", "tool" => "jq", "context" => "parsing"})
+      )
+
+      # Write requirements.txt so handle_missing_tool doesn't fail
+      File.mkdir_p!(Path.join([project_path, ".i-love-you-3000"]))
+      File.write!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]), "# Requirements\n")
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "step-1"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "step-1", :success)
+
+      # Should have image-builder and retry units in the tree
+      assert Map.has_key?(new_state.units, "image-builder-step-1")
+      assert Map.has_key?(new_state.units, "retry-step-1")
+
+      builder = new_state.units["image-builder-step-1"]
+      assert builder.type == :implement
+      assert builder.blocked_by == []
+
+      retry = new_state.units["retry-step-1"]
+      assert retry.blocked_by == ["image-builder-step-1"]
+      assert retry.data["agent_config"] == "test-agent"
+
+      # Original unit should be failed
+      assert new_state.units["step-1"].status == :failed
+
+      File.rm_rf!(project_path)
+    end
+
+    test "retry unit copies data from the failed unit" do
+      unit = WorkUnit.new(%{
+        id: "step-1",
+        title: "My Step",
+        type: :review,
+        data: %{"agent_config" => "special-agent", "extra_key" => "value"}
+      })
+      running_unit = WorkUnit.start(unit, "container-abc")
+      units = %{"step-1" => running_unit}
+
+      run_id = "test-run-rebuild-copy"
+      project_path = System.tmp_dir!() |> Path.join("rebuild_copy_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".i-love-you-3000"]))
+      File.write!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]), "# Requirements\n")
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"error" => "missing_tool", "tool" => "ffmpeg", "context" => "video"})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "step-1"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "step-1", :success)
+
+      retry = new_state.units["retry-step-1"]
+      assert retry.type == :review  # Same type as original
+      assert retry.title == "Retry My Step"
+      assert retry.data["agent_config"] == "special-agent"
+      assert retry.data["extra_key"] == "value"
+
+      builder = new_state.units["image-builder-step-1"]
+      assert builder.data["tool"] == "ffmpeg"
+      assert builder.data["context"] == "video"
+
+      File.rm_rf!(project_path)
+    end
+  end
+
 
 end
