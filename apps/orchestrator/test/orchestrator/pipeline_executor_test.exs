@@ -1749,4 +1749,44 @@ defmodule Orchestrator.PipelineExecutorTest do
       File.rm_rf(project_path)
     end
   end
+
+  describe "terminate/2" do
+    test "marks running units as failed and leaves pending/completed unchanged", %{
+      project_path: project_path
+    } do
+      run_id = "test-run-terminate-#{System.unique_integer([:positive])}"
+      runs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id])
+      File.mkdir_p!(runs_dir)
+
+      step1 = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
+      step1 = WorkUnit.start(step1, "container-1")
+      step2 = WorkUnit.new(%{id: "step-2", title: "Step 2", type: :implement, blocked_by: ["step-1"], data: %{}})
+      step3 = WorkUnit.new(%{id: "step-3", title: "Step 3", type: :implement, data: %{}})
+      step3 = step3 |> WorkUnit.start("container-3") |> WorkUnit.complete(%{"result" => "ok"})
+
+      units = %{"step-1" => step1, "step-2" => step2, "step-3" => step3}
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-1" => "step-1"}
+      })
+
+      :ok = PipelineExecutor.test_terminate(:shutdown, state)
+
+      alias Orchestrator.WorkTree.Persistence, as: TreePersistence
+      {:ok, loaded} = TreePersistence.load(project_path, run_id)
+
+      # Running → failed
+      assert loaded["step-1"].status == :failed
+      assert loaded["step-1"].error =~ "executor_terminated"
+
+      # Pending → still pending
+      assert loaded["step-2"].status == :pending
+
+      # Completed → still completed
+      assert loaded["step-3"].status == :completed
+    end
+  end
 end
