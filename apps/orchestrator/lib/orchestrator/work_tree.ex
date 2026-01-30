@@ -22,6 +22,41 @@ defmodule Orchestrator.WorkTree do
     end)
   end
 
+  @doc "Returns ready units, respecting per-parent concurrency limits."
+  @spec ready_units(units(), map()) :: [WorkUnit.t()]
+  def ready_units(units, concurrency_limits) when map_size(concurrency_limits) == 0 do
+    ready_units(units)
+  end
+
+  def ready_units(units, concurrency_limits) do
+    all_ready = ready_units(units)
+
+    # Group ready units by parent
+    {parented, unparented} = Enum.split_with(all_ready, & &1.parent != nil)
+    by_parent = Enum.group_by(parented, & &1.parent)
+
+    # For each parent with a concurrency limit, cap the ready count
+    capped =
+      Enum.flat_map(by_parent, fn {parent_id, ready_children} ->
+        case Map.get(concurrency_limits, parent_id) do
+          nil ->
+            ready_children
+
+          max_conc ->
+            # Count currently running children of this parent
+            running_count =
+              units
+              |> Map.values()
+              |> Enum.count(fn u -> u.parent == parent_id and u.status == :running end)
+
+            slots = max(max_conc - running_count, 0)
+            Enum.take(ready_children, slots)
+        end
+      end)
+
+    unparented ++ capped
+  end
+
   @doc "Returns IDs of parents whose children are all in terminal status."
   @spec completed_parents(units()) :: [String.t()]
   def completed_parents(units) do

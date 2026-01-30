@@ -383,7 +383,7 @@ defmodule Orchestrator.PipelineExecutor do
   # Schedule ready units
   @impl true
   def handle_info(:schedule_ready, state) do
-    ready = WorkTree.ready_units(state.units)
+    ready = WorkTree.ready_units(state.units, build_concurrency_limits(state))
     active_count = map_size(state.active)
     slots = state.max_agents - active_count
 
@@ -394,7 +394,7 @@ defmodule Orchestrator.PipelineExecutor do
     end)
 
     # Check if we're done (no active units and no ready units means pipeline finished)
-    if map_size(state.active) == 0 and WorkTree.ready_units(state.units) == [] do
+    if map_size(state.active) == 0 and WorkTree.ready_units(state.units, build_concurrency_limits(state)) == [] do
       if WorkTree.root_complete?(state.units) do
         stats = WorkTree.stats(state.units)
         # Determine final status based on whether any units failed
@@ -728,6 +728,15 @@ defmodule Orchestrator.PipelineExecutor do
       "pipeline:#{project_id}",
       {:pipeline_event, state.run_id, event}
     )
+  end
+
+  defp build_concurrency_limits(state) do
+    case state.dag do
+      %{parallel_groups: groups} when is_map(groups) and map_size(groups) > 0 ->
+        Map.new(groups, fn {_id, config} -> {config.entry_node, config.max_concurrency} end)
+      _ ->
+        %{}
+    end
   end
 
   # Test helpers - expose private functions for testing

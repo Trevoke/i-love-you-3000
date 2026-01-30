@@ -134,4 +134,50 @@ defmodule Orchestrator.WorkTreeTest do
       assert stats.failed == 1
     end
   end
+
+  describe "ready_units/2 with concurrency limits" do
+    test "caps children of a parent to max_concurrency" do
+      units = units_map([
+        make_unit("parent"),
+        make_unit("child-1", parent: "parent", blocked_by: ["source"]),
+        make_unit("child-2", parent: "parent", blocked_by: ["source"]),
+        make_unit("child-3", parent: "parent", blocked_by: ["source"]),
+        make_unit("child-4", parent: "parent", blocked_by: ["source"]),
+        make_unit("source", status: :completed)
+      ])
+
+      concurrency_limits = %{"parent" => 2}
+
+      ready = WorkTree.ready_units(units, concurrency_limits)
+      assert length(ready) == 2
+    end
+
+    test "counts running children against concurrency limit" do
+      units = units_map([
+        make_unit("parent"),
+        make_unit("child-1", parent: "parent", blocked_by: ["source"], status: :running),
+        make_unit("child-2", parent: "parent", blocked_by: ["source"]),
+        make_unit("child-3", parent: "parent", blocked_by: ["source"]),
+        make_unit("source", status: :completed)
+      ])
+
+      concurrency_limits = %{"parent" => 2}
+
+      ready = WorkTree.ready_units(units, concurrency_limits)
+      # 1 running + 1 new = 2 max
+      assert length(ready) == 1
+    end
+
+    test "no limit when parent not in concurrency_limits" do
+      units = units_map([
+        make_unit("parent"),
+        make_unit("child-1", parent: "parent"),
+        make_unit("child-2", parent: "parent"),
+        make_unit("child-3", parent: "parent")
+      ])
+
+      ready = WorkTree.ready_units(units, %{})
+      assert length(ready) == 3
+    end
+  end
 end
