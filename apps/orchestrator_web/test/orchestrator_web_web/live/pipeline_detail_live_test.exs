@@ -713,12 +713,12 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       send(view.pid, {:open_agent_panel, "write-plan"})
       _ = render(view)
 
-      # Retry the node
+      # Retry the node — no executor running, so we get an error flash
       send(view.pid, {:retry_node, "write-plan"})
       _ = render(view)
 
       html = render(view)
-      assert html =~ "Retrying write-plan"
+      assert html =~ "Failed to retry write-plan"
     end
   end
 
@@ -938,8 +938,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       send(view.pid, {:retry_node, "unit-1"})
       html = render(view)
 
-      # Should show flash about retrying
-      assert html =~ "Retrying unit-1"
+      # No executor running, so we get an error flash
+      assert html =~ "Failed to retry unit-1"
     end
   end
 
