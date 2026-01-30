@@ -699,7 +699,11 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
         {:noreply, put_flash(socket, :info, "Pipeline stopped")}
 
       {:error, :not_running} ->
-        {:noreply, put_flash(socket, :error, "Pipeline not running")}
+        # Executor already dead (possibly crashed). Reload units from disk
+        # so UI reflects the final persisted state (terminate/2 marked
+        # running units as failed).
+        {:noreply, socket} = reload_units(socket, socket.assigns.run_id)
+        {:noreply, put_flash(socket, :info, "Pipeline already stopped")}
     end
   end
 
