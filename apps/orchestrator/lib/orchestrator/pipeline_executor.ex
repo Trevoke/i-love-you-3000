@@ -626,6 +626,29 @@ defmodule Orchestrator.PipelineExecutor do
     {:noreply, state}
   end
 
+  @impl true
+  def terminate(reason, state) do
+    Logger.info("PipelineExecutor #{state.run_id} terminating: #{inspect(reason)}")
+
+    # Mark running units as failed. Leave pending units as-is — they
+    # accurately reflect "never started". Use direct struct update, not
+    # WorkUnit.fail/2, because that function guards on status: :running
+    # and we cannot risk raising in terminate/2.
+    updated_units =
+      state.units
+      |> Enum.map(fn {id, unit} ->
+        if unit.status == :running do
+          {id, %{unit | status: :failed, error: "executor_terminated: #{inspect(reason)}"}}
+        else
+          {id, unit}
+        end
+      end)
+      |> Map.new()
+
+    TreePersistence.save(state.project_path, state.run_id, updated_units)
+    :ok
+  end
+
   # Private functions
 
   defp spawn_unit(state, unit) do
@@ -1000,6 +1023,13 @@ defmodule Orchestrator.PipelineExecutor do
     """
     def test_handle_unit_completion(state, container_id, unit_id, result) do
       handle_unit_completion(state, container_id, unit_id, result)
+    end
+
+    @doc """
+    Test helper: Calls terminate/2 directly.
+    """
+    def test_terminate(reason, state) do
+      terminate(reason, state)
     end
 
     @doc """
