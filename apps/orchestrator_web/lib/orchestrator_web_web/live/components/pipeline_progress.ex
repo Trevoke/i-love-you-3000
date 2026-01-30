@@ -113,11 +113,53 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   defp build_tree_node(unit, children_map) do
     children = Map.get(children_map, unit.id, [])
 
-    child_nodes =
-      topo_sort(children)
-      |> Enum.map(fn child -> build_tree_node(child, children_map) end)
+    # Partition children into bead (have data["bead_id"]) and standalone
+    {bead_children, standalone} =
+      Enum.split_with(children, fn child ->
+        is_binary(child.data["bead_id"])
+      end)
 
-    %{unit: unit, children: child_nodes}
+    if bead_children == [] do
+      # No bead children: render flat as before (backwards compatible)
+      child_nodes =
+        topo_sort(children)
+        |> Enum.map(fn child -> build_tree_node(child, children_map) end)
+
+      %{unit: unit, children: child_nodes, bead_groups: []}
+    else
+      # Group bead children by bead_id
+      grouped =
+        bead_children
+        |> Enum.group_by(fn child -> child.data["bead_id"] end)
+
+      # Sort bead groups by first unit's ID (stable ordering)
+      bead_groups =
+        grouped
+        |> Enum.sort_by(fn {_bead_id, units_in_group} ->
+          units_in_group |> Enum.map(& &1.id) |> Enum.min()
+        end)
+        |> Enum.map(fn {bead_id, units_in_group} ->
+          # Get bead_title from the first unit that has one
+          bead_title =
+            Enum.find_value(units_in_group, bead_id, fn u ->
+              u.data["bead_title"]
+            end)
+
+          # Topo-sort chain within this bead group, then build tree nodes
+          sorted_children =
+            topo_sort(units_in_group)
+            |> Enum.map(fn child -> build_tree_node(child, children_map) end)
+
+          %{bead_id: bead_id, bead_title: bead_title, children: sorted_children}
+        end)
+
+      # Standalone children rendered after bead groups
+      standalone_nodes =
+        topo_sort(standalone)
+        |> Enum.map(fn child -> build_tree_node(child, children_map) end)
+
+      %{unit: unit, children: standalone_nodes, bead_groups: bead_groups}
+    end
   end
 
   # Topological sort using Kahn's algorithm
@@ -193,7 +235,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   defp tree_node(assigns) do
     ~H"""
     <div style={"margin-left: #{@depth * 16}px"}>
-      <%= if @node.children != [] do %>
+      <%= if has_children?(@node) do %>
         <%!-- Parent grouping with collapse toggle --%>
         <div
           class={"flex items-center gap-2 p-2 rounded-lg cursor-pointer hover:bg-gray-700/50 transition-all #{parent_classes(@node, @units)}"}
@@ -214,6 +256,24 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
         </div>
         <%!-- Children (if expanded) --%>
         <div :if={!MapSet.member?(@collapsed, @node.unit.id)}>
+          <%!-- Bead groups (if any) --%>
+          <%= for group <- Map.get(@node, :bead_groups, []) do %>
+            <div style={"margin-left: #{(@depth + 1) * 16}px"} class="my-1">
+              <div class="text-xs text-gray-400 font-medium py-1 px-2">
+                <%= group.bead_title %>
+              </div>
+              <.tree_node
+                :for={child <- group.children}
+                node={child}
+                units={@units}
+                selected={@selected}
+                collapsed={@collapsed}
+                myself={@myself}
+                depth={@depth + 2}
+              />
+            </div>
+          <% end %>
+          <%!-- Non-bead children after bead groups --%>
           <.tree_node
             :for={child <- @node.children}
             node={child}
@@ -258,6 +318,10 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
       </div>
     </div>
     """
+  end
+
+  defp has_children?(node) do
+    node.children != [] or Map.get(node, :bead_groups, []) != []
   end
 
   defp has_units?(assigns) do

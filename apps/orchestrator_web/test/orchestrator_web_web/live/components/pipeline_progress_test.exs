@@ -594,6 +594,102 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
     end
   end
 
+  describe "per-bead grouping" do
+    test "groups children by bead_id within fan-out parent" do
+      units = %{
+        "worker" => %WorkUnit{
+          id: "worker", title: "Worker Group", type: :implement,
+          data: %{}, status: :pending
+        },
+        # Bead 1: Auth Feature (worker -> review chain)
+        "b1-worker" => %WorkUnit{
+          id: "b1-worker", title: "Auth Worker", type: :implement,
+          parent: "worker",
+          data: %{"bead_id" => "bead-1", "bead_title" => "Auth Feature"},
+          status: :completed, blocked_by: [],
+          completed_at: DateTime.utc_now()
+        },
+        "b1-review" => %WorkUnit{
+          id: "b1-review", title: "Auth Review", type: :review,
+          parent: "worker",
+          data: %{"bead_id" => "bead-1", "bead_title" => "Auth Feature"},
+          status: :pending, blocked_by: ["b1-worker"]
+        },
+        # Bead 2: API Layer (worker -> review chain)
+        "b2-worker" => %WorkUnit{
+          id: "b2-worker", title: "API Worker", type: :implement,
+          parent: "worker",
+          data: %{"bead_id" => "bead-2", "bead_title" => "API Layer"},
+          status: :pending, blocked_by: []
+        },
+        "b2-review" => %WorkUnit{
+          id: "b2-review", title: "API Review", type: :review,
+          parent: "worker",
+          data: %{"bead_id" => "bead-2", "bead_title" => "API Layer"},
+          status: :pending, blocked_by: ["b2-worker"]
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
+
+      # Bead group labels should appear
+      assert html =~ "Auth Feature"
+      assert html =~ "API Layer"
+
+      # Auth Feature (bead-1) appears before API Layer (bead-2) - creation/ID order
+      auth_pos = :binary.match(html, "Auth Feature") |> elem(0)
+      api_pos = :binary.match(html, "API Layer") |> elem(0)
+      assert auth_pos < api_pos,
+        "Expected 'Auth Feature' group before 'API Layer' group"
+
+      # Within Auth group: Auth Worker before Auth Review (chain order via blocked_by)
+      auth_worker_pos = :binary.match(html, "Auth Worker") |> elem(0)
+      auth_review_pos = :binary.match(html, "Auth Review") |> elem(0)
+      assert auth_worker_pos < auth_review_pos,
+        "Expected 'Auth Worker' before 'Auth Review' within bead group"
+    end
+
+    test "non-bead children render after bead groups" do
+      units = %{
+        "worker" => %WorkUnit{
+          id: "worker", title: "Worker Group", type: :implement,
+          data: %{}, status: :pending
+        },
+        # Bead child
+        "b1-worker" => %WorkUnit{
+          id: "b1-worker", title: "Auth Worker", type: :implement,
+          parent: "worker",
+          data: %{"bead_id" => "bead-1", "bead_title" => "Auth Feature"},
+          status: :completed, blocked_by: [],
+          completed_at: DateTime.utc_now()
+        },
+        # Non-bead child (assessor without bead_id)
+        "assessor" => %WorkUnit{
+          id: "assessor", title: "Quality Assessor", type: :assess,
+          parent: "worker",
+          data: %{},
+          status: :pending, blocked_by: []
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "pipeline-progress",
+        units: units,
+        run_status: :running
+      )
+
+      # Bead group label should appear before the non-bead child
+      auth_label_pos = :binary.match(html, "Auth Feature") |> elem(0)
+      assessor_pos = :binary.match(html, "Quality Assessor") |> elem(0)
+      assert auth_label_pos < assessor_pos,
+        "Expected bead group label 'Auth Feature' before non-bead child 'Quality Assessor'"
+    end
+  end
+
   # Builds a realistic fan-out tree:
   # write-plan → create-beads → [worker parent with 5 bead children] → finish
   defp fan_out_tree do
