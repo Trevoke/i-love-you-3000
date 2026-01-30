@@ -778,8 +778,14 @@ defmodule Orchestrator.PipelineExecutor do
             # Expand fan-out edges if this unit triggers one
             new_state = maybe_expand_fan_out(new_state, unit_id)
 
+            # Assessor: check if completed child needs followup
+            new_state = maybe_create_assessor(new_state, unit_id)
+
+            # Assessor: expand approved followup items into new chains
+            new_state = maybe_expand_assessor_output(new_state, unit_id)
+
             # Check for completed parent groupings
-            completed_parents = WorkTree.completed_parents(units)
+            completed_parents = WorkTree.completed_parents(new_state.units)
             Enum.each(completed_parents, fn parent_id ->
               broadcast_state_change(new_state, Events.grouping_complete(state.run_id, parent_id))
             end)
@@ -890,6 +896,53 @@ defmodule Orchestrator.PipelineExecutor do
       else
         state
       end
+    end
+  end
+
+  defp maybe_create_assessor(state, unit_id) do
+    unit = Map.get(state.units, unit_id)
+    output = Map.get(state.outputs, unit_id)
+
+    # Only for children of a parent (fan-out children), not from assessor
+    if unit && unit.parent && output && output.result &&
+       unit.data["from_assessor"] != true do
+      case Orchestrator.Assessor.detect_followup_request(output.result) do
+        {:followup, items} ->
+          assessor_unit = Orchestrator.Assessor.create_assessor_unit(
+            unit.parent, unit_id, items
+          )
+          units = Map.put(state.units, assessor_unit.id, assessor_unit)
+          TreePersistence.save(state.project_path, state.run_id, units)
+          broadcast_state_change(state, Events.units_added(state.run_id, [assessor_unit.id]))
+          %{state | units: units}
+
+        nil ->
+          state
+      end
+    else
+      state
+    end
+  end
+
+  defp maybe_expand_assessor_output(state, unit_id) do
+    unit = Map.get(state.units, unit_id)
+    output = Map.get(state.outputs, unit_id)
+
+    if unit && unit.type == :assess && output && output.result do
+      approved = output.result["approved_items"] || []
+      if approved != [] && state.dag do
+        {new_units, added_ids} = Orchestrator.Assessor.create_followup_chains(
+          unit.parent, unit_id, state.dag, approved
+        )
+        units = Map.merge(state.units, new_units)
+        TreePersistence.save(state.project_path, state.run_id, units)
+        broadcast_state_change(state, Events.units_added(state.run_id, added_ids))
+        %{state | units: units}
+      else
+        state
+      end
+    else
+      state
     end
   end
 

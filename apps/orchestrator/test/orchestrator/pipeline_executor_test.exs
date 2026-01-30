@@ -1458,5 +1458,142 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "assessor integration" do
+    test "creates assessor unit when completed child has needs_followup" do
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      child = WorkUnit.new(%{id: "bead-1-worker", title: "B1", type: :implement, parent: "worker", data: %{"from_assessor" => false}})
+      child = WorkUnit.start(child, "container-abc")
 
+      units = %{"worker" => parent, "bead-1-worker" => child}
+
+      run_id = "test-run-assessor"
+      project_path = System.tmp_dir!() |> Path.join("assessor_test_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      # Write output with followup request
+      File.write!(
+        Path.join(outputs_dir, "bead-1-worker.json"),
+        Jason.encode!(%{
+          "result" => "done",
+          "needs_followup" => [
+            %{"id" => "fix-edge", "title" => "Fix edge case"}
+          ]
+        })
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "bead-1-worker"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "bead-1-worker", :success)
+
+      # Should have created an assessor unit
+      assert Map.has_key?(new_state.units, "assessor-bead-1-worker")
+      assessor = new_state.units["assessor-bead-1-worker"]
+      assert assessor.parent == "worker"
+      assert assessor.type == :assess
+      assert assessor.blocked_by == ["bead-1-worker"]
+
+      File.rm_rf!(project_path)
+    end
+
+    test "does NOT create assessor for assessor-created children" do
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      child = WorkUnit.new(%{
+        id: "fix-edge-worker",
+        title: "Fix edge",
+        type: :implement,
+        parent: "worker",
+        data: %{"from_assessor" => true}
+      })
+      child = WorkUnit.start(child, "container-xyz")
+
+      units = %{"worker" => parent, "fix-edge-worker" => child}
+
+      run_id = "test-run-no-recurse"
+      project_path = System.tmp_dir!() |> Path.join("no_recurse_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      File.write!(
+        Path.join(outputs_dir, "fix-edge-worker.json"),
+        Jason.encode!(%{
+          "result" => "done",
+          "needs_followup" => [%{"id" => "another", "title" => "Another thing"}]
+        })
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-xyz" => "fix-edge-worker"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-xyz", "fix-edge-worker", :success)
+
+      # Should NOT have created assessor (one level only)
+      refute Map.has_key?(new_state.units, "assessor-fix-edge-worker")
+
+      File.rm_rf!(project_path)
+    end
+
+    test "creates followup chains when assessor completes with approved items" do
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      assessor = WorkUnit.new(%{
+        id: "assessor-bead-1",
+        title: "Assess",
+        type: :assess,
+        parent: "worker",
+        data: %{"agent_config" => "assessor", "followup_items" => []}
+      })
+      assessor = WorkUnit.start(assessor, "container-assess")
+
+      units = %{"worker" => parent, "assessor-bead-1" => assessor}
+
+      run_id = "test-run-assessor-expand"
+      project_path = System.tmp_dir!() |> Path.join("assessor_expand_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      # Assessor output with approved items
+      File.write!(
+        Path.join(outputs_dir, "assessor-bead-1.json"),
+        Jason.encode!(%{
+          "approved_items" => [
+            %{"id" => "fix-edge", "title" => "Fix edge case"}
+          ]
+        })
+      )
+
+      dag = %DAG{
+        nodes: [%DAG.Node{id: "worker", name: "Worker", agent_config: "dev-agent"}],
+        edges: [%DAG.Edge{from: "worker", to: nil, fan_in: true}]
+      }
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-assess" => "assessor-bead-1"},
+        dag: dag
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-assess", "assessor-bead-1", :success)
+
+      # Should have created followup chain
+      assert Map.has_key?(new_state.units, "fix-edge-worker")
+      assert new_state.units["fix-edge-worker"].parent == "worker"
+      assert new_state.units["fix-edge-worker"].data["from_assessor"] == true
+
+      File.rm_rf!(project_path)
+    end
+  end
 end
