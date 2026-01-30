@@ -1596,4 +1596,102 @@ defmodule Orchestrator.PipelineExecutorTest do
       File.rm_rf!(project_path)
     end
   end
+
+  describe "parent status bubbling" do
+    test "marks parent as completed when all children complete" do
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      child1 = WorkUnit.new(%{id: "b1", title: "B1", type: :implement, parent: "worker", data: %{}})
+      child1 = %{child1 | status: :completed, completed_at: DateTime.utc_now()}
+      child2 = WorkUnit.new(%{id: "b2", title: "B2", type: :implement, parent: "worker", data: %{}})
+      child2 = WorkUnit.start(child2, "container-b2")
+
+      units = %{"worker" => parent, "b1" => child1, "b2" => child2}
+
+      run_id = "test-parent-bubble"
+      project_path = System.tmp_dir!() |> Path.join("bubble_\#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      File.write!(Path.join(outputs_dir, "b2.json"), Jason.encode!(%{"result" => "ok"}))
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-b2" => "b2"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-b2", "b2", :success)
+
+      # Parent should be marked as completed
+      assert new_state.units["worker"].status == :completed
+
+      File.rm_rf!(project_path)
+    end
+
+    test "marks parent as failed when any child failed" do
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      child1 = WorkUnit.new(%{id: "b1", title: "B1", type: :implement, parent: "worker", data: %{}})
+      child1 = %{child1 | status: :failed, error: "timeout"}
+      child2 = WorkUnit.new(%{id: "b2", title: "B2", type: :implement, parent: "worker", data: %{}})
+      child2 = WorkUnit.start(child2, "container-b2")
+
+      units = %{"worker" => parent, "b1" => child1, "b2" => child2}
+
+      run_id = "test-parent-fail"
+      project_path = System.tmp_dir!() |> Path.join("fail_\#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      File.write!(Path.join(outputs_dir, "b2.json"), Jason.encode!(%{"result" => "ok"}))
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-b2" => "b2"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-b2", "b2", :success)
+
+      # Parent should be marked as failed (because child b1 failed)
+      assert new_state.units["worker"].status == :failed
+
+      File.rm_rf!(project_path)
+    end
+
+    test "does not mark parent when children still running" do
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      child1 = WorkUnit.new(%{id: "b1", title: "B1", type: :implement, parent: "worker", data: %{}})
+      child1 = WorkUnit.start(child1, "container-b1")
+      child2 = WorkUnit.new(%{id: "b2", title: "B2", type: :implement, parent: "worker", data: %{}})
+      child2 = WorkUnit.start(child2, "container-b2")
+
+      units = %{"worker" => parent, "b1" => child1, "b2" => child2}
+
+      run_id = "test-parent-partial"
+      project_path = System.tmp_dir!() |> Path.join("partial_\#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      File.write!(Path.join(outputs_dir, "b2.json"), Jason.encode!(%{"result" => "ok"}))
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-b1" => "b1", "container-b2" => "b2"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-b2", "b2", :success)
+
+      # Parent should still be pending (b1 still running)
+      assert new_state.units["worker"].status == :pending
+
+      File.rm_rf!(project_path)
+    end
+  end
 end

@@ -784,10 +784,29 @@ defmodule Orchestrator.PipelineExecutor do
             # Assessor: expand approved followup items into new chains
             new_state = maybe_expand_assessor_output(new_state, unit_id)
 
-            # Check for completed parent groupings
+            # Check for completed parent groupings and update their status
             completed_parents = WorkTree.completed_parents(new_state.units)
-            Enum.each(completed_parents, fn parent_id ->
-              broadcast_state_change(new_state, Events.grouping_complete(state.run_id, parent_id))
+
+            new_state = Enum.reduce(completed_parents, new_state, fn parent_id, acc_state ->
+              parent = Map.get(acc_state.units, parent_id)
+              if parent && parent.status not in [:completed, :failed] do
+                children = WorkUnit.children(parent_id, acc_state.units)
+                any_failed = Enum.any?(children, & &1.status == :failed)
+
+                updated_parent = if any_failed do
+                  %{parent | status: :failed, error: "children failed"}
+                else
+                  %{parent | status: :completed, completed_at: DateTime.utc_now()}
+                end
+
+                updated_units = Map.put(acc_state.units, parent_id, updated_parent)
+                TreePersistence.save(acc_state.project_path, acc_state.run_id, updated_units)
+                broadcast_state_change(acc_state, Events.grouping_complete(acc_state.run_id, parent_id))
+                %{acc_state | units: updated_units}
+              else
+                broadcast_state_change(acc_state, Events.grouping_complete(acc_state.run_id, parent_id))
+                acc_state
+              end
             end)
 
             # Schedule next ready units
