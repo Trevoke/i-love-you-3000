@@ -1301,4 +1301,64 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "fan-in with failure" do
+    test "pauses pipeline when fan-in node is ready but parent has failed children" do
+      # Parent "worker" has 2 children, one completed and one failed
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      parent = %{parent | status: :completed}
+      child1 = WorkUnit.new(%{id: "b1-worker", title: "B1", type: :implement, parent: "worker", data: %{}})
+      child1 = %{child1 | status: :completed, completed_at: DateTime.utc_now()}
+      child2 = WorkUnit.new(%{id: "b2-worker", title: "B2", type: :implement, parent: "worker", data: %{}})
+      child2 = %{child2 | status: :failed, error: "timeout"}
+
+      # Fan-in node blocked by parent "worker"
+      finish = WorkUnit.new(%{id: "finish", title: "Finish", type: :complete, blocked_by: ["worker"], data: %{}})
+
+      units = %{
+        "worker" => parent,
+        "b1-worker" => child1,
+        "b2-worker" => child2,
+        "finish" => finish
+      }
+
+      state = build_state(%{units: units, active: %{}})
+
+      {:noreply, new_state} = PipelineExecutor.handle_info(:schedule_ready, state)
+
+      # Pipeline should be paused
+      assert new_state.status == :paused
+      # finish should not have started
+      assert new_state.units["finish"].status == :pending
+    end
+
+    test "does NOT pause when parent children all succeeded" do
+      mock_supervisor = start_mock_supervisor()
+
+      parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      parent = %{parent | status: :completed}
+      child1 = WorkUnit.new(%{id: "b1-worker", title: "B1", type: :implement, parent: "worker", data: %{}})
+      child1 = %{child1 | status: :completed, completed_at: DateTime.utc_now()}
+      child2 = WorkUnit.new(%{id: "b2-worker", title: "B2", type: :implement, parent: "worker", data: %{}})
+      child2 = %{child2 | status: :completed, completed_at: DateTime.utc_now()}
+
+      finish = WorkUnit.new(%{id: "finish", title: "Finish", type: :complete, blocked_by: ["worker"], data: %{}})
+
+      units = %{
+        "worker" => parent,
+        "b1-worker" => child1,
+        "b2-worker" => child2,
+        "finish" => finish
+      }
+
+      state = build_state(%{units: units, active: %{}, supervisor: mock_supervisor})
+
+      {:noreply, new_state} = PipelineExecutor.handle_info(:schedule_ready, state)
+
+      # Pipeline should NOT be paused - children all succeeded
+      refute new_state.status == :paused
+
+      GenServer.stop(mock_supervisor)
+    end
+  end
+
 end

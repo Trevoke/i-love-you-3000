@@ -324,6 +324,13 @@ defmodule Orchestrator.PipelineExecutor do
     Enum.any?(units, fn {_id, u} -> u.parent == parent_id end)
   end
 
+  defp fan_in_parent_has_failure?(parent_id, units) do
+    children = WorkUnit.children(parent_id, units)
+    children != [] and
+      Enum.all?(children, fn c -> c.status in [:completed, :failed] end) and
+      Enum.any?(children, fn c -> c.status == :failed end)
+  end
+
   @doc """
   Reads the output file for a completed node.
   """
@@ -504,34 +511,56 @@ defmodule Orchestrator.PipelineExecutor do
   @impl true
   def handle_info(:schedule_ready, state) do
     ready = WorkTree.ready_units(state.units, build_concurrency_limits(state))
-    active_count = map_size(state.active)
-    slots = state.max_agents - active_count
 
-    {to_start, _rest} = Enum.split(ready, max(slots, 0))
-
-    state = Enum.reduce(to_start, state, fn unit, acc ->
-      spawn_unit(acc, unit)
+    # Check for fan-in with failure: if any ready unit is blocked by a parent
+    # whose children are all terminal but some failed, pause the pipeline
+    {fan_in_blocked, runnable} = Enum.split_with(ready, fn unit ->
+      Enum.any?(unit.blocked_by, fn dep_id ->
+        has_children?(dep_id, state.units) and
+          fan_in_parent_has_failure?(dep_id, state.units)
+      end)
     end)
 
-    # Check if we're done (no active units and no ready units means pipeline finished)
-    if map_size(state.active) == 0 and WorkTree.ready_units(state.units, build_concurrency_limits(state)) == [] do
-      if WorkTree.root_complete?(state.units) do
-        stats = WorkTree.stats(state.units)
-        # Determine final status based on whether any units failed
-        final_status = if stats.failed > 0, do: :failed, else: :completed
-        broadcast_state_change(state, Events.run_complete(state.run_id, stats))
-        {:noreply, %{state | status: final_status}}
-      else
-        # Units exist that aren't terminal and aren't ready - might be blocked by failed deps
-        any_failed = state.units |> Map.values() |> Enum.any?(&(&1.status == :failed))
-        if any_failed do
-          {:noreply, %{state | status: :failed}}
-        else
-          {:noreply, state}
-        end
-      end
+    state = if fan_in_blocked != [] do
+      Logger.info("Fan-in paused: parent grouping has failed children. Requires approval.")
+      broadcast_state_change(state, {:requires_approval, state.run_id, "check and address failure"})
+      %{state | status: :paused}
     else
+      state
+    end
+
+    # If paused, don't spawn anything
+    if state.status == :paused do
       {:noreply, state}
+    else
+      active_count = map_size(state.active)
+      slots = state.max_agents - active_count
+      {to_start, _rest} = Enum.split(runnable, max(slots, 0))
+
+      state = Enum.reduce(to_start, state, fn unit, acc ->
+        spawn_unit(acc, unit)
+      end)
+
+      # Check if we're done (no active units and no ready units means pipeline finished)
+      if map_size(state.active) == 0 and WorkTree.ready_units(state.units, build_concurrency_limits(state)) == [] do
+        if WorkTree.root_complete?(state.units) do
+          stats = WorkTree.stats(state.units)
+          # Determine final status based on whether any units failed
+          final_status = if stats.failed > 0, do: :failed, else: :completed
+          broadcast_state_change(state, Events.run_complete(state.run_id, stats))
+          {:noreply, %{state | status: final_status}}
+        else
+          # Units exist that aren't terminal and aren't ready - might be blocked by failed deps
+          any_failed = state.units |> Map.values() |> Enum.any?(&(&1.status == :failed))
+          if any_failed do
+            {:noreply, %{state | status: :failed}}
+          else
+            {:noreply, state}
+          end
+        end
+      else
+        {:noreply, state}
+      end
     end
   end
 
