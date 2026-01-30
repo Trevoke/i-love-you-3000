@@ -562,7 +562,7 @@ defmodule Orchestrator.PipelineExecutor do
         {:noreply, state}
 
       unit_id ->
-        handle_unit_completion(state, container_id, unit_id, :success)
+        safe_handle_unit_completion(state, container_id, unit_id, :success)
     end
   end
 
@@ -578,7 +578,7 @@ defmodule Orchestrator.PipelineExecutor do
         {:noreply, state}
 
       unit_id ->
-        handle_unit_completion(state, container_id, unit_id, {:error, subtype})
+        safe_handle_unit_completion(state, container_id, unit_id, {:error, subtype})
     end
   end
 
@@ -603,20 +603,20 @@ defmodule Orchestrator.PipelineExecutor do
           {:ok, output} ->
             case detect_missing_tool(output) do
               {:missing_tool, _tool, _context} = _missing_info ->
-                # Treat as failure - handle_unit_completion will check output
-                handle_unit_completion(state, container_id, unit_id, {:error, "missing_tool"})
+                # Treat as failure - safe_handle_unit_completion will check output
+                safe_handle_unit_completion(state, container_id, unit_id, {:error, "missing_tool"})
 
               nil ->
                 if output["status"] == "success" do
-                  handle_unit_completion(state, container_id, unit_id, :success)
+                  safe_handle_unit_completion(state, container_id, unit_id, :success)
                 else
-                  handle_unit_completion(state, container_id, unit_id, {:error, "agent_stopped_unexpectedly"})
+                  safe_handle_unit_completion(state, container_id, unit_id, {:error, "agent_stopped_unexpectedly"})
                 end
             end
 
           {:error, _} ->
             Logger.warning("Agent stopped with no output file for unit #{unit_id}, marking as failed")
-            handle_unit_completion(state, container_id, unit_id, {:error, "no_output"})
+            safe_handle_unit_completion(state, container_id, unit_id, {:error, "no_output"})
         end
     end
   end
@@ -863,6 +863,33 @@ defmodule Orchestrator.PipelineExecutor do
             send(self(), :schedule_ready)
             {:noreply, new_state}
         end
+    end
+  end
+
+  defp safe_handle_unit_completion(state, container_id, unit_id, result) do
+    try do
+      handle_unit_completion(state, container_id, unit_id, result)
+    rescue
+      e ->
+        Logger.error(
+          "handle_unit_completion crashed for unit #{unit_id}: " <>
+            Exception.format(:error, e, __STACKTRACE__)
+        )
+
+        unit = Map.get(state.units, unit_id)
+
+        updated_units =
+          if unit && unit.status == :running do
+            Map.put(state.units, unit_id, %{unit | status: :failed, error: "internal_error: #{Exception.message(e)}"})
+          else
+            state.units
+          end
+
+        active = Map.delete(state.active, container_id)
+        TreePersistence.save(state.project_path, state.run_id, updated_units)
+        broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit_id, "internal_error"))
+        send(self(), :schedule_ready)
+        {:noreply, %{state | units: updated_units, active: active}}
     end
   end
 
