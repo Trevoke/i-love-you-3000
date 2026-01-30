@@ -1597,6 +1597,65 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "retry_work_unit" do
+    test "resets failed unit to pending and triggers scheduling" do
+      # Create a failed unit: new -> start -> fail
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+      failed_unit = unit |> WorkUnit.start("container-abc") |> WorkUnit.fail("some error")
+
+      # Add an output for this unit
+      output = WorkOutput.new(%{
+        work_unit_id: "step-1",
+        status: :failure,
+        error: "some error",
+        container_id: "container-abc"
+      })
+
+      state = build_state(%{
+        units: %{"step-1" => failed_unit},
+        outputs: %{"step-1" => output}
+      })
+
+      {:reply, :ok, new_state} =
+        PipelineExecutor.handle_call({:retry_work_unit, "step-1"}, {self(), make_ref()}, state)
+
+      # Unit should be reset to pending
+      assert new_state.units["step-1"].status == :pending
+      assert new_state.units["step-1"].error == nil
+      assert new_state.units["step-1"].assigned_to == nil
+
+      # Output should be removed
+      refute Map.has_key?(new_state.outputs, "step-1")
+
+      # Should trigger scheduling
+      assert_receive :schedule_ready
+    end
+
+    test "returns error for non-existent unit" do
+      state = build_state(%{units: %{}})
+
+      {:reply, {:error, :not_found}, new_state} =
+        PipelineExecutor.handle_call({:retry_work_unit, "nonexistent"}, {self(), make_ref()}, state)
+
+      assert new_state == state
+    end
+
+    test "returns error for non-failed unit" do
+      # Create a pending unit (not failed)
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+
+      state = build_state(%{
+        units: %{"step-1" => unit}
+      })
+
+      {:reply, {:error, :not_failed}, new_state} =
+        PipelineExecutor.handle_call({:retry_work_unit, "step-1"}, {self(), make_ref()}, state)
+
+      # State should be unchanged
+      assert new_state.units["step-1"].status == :pending
+    end
+  end
+
   describe "parent status bubbling" do
     test "marks parent as completed when all children complete" do
       parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})

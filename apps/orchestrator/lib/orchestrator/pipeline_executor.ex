@@ -475,6 +475,25 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @impl true
+  def handle_call({:retry_work_unit, unit_id}, _from, state) do
+    case Map.get(state.units, unit_id) do
+      nil ->
+        {:reply, {:error, :not_found}, state}
+
+      %{status: status} when status not in [:failed] ->
+        {:reply, {:error, :not_failed}, state}
+
+      unit ->
+        reset_unit = WorkUnit.reset_for_retry(unit)
+        units = Map.put(state.units, unit_id, reset_unit)
+        outputs = Map.delete(state.outputs, unit_id)
+        TreePersistence.save(state.project_path, state.run_id, units)
+        send(self(), :schedule_ready)
+        {:reply, :ok, %{state | units: units, outputs: outputs}}
+    end
+  end
+
+  @impl true
   def handle_cast(:approve_checkpoint, %{status: :paused} = state) do
     send(self(), :schedule_ready)
     {:noreply, %{state | status: :running}}

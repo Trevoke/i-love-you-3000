@@ -478,29 +478,22 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
 
   @impl true
   def handle_info({:retry_node, node_id}, socket) do
-    # Clear output file and restart node
-    output_path =
-      Path.join([
-        socket.assigns.project_path,
-        ".i-love-you-3000",
-        "runs",
-        socket.assigns.run_id,
-        "outputs",
-        "#{node_id}.json"
-      ])
+    run_id = socket.assigns.run_id
 
-    File.rm(output_path)
+    socket =
+      case Orchestrator.Pipelines.retry_work_unit(run_id, node_id) do
+        :ok ->
+          socket
+          |> assign(:agent_panel_open, false)
+          |> put_flash(:info, "Retrying #{node_id}...")
 
-    # Tell pipeline executor to restart this node
-    case Orchestrator.Pipelines.find(socket.assigns.run_id) do
-      {:ok, pid} -> send(pid, {:restart_node, node_id})
-      :not_running -> :ok
-    end
+        {:error, reason} ->
+          socket
+          |> assign(:agent_panel_open, false)
+          |> put_flash(:error, "Failed to retry #{node_id}: #{reason}")
+      end
 
-    {:noreply,
-     socket
-     |> assign(:agent_panel_open, false)
-     |> put_flash(:info, "Retrying #{node_id}...")}
+    {:noreply, socket}
   end
 
   @impl true
