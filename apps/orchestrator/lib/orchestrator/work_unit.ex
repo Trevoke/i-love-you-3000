@@ -138,7 +138,7 @@ defmodule Orchestrator.WorkUnit do
     %__MODULE__{
       id: map["id"],
       title: map["title"],
-      type: String.to_existing_atom(map["type"]),
+      type: parse_type(map["type"]),
       parent: map["parent"],
       blocked_by: map["blocked_by"] || [],
       data: map["data"] || %{},
@@ -154,6 +154,16 @@ defmodule Orchestrator.WorkUnit do
   defp stringify_keys(map) when is_map(map) do
     Map.new(map, fn {k, v} -> {to_string(k), v} end)
   end
+
+  defp parse_type("research"), do: :research
+  defp parse_type("implement"), do: :implement
+  defp parse_type("test"), do: :test
+  defp parse_type("review"), do: :review
+  defp parse_type("merge"), do: :merge
+  defp parse_type("assess"), do: :assess
+  defp parse_type("complete"), do: :complete
+  defp parse_type("image_rebuild"), do: :image_rebuild
+  defp parse_type(other), do: String.to_atom(other)
 
   defp parse_status("pending"), do: :pending
   defp parse_status("running"), do: :running
