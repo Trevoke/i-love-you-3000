@@ -45,7 +45,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
      |> assign(:node_agents, %{})
      |> assign(:agent_panel_open, false)
      |> assign(:agent_panel_node, nil)
-     |> assign(:agent_panel_container, nil)}
+     |> assign(:agent_panel_container, nil)
+     |> assign(:approval_reason, nil)}
   end
 
   defp get_project_path(name) do
@@ -664,6 +665,15 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   @impl true
   def handle_info({:pipeline_event, run_id, {:run_complete, run_id, _stats}}, socket) do
     reload_units(socket, run_id)
+  end
+
+  @impl true
+  def handle_info({:pipeline_event, run_id, {:requires_approval, _run_id, reason}}, socket)
+      when run_id == socket.assigns.run_id do
+    {:noreply,
+     socket
+     |> assign(:run_status, :paused)
+     |> assign(:approval_reason, reason)}
   end
 
   @impl true

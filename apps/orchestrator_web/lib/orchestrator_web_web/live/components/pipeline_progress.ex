@@ -36,6 +36,14 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
             >
               Stop
             </button>
+            <button
+              :if={@run_status == :paused}
+              phx-click="approve_checkpoint"
+              phx-target={@myself}
+              class="px-2 py-1 rounded bg-yellow-600 hover:bg-yellow-700 text-white text-xs"
+            >
+              Approve &amp; Continue
+            </button>
           </div>
         <% end %>
       </div>
@@ -304,6 +312,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   defp status_color(:failed), do: "bg-red-600 text-red-100"
   defp status_color(:pending), do: "bg-gray-600 text-gray-100"
   defp status_color(:rebuilding), do: "bg-yellow-600 text-yellow-100"
+  defp status_color(:paused), do: "bg-yellow-600 text-yellow-100"
   defp status_color(_), do: "bg-gray-600 text-gray-100"
 
   defp status_label(:running), do: "Running"
@@ -311,6 +320,7 @@ defmodule OrchestratorWebWeb.Components.PipelineProgress do
   defp status_label(:failed), do: "Failed"
   defp status_label(:pending), do: "Pending"
   defp status_label(:rebuilding), do: "Rebuilding"
+  defp status_label(:paused), do: "Approval Required"
   defp status_label(_), do: "Unknown"
 
   @impl true

@@ -279,6 +279,97 @@ defmodule OrchestratorWebWeb.Components.PipelineProgressTest do
     end
   end
 
+  describe "paused status display" do
+    test "shows 'Approval Required' label when run_status is :paused" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :paused
+      )
+
+      assert html =~ "Approval Required"
+    end
+
+    test "shows yellow status color when run_status is :paused" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :paused
+      )
+
+      assert html =~ "bg-yellow-600"
+    end
+
+    test "shows Approve button when run_status is :paused" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :paused
+      )
+
+      assert html =~ "Approve"
+      assert html =~ "approve_checkpoint"
+    end
+
+    test "does not show Approve button when run_status is :running" do
+      units = %{
+        "node-1" => %WorkUnit{
+          id: "node-1",
+          title: "Node 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
+      }
+
+      html = render_component(PipelineProgress,
+        id: "test",
+        units: units,
+        run_status: :running
+      )
+
+      refute html =~ "approve_checkpoint"
+    end
+  end
+
   describe "tree rendering" do
     test "renders parent group with children" do
       # Create a parent unit with children

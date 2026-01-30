@@ -1031,6 +1031,55 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
     end
   end
 
+  describe "checkpoint approval" do
+    setup %{project_path: project_path} do
+      run_id = "run-checkpointtest1"
+      units = %{
+        "step-1" => %WorkUnit{
+          id: "step-1",
+          title: "Step 1",
+          type: :implement,
+          data: %{},
+          status: :running,
+          assigned_to: "agent-1",
+          started_at: DateTime.utc_now()
+        }
+      }
+      :ok = WorkTree.Persistence.save(project_path, run_id, units)
+      :ok = WorkTree.Persistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/approval-test.md",
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      })
+      {:ok, run_id: run_id}
+    end
+
+    test "requires_approval event sets paused status", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # Simulate requires_approval event
+      send(view.pid, {:pipeline_event, run_id, {:requires_approval, run_id, "check and address failure"}})
+
+      html = render(view)
+      assert html =~ "Approval Required"
+    end
+
+    test "requires_approval event renders approve button", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+      _html = render(view)
+
+      # Before event: no approve button
+      refute render(view) =~ "approve_checkpoint"
+
+      # Simulate requires_approval event
+      send(view.pid, {:pipeline_event, run_id, {:requires_approval, run_id, "fan-in detected failures"}})
+
+      html = render(view)
+      assert html =~ "Approve"
+      assert html =~ "approve_checkpoint"
+    end
+  end
+
   # Helper function to create a fan-out run
   defp create_fan_out_run(project_path) do
     run_id = "run-#{:crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)}"
