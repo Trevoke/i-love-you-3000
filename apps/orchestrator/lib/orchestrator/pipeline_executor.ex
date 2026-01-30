@@ -27,6 +27,16 @@ defmodule Orchestrator.PipelineExecutor do
   use GenServer
   require Logger
 
+  @doc false
+  def child_spec(opts) do
+    %{
+      id: __MODULE__,
+      start: {__MODULE__, :start_link, [opts]},
+      restart: :temporary,
+      shutdown: 5_000
+    }
+  end
+
   alias Orchestrator.{Events, WorkUnit, WorkTree, WorkOutput, SandboxSupervisor}
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
 
@@ -856,6 +866,7 @@ defmodule Orchestrator.PipelineExecutor do
         # Read beads from the completed unit's output
         output = state.outputs[completed_unit_id]
         beads = if output && output.result, do: output.result["beads"] || [], else: []
+        beads = normalize_beads(beads, state.project_path)
 
         if beads != [] do
           case Orchestrator.FanOut.expand(state.units, dag, completed_unit_id, beads) do
@@ -874,6 +885,42 @@ defmodule Orchestrator.PipelineExecutor do
       else
         state
       end
+    end
+  end
+
+  # Normalizes a beads list so every element is a map with at least an "id" key.
+  # The create-beads agent may output bare ID strings or full bead maps.
+  # When IDs are bare strings, hydrates them from .beads/issues.jsonl if available.
+  defp normalize_beads(beads, project_path) do
+    case beads do
+      [first | _] when is_binary(first) ->
+        lookup = read_beads_jsonl(project_path)
+
+        Enum.map(beads, fn id ->
+          Map.get(lookup, id, %{"id" => id})
+        end)
+
+      _ ->
+        beads
+    end
+  end
+
+  defp read_beads_jsonl(project_path) do
+    path = Path.join(project_path, ".beads/issues.jsonl")
+
+    case File.read(path) do
+      {:ok, content} ->
+        content
+        |> String.split("\n", trim: true)
+        |> Enum.reduce(%{}, fn line, acc ->
+          case Jason.decode(line) do
+            {:ok, %{"id" => id} = bead} -> Map.put(acc, id, bead)
+            _ -> acc
+          end
+        end)
+
+      {:error, _} ->
+        %{}
     end
   end
 
