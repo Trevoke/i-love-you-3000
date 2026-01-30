@@ -39,6 +39,7 @@ defmodule Orchestrator.PipelineExecutor do
     :max_agents,
     :rebuild_task,
     :failed_node,
+    :dag,
     status: :running,
     units: %{},           # %{id => WorkUnit}
     active: %{},          # %{container_id => unit_id}
@@ -312,7 +313,8 @@ defmodule Orchestrator.PipelineExecutor do
       supervisor: supervisor,
       pubsub: pubsub,
       max_agents: max_agents,
-      units: units
+      units: units,
+      dag: dag
     }
 
     # Subscribe to sandbox events if pubsub configured
@@ -338,7 +340,8 @@ defmodule Orchestrator.PipelineExecutor do
       active: state.active,
       outputs: state.outputs,
       rebuild_task: state.rebuild_task,
-      failed_node: state.failed_node
+      failed_node: state.failed_node,
+      dag: state.dag
     }
 
     {:reply, public_state, state}
@@ -597,6 +600,9 @@ defmodule Orchestrator.PipelineExecutor do
 
             new_state = %{state | units: units, active: active, outputs: outputs}
 
+            # Expand fan-out edges if this unit triggers one
+            new_state = maybe_expand_fan_out(new_state, unit_id)
+
             # Check for completed parent groupings
             completed_parents = WorkTree.completed_parents(units)
             Enum.each(completed_parents, fn parent_id ->
@@ -672,6 +678,43 @@ defmodule Orchestrator.PipelineExecutor do
     case System.cmd("git", ["rev-parse", "HEAD"], cd: project_path, stderr_to_stdout: true) do
       {sha, 0} -> String.trim(sha)
       _ -> nil
+    end
+  end
+
+  defp maybe_expand_fan_out(state, completed_unit_id) do
+    dag = state.dag
+
+    if dag == nil do
+      state
+    else
+      # Find fan-out edge where completed unit is the source
+      fan_out_edge =
+        Enum.find(dag.edges, fn edge ->
+          edge.from == completed_unit_id and edge.fan_out
+        end)
+
+      if fan_out_edge do
+        # Read beads from the completed unit's output
+        output = state.outputs[completed_unit_id]
+        beads = if output && output.result, do: output.result["beads"] || [], else: []
+
+        if beads != [] do
+          case Orchestrator.FanOut.expand(state.units, dag, completed_unit_id, beads) do
+            {:ok, new_units, added_ids} ->
+              TreePersistence.save(state.project_path, state.run_id, new_units)
+              broadcast_state_change(state, Events.units_added(state.run_id, added_ids))
+              %{state | units: new_units}
+
+            {:error, reason} ->
+              Logger.warning("Fan-out expansion failed: #{inspect(reason)}")
+              state
+          end
+        else
+          state
+        end
+      else
+        state
+      end
     end
   end
 

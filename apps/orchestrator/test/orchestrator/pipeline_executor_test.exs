@@ -98,7 +98,8 @@ defmodule Orchestrator.PipelineExecutorTest do
       active: %{},
       outputs: %{},
       rebuild_task: nil,
-      failed_node: nil
+      failed_node: nil,
+      dag: nil
     }
 
     Map.merge(defaults, overrides)
@@ -1069,6 +1070,128 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       {:noreply, new_state} = PipelineExecutor.handle_info({:agent_stopped, "unknown"}, state)
       assert new_state == state
+    end
+  end
+
+  describe "fan-out expansion on completion" do
+    setup %{project_path: project_path} do
+      run_id = "test-run-fanout"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      # Save a DAG with fan-out edges
+      dag = %DAG{
+        nodes: [
+          %DAG.Node{id: "create-beads", name: "Create Beads", agent_config: "test-agent"},
+          %DAG.Node{id: "worker", name: "Worker", agent_config: "dev-agent"},
+          %DAG.Node{id: "finish", name: "Finish", agent_config: "finish-agent"}
+        ],
+        edges: [
+          %DAG.Edge{from: "create-beads", to: "worker", fan_out: true},
+          %DAG.Edge{from: "worker", to: "finish", fan_in: true}
+        ]
+      }
+      DAG.save(project_path, dag)
+
+      %{run_id: run_id, outputs_dir: outputs_dir, dag: dag}
+    end
+
+    test "expands fan-out on source completion and emits units_added", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id,
+      dag: dag
+    } do
+      pubsub_name = :"TestPubSub#{System.unique_integer([:positive])}"
+      start_supervised!({Phoenix.PubSub, name: pubsub_name})
+      project_id = Path.basename(project_path)
+      Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
+
+      # Write fan-out source output with beads list
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{
+          "beads" => [
+            %{"id" => "bead-1", "title" => "Auth"},
+            %{"id" => "bead-2", "title" => "Database"}
+          ]
+        })
+      )
+
+      # Set up units: create-beads running, worker and finish pending
+      unit_cb = WorkUnit.new(%{id: "create-beads", title: "Create Beads", type: :implement, data: %{agent_config: "test-agent"}})
+      unit_cb = WorkUnit.start(unit_cb, "container-abc")
+      unit_w = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, blocked_by: ["create-beads"], data: %{agent_config: "dev-agent"}})
+      unit_f = WorkUnit.new(%{id: "finish", title: "Finish", type: :implement, blocked_by: ["worker"], data: %{agent_config: "finish-agent"}})
+      units = %{"create-beads" => unit_cb, "worker" => unit_w, "finish" => unit_f}
+
+      state = build_state(%{
+        project_path: project_path,
+        pubsub: pubsub_name,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "create-beads"},
+        dag: dag
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "create-beads", :success)
+
+      # create-beads should be completed
+      assert new_state.units["create-beads"].status == :completed
+
+      # Should have expanded: worker is now a parent, child units created
+      assert map_size(new_state.units) > 3
+      children = new_state.units |> Map.values() |> Enum.filter(& &1.parent == "worker")
+      assert length(children) == 2
+
+      # Verify child IDs
+      assert Map.has_key?(new_state.units, "bead-1-worker")
+      assert Map.has_key?(new_state.units, "bead-2-worker")
+
+      # finish should be blocked by "worker" (the parent)
+      assert "worker" in new_state.units["finish"].blocked_by
+
+      # units_added event should have been broadcast
+      assert_receive {:pipeline_event, ^run_id, {:units_added, ^run_id, added_ids}}
+      assert length(added_ids) == 2
+    end
+
+    test "does not expand when no fan-out edge", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id
+    } do
+      # Write normal output (no beads)
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"result" => "done"})
+      )
+
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+      unit = WorkUnit.start(unit, "container-abc")
+      units = %{"step-1" => unit}
+
+      # DAG without fan-out
+      simple_dag = %DAG{
+        nodes: [%DAG.Node{id: "step-1", name: "Step 1"}],
+        edges: [%DAG.Edge{from: "step-1", to: nil}]
+      }
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "step-1"},
+        dag: simple_dag
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "step-1", :success)
+
+      # No expansion should have happened
+      assert map_size(new_state.units) == 1
+      assert new_state.units["step-1"].status == :completed
     end
   end
 end
