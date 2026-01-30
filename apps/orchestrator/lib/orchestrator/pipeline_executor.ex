@@ -167,7 +167,103 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   @doc """
+  Builds the context prompt for a specific unit, dispatching by role.
+
+  - Fan-out children: get bead-specific data + chain predecessor output + pre-fan-out outputs
+  - Fan-in nodes: get collected outputs from all children of parent deps + pre-fan-out outputs
+  - Sequential nodes: get all prior outputs
+  """
+  @spec build_context_prompt(map(), WorkUnit.t()) :: String.t()
+  def build_context_prompt(state, unit) do
+    outputs_dir = ".i-love-you-3000/runs/#{state.run_id}/outputs"
+
+    base = """
+    [Pipeline context]
+    Design document: #{state.design_doc}
+    Output directory: #{outputs_dir}
+    Write your output to: #{outputs_dir}/#{unit.id}.json
+    """
+
+    cond do
+      # Fan-out child: gets bead data + chain predecessor output + pre-fan-out outputs
+      unit.parent != nil ->
+        bead_section = """
+
+        [Bead assignment]
+        Bead ID: #{unit.data["bead_id"]}
+        Bead title: #{unit.data["bead_title"]}
+        Bead description: #{unit.data["bead_description"]}
+        """
+
+        # Chain predecessor outputs (from blocked_by)
+        chain_outputs =
+          format_output_section(
+            unit.blocked_by
+            |> Enum.map(fn dep_id -> {dep_id, Map.get(state.outputs, dep_id)} end)
+            |> Enum.reject(fn {_, o} -> is_nil(o) end),
+            "Chain predecessor outputs"
+          )
+
+        # Pre-fan-out outputs (outputs from units with no parent)
+        pre_outputs =
+          format_output_section(
+            state.outputs
+            |> Enum.filter(fn {uid, _} ->
+              u = Map.get(state.units, uid)
+              u && u.parent == nil
+            end),
+            "Pre-fan-out outputs"
+          )
+
+        base <> pre_outputs <> bead_section <> chain_outputs
+
+      # Fan-in node: blocked by a parent grouping -> collect child outputs
+      has_parent_dependency?(unit, state.units) ->
+        parent_dep_ids =
+          Enum.filter(unit.blocked_by || [], fn dep_id ->
+            dep = Map.get(state.units, dep_id)
+            dep != nil and has_children?(dep_id, state.units)
+          end)
+
+        # Collect outputs from all children of parent deps
+        collected =
+          Enum.flat_map(parent_dep_ids, fn parent_id ->
+            WorkUnit.children(parent_id, state.units)
+            |> Enum.map(fn child -> {child.id, Map.get(state.outputs, child.id)} end)
+            |> Enum.reject(fn {_, o} -> is_nil(o) end)
+          end)
+
+        # Pre-fan-out outputs (non-parent, non-child outputs)
+        pre_outputs =
+          format_output_section(
+            state.outputs
+            |> Enum.filter(fn {uid, _} ->
+              u = Map.get(state.units, uid)
+              u && u.parent == nil && uid not in parent_dep_ids
+            end),
+            "Previous step outputs"
+          )
+
+        collected_section = format_output_section(collected, "Collected outputs from parallel group")
+
+        base <> pre_outputs <> collected_section
+
+      # Sequential: all prior outputs
+      true ->
+        all_outputs =
+          format_output_section(
+            Enum.to_list(state.outputs),
+            "Previous step outputs"
+          )
+
+        base <> all_outputs
+    end
+  end
+
+  @doc """
   Builds the context prompt to inject into a unit's agent prompt.
+
+  Legacy 1-arity version for backward compatibility.
   """
   @spec build_context_prompt(map()) :: String.t()
   def build_context_prompt(state) do
@@ -202,6 +298,30 @@ defmodule Orchestrator.PipelineExecutor do
 
       """
     end
+  end
+
+  defp format_output_section([], _heading), do: ""
+
+  defp format_output_section(outputs, heading) do
+    text =
+      Enum.map(outputs, fn {uid, output} ->
+        result = if output && output.result, do: Jason.encode!(output.result), else: "(no result)"
+        "- #{uid}: #{result}"
+      end)
+      |> Enum.join("\n")
+
+    "\n#{heading}:\n#{text}\n"
+  end
+
+  defp has_parent_dependency?(unit, units) do
+    Enum.any?(unit.blocked_by || [], fn dep_id ->
+      dep = Map.get(units, dep_id)
+      dep != nil and has_children?(dep_id, units)
+    end)
+  end
+
+  defp has_children?(parent_id, units) do
+    Enum.any?(units, fn {_id, u} -> u.parent == parent_id end)
   end
 
   @doc """
@@ -511,7 +631,7 @@ defmodule Orchestrator.PipelineExecutor do
   # Private functions
 
   defp spawn_unit(state, unit) do
-    context = build_context_prompt(state)
+    context = build_context_prompt(state, unit)
 
     case SandboxSupervisor.spawn_worker(
       state.supervisor,

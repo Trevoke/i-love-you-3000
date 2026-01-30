@@ -1194,4 +1194,111 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert new_state.units["step-1"].status == :completed
     end
   end
+
+  describe "layered context passing (build_context_prompt/2)" do
+    # Helper: create a completed WorkUnit (WorkUnit.new always sets status: :pending)
+    defp completed_unit(attrs) do
+      WorkUnit.new(attrs) |> Map.put(:status, :completed)
+    end
+
+    test "sequential unit gets all prior outputs" do
+      unit = WorkUnit.new(%{id: "step-2", title: "Step 2", type: :implement, data: %{}})
+
+      state = build_state(%{
+        design_doc: "docs/designs/feature.md",
+        run_id: "test-run-ctx",
+        units: %{
+          "step-1" => completed_unit(%{id: "step-1", type: :implement, data: %{}}),
+          "step-2" => unit
+        },
+        outputs: %{
+          "step-1" => WorkOutput.new(%{work_unit_id: "step-1", status: :success, result: %{"plan" => "do stuff"}})
+        }
+      })
+
+      context = PipelineExecutor.build_context_prompt(state, unit)
+
+      assert context =~ "step-1"
+      assert context =~ "do stuff"
+      assert context =~ "docs/designs/feature.md"
+    end
+
+    test "fan-out child gets bead-specific data and chain predecessor output" do
+      child_unit = WorkUnit.new(%{
+        id: "bead-1-code-review",
+        title: "Auth - Code Review",
+        type: :review,
+        parent: "worker",
+        blocked_by: ["bead-1-worker"],
+        data: %{
+          "bead_id" => "bead-1",
+          "bead_title" => "Auth module",
+          "bead_description" => "Implement auth",
+          "chain_node" => "code-review",
+          "agent_config" => "review-agent"
+        }
+      })
+
+      state = build_state(%{
+        design_doc: "docs/designs/feature.md",
+        run_id: "test-run-ctx",
+        units: %{
+          "bead-1-worker" => completed_unit(%{id: "bead-1-worker", type: :implement, parent: "worker", data: %{}}),
+          "bead-1-code-review" => child_unit,
+          "worker" => WorkUnit.new(%{id: "worker", type: :implement, data: %{}}),
+          "create-beads" => completed_unit(%{id: "create-beads", type: :implement, data: %{}})
+        },
+        outputs: %{
+          "create-beads" => WorkOutput.new(%{work_unit_id: "create-beads", status: :success, result: %{"plan" => "..."}}),
+          "bead-1-worker" => WorkOutput.new(%{work_unit_id: "bead-1-worker", status: :success, result: %{"code" => "impl.ex"}})
+        }
+      })
+
+      context = PipelineExecutor.build_context_prompt(state, child_unit)
+
+      # Should see bead-specific data
+      assert context =~ "bead-1"
+      assert context =~ "Auth module"
+      assert context =~ "Implement auth"
+      # Should see chain predecessor output
+      assert context =~ "bead-1-worker"
+      assert context =~ "impl.ex"
+      # Should see pre-fan-out output
+      assert context =~ "create-beads"
+    end
+
+    test "fan-in node gets collected outputs from all children" do
+      fan_in_unit = WorkUnit.new(%{
+        id: "finish",
+        title: "Finish",
+        type: :complete,
+        blocked_by: ["worker"],
+        data: %{"agent_config" => "finish-agent"}
+      })
+
+      state = build_state(%{
+        design_doc: "docs/designs/feature.md",
+        run_id: "test-run-ctx2",
+        units: %{
+          "worker" => WorkUnit.new(%{id: "worker", type: :implement, data: %{}}),
+          "bead-1-worker" => completed_unit(%{id: "bead-1-worker", type: :implement, parent: "worker", data: %{}}),
+          "bead-2-worker" => completed_unit(%{id: "bead-2-worker", type: :implement, parent: "worker", data: %{}}),
+          "finish" => fan_in_unit
+        },
+        outputs: %{
+          "bead-1-worker" => WorkOutput.new(%{work_unit_id: "bead-1-worker", status: :success, result: %{"file" => "a.ex"}}),
+          "bead-2-worker" => WorkOutput.new(%{work_unit_id: "bead-2-worker", status: :success, result: %{"file" => "b.ex"}})
+        }
+      })
+
+      context = PipelineExecutor.build_context_prompt(state, fan_in_unit)
+
+      # Should see both bead outputs
+      assert context =~ "bead-1-worker"
+      assert context =~ "bead-2-worker"
+      assert context =~ "a.ex"
+      assert context =~ "b.ex"
+    end
+  end
+
 end
