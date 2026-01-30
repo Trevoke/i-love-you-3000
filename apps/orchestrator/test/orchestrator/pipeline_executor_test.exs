@@ -74,7 +74,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       "# Requirements\n"
     )
 
-    on_exit(fn -> File.rm_rf!(test_project) end)
+    on_exit(fn -> File.rm_rf(test_project) end)
     %{project_path: test_project}
   end
 
@@ -216,7 +216,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       output_dir = Path.join([test_dir, ".i-love-you-3000", "runs", run_id, "outputs"])
       File.mkdir_p!(output_dir)
 
-      on_exit(fn -> File.rm_rf!(test_dir) end)
+      on_exit(fn -> File.rm_rf(test_dir) end)
 
       %{project_path: test_dir, run_id: run_id, output_dir: output_dir}
     end
@@ -294,7 +294,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Create a minimal requirements.txt
       File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
 
-      on_exit(fn -> File.rm_rf!(test_dir) end)
+      on_exit(fn -> File.rm_rf(test_dir) end)
       %{project_path: test_dir}
     end
 
@@ -358,7 +358,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       outputs_dir = Path.join([test_dir, ".i-love-you-3000", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
-      on_exit(fn -> File.rm_rf!(test_dir) end)
+      on_exit(fn -> File.rm_rf(test_dir) end)
       %{project_path: test_dir, run_id: run_id, outputs_dir: outputs_dir}
     end
 
@@ -414,7 +414,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Create requirements.txt
       File.write!(Path.join(orchestrator_dir, "requirements.txt"), "# Requirements\n")
 
-      on_exit(fn -> File.rm_rf!(test_dir) end)
+      on_exit(fn -> File.rm_rf(test_dir) end)
       %{project_path: test_dir, run_id: run_id, outputs_dir: outputs_dir}
     end
 
@@ -1100,6 +1100,98 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert map_size(new_state.units) == 1
       assert new_state.units["step-1"].status == :completed
     end
+
+    test "expands fan-out with bare string bead IDs (normalize_beads regression)", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id,
+      dag: dag
+    } do
+      # Write fan-out source output with BARE STRING bead IDs —
+      # the format that triggered the production FunctionClauseError
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{
+          "beads" => ["proj-99q", "proj-e7l"]
+        })
+      )
+
+      unit_cb = WorkUnit.new(%{id: "create-beads", title: "Create Beads", type: :implement, data: %{agent_config: "test-agent"}})
+      unit_cb = WorkUnit.start(unit_cb, "container-abc")
+      unit_w = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, blocked_by: ["create-beads"], data: %{agent_config: "dev-agent"}})
+      unit_f = WorkUnit.new(%{id: "finish", title: "Finish", type: :implement, blocked_by: ["worker"], data: %{agent_config: "finish-agent"}})
+      units = %{"create-beads" => unit_cb, "worker" => unit_w, "finish" => unit_f}
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "create-beads"},
+        dag: dag
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "create-beads", :success)
+
+      assert new_state.units["create-beads"].status == :completed
+      assert map_size(new_state.units) > 3
+
+      children = new_state.units |> Map.values() |> Enum.filter(& &1.parent == "worker")
+      assert length(children) == 2
+
+      assert Map.has_key?(new_state.units, "proj-99q-worker")
+      assert Map.has_key?(new_state.units, "proj-e7l-worker")
+
+      child = new_state.units["proj-99q-worker"]
+      assert child.data["bead_id"] == "proj-99q"
+    end
+
+    test "hydrates bare string bead IDs from issues.jsonl", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id,
+      dag: dag
+    } do
+      # Create .beads/issues.jsonl with hydration data
+      beads_dir = Path.join(project_path, ".beads")
+      File.mkdir_p!(beads_dir)
+      File.write!(
+        Path.join(beads_dir, "issues.jsonl"),
+        ~s|{"id":"proj-99q","title":"Auth module","description":"Implement authentication"}\n| <>
+        ~s|{"id":"proj-e7l","title":"Database layer","description":"Set up Ecto schemas"}\n|
+      )
+
+      File.write!(
+        Path.join(outputs_dir, "create-beads.json"),
+        Jason.encode!(%{"beads" => ["proj-99q", "proj-e7l"]})
+      )
+
+      unit_cb = WorkUnit.new(%{id: "create-beads", title: "Create Beads", type: :implement, data: %{agent_config: "test-agent"}})
+      unit_cb = WorkUnit.start(unit_cb, "container-abc")
+      unit_w = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, blocked_by: ["create-beads"], data: %{agent_config: "dev-agent"}})
+      unit_f = WorkUnit.new(%{id: "finish", title: "Finish", type: :implement, blocked_by: ["worker"], data: %{agent_config: "finish-agent"}})
+      units = %{"create-beads" => unit_cb, "worker" => unit_w, "finish" => unit_f}
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "create-beads"},
+        dag: dag
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "create-beads", :success)
+
+      child1 = new_state.units["proj-99q-worker"]
+      assert child1.data["bead_id"] == "proj-99q"
+      assert child1.data["bead_title"] == "Auth module"
+      assert child1.data["bead_description"] == "Implement authentication"
+
+      child2 = new_state.units["proj-e7l-worker"]
+      assert child2.data["bead_id"] == "proj-e7l"
+      assert child2.data["bead_title"] == "Database layer"
+    end
   end
 
   describe "layered context passing (build_context_prompt/2)" do
@@ -1313,7 +1405,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Original unit should be failed
       assert new_state.units["step-1"].status == :failed
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
 
     test "retry unit copies data from the failed unit" do
@@ -1358,7 +1450,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert builder.data["tool"] == "ffmpeg"
       assert builder.data["context"] == "video"
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
   end
 
@@ -1403,7 +1495,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert assessor.type == :assess
       assert assessor.blocked_by == ["bead-1-worker"]
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
 
     test "does NOT create assessor for assessor-created children" do
@@ -1445,7 +1537,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Should NOT have created assessor (one level only)
       refute Map.has_key?(new_state.units, "assessor-fix-edge-worker")
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
 
     test "creates followup chains when assessor completes with approved items" do
@@ -1497,7 +1589,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert new_state.units["fix-edge-worker"].parent == "worker"
       assert new_state.units["fix-edge-worker"].data["from_assessor"] == true
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
   end
 
@@ -1590,7 +1682,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Parent should be marked as completed
       assert new_state.units["worker"].status == :completed
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
 
     test "marks parent as failed when any child failed" do
@@ -1622,7 +1714,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Parent should be marked as failed (because child b1 failed)
       assert new_state.units["worker"].status == :failed
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
 
     test "does not mark parent when children still running" do
@@ -1654,7 +1746,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       # Parent should still be pending (b1 still running)
       assert new_state.units["worker"].status == :pending
 
-      File.rm_rf!(project_path)
+      File.rm_rf(project_path)
     end
   end
 end
