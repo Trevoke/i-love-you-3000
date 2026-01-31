@@ -65,6 +65,20 @@ defmodule OrchestratorWeb.SeederTest do
     end
   end
 
+  describe "seed skills" do
+    test "seed skills include fan-out agent skills" do
+      skills_path = Application.app_dir(:orchestrator_web, "priv/seed_skills")
+      dirs = File.ls!(skills_path) |> Enum.sort()
+
+      for skill <- ["using-git-worktrees", "test-driven-development",
+                    "requesting-code-review", "finishing-a-development-branch"] do
+        assert skill in dirs, "Missing seed skill: #{skill}"
+        skill_md = Path.join([skills_path, skill, "SKILL.md"])
+        assert File.exists?(skill_md), "Missing SKILL.md for #{skill}"
+      end
+    end
+  end
+
   describe "seed DAG structure" do
     test "seed DAG has 5-node fan-out chain" do
       dag_path = Application.app_dir(:orchestrator_web, "priv/seed_dag.json")
