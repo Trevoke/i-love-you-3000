@@ -162,6 +162,35 @@ defmodule Orchestrator.WorkUnitTest do
     end
   end
 
+  describe "skip/1" do
+    test "marks a pending unit as skipped" do
+      unit = WorkUnit.new(%{id: "u1", type: :implement, data: %{}})
+      skipped = WorkUnit.skip(unit)
+      assert skipped.status == :skipped
+    end
+  end
+
+  describe "ready?/2 with skipped dependencies" do
+    test "treats skipped deps as satisfied" do
+      dep = %{WorkUnit.new(%{id: "dep", type: :implement, data: %{}}) | status: :skipped}
+      unit = WorkUnit.new(%{id: "u1", type: :implement, data: %{}, blocked_by: ["dep"]})
+      units = %{"dep" => dep, "u1" => unit}
+      assert WorkUnit.ready?(unit, units)
+    end
+  end
+
+  describe "parent_complete?/2 with skipped children" do
+    test "treats skipped children as terminal" do
+      units = %{
+        "root" => %WorkUnit{id: "root", status: :pending, type: :implement, parent: nil, data: %{}},
+        "child-1" => %WorkUnit{id: "child-1", status: :completed, type: :implement, parent: "root", data: %{}},
+        "child-2" => %WorkUnit{id: "child-2", status: :skipped, type: :implement, parent: "root", data: %{}}
+      }
+
+      assert WorkUnit.parent_complete?("root", units)
+    end
+  end
+
   describe "serialization" do
     test "to_map/1 and from_map/1 round-trip" do
       unit = WorkUnit.new(%{
@@ -182,6 +211,14 @@ defmodule Orchestrator.WorkUnitTest do
       assert restored.parent == unit.parent
       assert restored.blocked_by == unit.blocked_by
       assert restored.status == unit.status
+    end
+
+    test "round-trips skipped status" do
+      unit = %{WorkUnit.new(%{id: "u1", type: :implement, data: %{}}) | status: :skipped}
+      map = WorkUnit.to_map(unit)
+      assert map["status"] == "skipped"
+      restored = WorkUnit.from_map(map)
+      assert restored.status == :skipped
     end
   end
 end

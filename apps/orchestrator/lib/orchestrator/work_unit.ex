@@ -7,7 +7,7 @@ defmodule Orchestrator.WorkUnit do
   it is pending and all its `blocked_by` units are completed.
   """
 
-  @type status :: :pending | :running | :completed | :failed
+  @type status :: :pending | :running | :completed | :failed | :skipped
   @type work_type :: :research | :implement | :test | :review | :merge | :assess | :complete | atom()
 
   @type t :: %__MODULE__{
@@ -60,7 +60,7 @@ defmodule Orchestrator.WorkUnit do
   def ready?(%__MODULE__{status: :pending, blocked_by: blocked_by}, all_units) do
     Enum.all?(blocked_by, fn dep_id ->
       case Map.get(all_units, dep_id) do
-        %__MODULE__{status: :completed} -> true
+        %__MODULE__{status: status} when status in [:completed, :skipped] -> true
         _ -> false
       end
     end)
@@ -90,6 +90,12 @@ defmodule Orchestrator.WorkUnit do
     %{unit | status: :failed, error: error}
   end
 
+  @doc "Marks a pending unit as skipped (bypassed during chain restart)."
+  @spec skip(t()) :: t()
+  def skip(%__MODULE__{status: :pending} = unit) do
+    %{unit | status: :skipped}
+  end
+
   @doc "Resets failed unit for retry."
   @spec reset_for_retry(t()) :: t()
   def reset_for_retry(%__MODULE__{status: :failed} = unit) do
@@ -102,7 +108,7 @@ defmodule Orchestrator.WorkUnit do
     kids = children(parent_id, all_units)
 
     length(kids) > 0 and
-      Enum.all?(kids, fn child -> child.status in [:completed, :failed] end)
+      Enum.all?(kids, fn child -> child.status in [:completed, :failed, :skipped] end)
   end
 
   @doc "Returns direct children of a parent."
@@ -169,6 +175,7 @@ defmodule Orchestrator.WorkUnit do
   defp parse_status("running"), do: :running
   defp parse_status("completed"), do: :completed
   defp parse_status("failed"), do: :failed
+  defp parse_status("skipped"), do: :skipped
 
   defp datetime_to_string(nil), do: nil
   defp datetime_to_string(dt), do: DateTime.to_iso8601(dt)
