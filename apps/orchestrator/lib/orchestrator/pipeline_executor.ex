@@ -37,7 +37,7 @@ defmodule Orchestrator.PipelineExecutor do
     }
   end
 
-  alias Orchestrator.{Events, WorkUnit, WorkTree, WorkOutput, SandboxSupervisor}
+  alias Orchestrator.{ChainRestart, Events, WorkUnit, WorkTree, WorkOutput, SandboxSupervisor}
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
 
   defstruct [
@@ -811,6 +811,9 @@ defmodule Orchestrator.PipelineExecutor do
             # Assessor: expand approved followup items into new chains
             new_state = maybe_expand_assessor_output(new_state, unit_id)
 
+            # Chain restart: re-run a bead chain when finish-branch signals restart
+            new_state = maybe_restart_chain(new_state, unit_id)
+
             # Check for completed parent groupings and update their status
             completed_parents = WorkTree.completed_parents(new_state.units)
 
@@ -1021,6 +1024,37 @@ defmodule Orchestrator.PipelineExecutor do
     end
   end
 
+  defp maybe_restart_chain(state, unit_id) do
+    output = Map.get(state.outputs, unit_id)
+    output_data = if output && output.result, do: output.result, else: %{}
+
+    case ChainRestart.maybe_restart(output_data, unit_id, state.units, state.dag) do
+      :no_restart ->
+        state
+
+      {:restart, new_units, added_ids, skip_id} ->
+        # Skip the sibling cleanup-worktree unit if it's still pending
+        units =
+          case Map.get(state.units, skip_id) do
+            %WorkUnit{status: :pending} = skip_unit ->
+              Map.put(state.units, skip_id, WorkUnit.skip(skip_unit))
+
+            _ ->
+              state.units
+          end
+
+        # Merge new restart chain units
+        units = Map.merge(units, new_units)
+        TreePersistence.save(state.project_path, state.run_id, units)
+        broadcast_state_change(state, Events.units_added(state.run_id, added_ids))
+        %{state | units: units}
+
+      :max_restarts_exceeded ->
+        Logger.warning("Chain restart max_restarts_exceeded for unit #{unit_id}")
+        state
+    end
+  end
+
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok
 
   defp broadcast_state_change(state, event) do
@@ -1071,6 +1105,13 @@ defmodule Orchestrator.PipelineExecutor do
     """
     def test_spawn_unit(state, unit) do
       spawn_unit(state, unit)
+    end
+
+    @doc """
+    Test helper: Calls maybe_restart_chain.
+    """
+    def test_maybe_restart_chain(state, unit_id) do
+      maybe_restart_chain(state, unit_id)
     end
   end
 end

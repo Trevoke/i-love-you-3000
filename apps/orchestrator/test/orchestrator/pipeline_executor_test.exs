@@ -1789,4 +1789,289 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert loaded["step-3"].status == :completed
     end
   end
+
+  describe "chain restart on completion" do
+    setup %{project_path: project_path} do
+      run_id = "test-run-chain-restart"
+      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      %{run_id: run_id, outputs_dir: outputs_dir}
+    end
+
+    # Helper: build a state with a fan-out chain containing a finish-branch unit.
+    # The chain looks like a real fan-out expansion:
+    #   entry (parent) -> bead-1-setup-worktree -> ... -> bead-1-finish-branch -> bead-1-cleanup-worktree
+    defp build_chain_state(project_path, run_id, extra_units \\ %{}, extra_opts \\ []) do
+      entry = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+
+      setup_wt = WorkUnit.new(%{
+        id: "bead-1-setup-worktree",
+        title: "setup-worktree",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["create-beads"],
+        data: %{"bead_id" => "bead-1", "bead_title" => "Auth", "bead_description" => "Implement auth", "agent_config" => "setup-worktree"}
+      })
+      setup_wt = %{setup_wt | status: :completed, completed_at: DateTime.utc_now()}
+
+      implement = WorkUnit.new(%{
+        id: "bead-1-implement",
+        title: "implement",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["bead-1-setup-worktree"],
+        data: %{"bead_id" => "bead-1", "bead_title" => "Auth", "bead_description" => "Implement auth", "agent_config" => "implement"}
+      })
+      implement = %{implement | status: :completed, completed_at: DateTime.utc_now()}
+
+      code_review = WorkUnit.new(%{
+        id: "bead-1-code-review",
+        title: "code-review",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["bead-1-implement"],
+        data: %{"bead_id" => "bead-1", "bead_title" => "Auth", "bead_description" => "Implement auth", "agent_config" => "code-review"}
+      })
+      code_review = %{code_review | status: :completed, completed_at: DateTime.utc_now()}
+
+      finish_branch = WorkUnit.new(%{
+        id: "bead-1-finish-branch",
+        title: "finish-branch",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["bead-1-code-review"],
+        data: %{"bead_id" => "bead-1", "bead_title" => "Auth", "bead_description" => "Implement auth", "agent_config" => "finish-branch"}
+      })
+      finish_branch = WorkUnit.start(finish_branch, "container-finish")
+
+      cleanup_wt = WorkUnit.new(%{
+        id: "bead-1-cleanup-worktree",
+        title: "cleanup-worktree",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["bead-1-finish-branch"],
+        data: %{"bead_id" => "bead-1", "bead_title" => "Auth", "bead_description" => "Implement auth", "agent_config" => "cleanup-worktree"}
+      })
+
+      units = %{
+        "worker" => entry,
+        "bead-1-setup-worktree" => setup_wt,
+        "bead-1-implement" => implement,
+        "bead-1-code-review" => code_review,
+        "bead-1-finish-branch" => finish_branch,
+        "bead-1-cleanup-worktree" => cleanup_wt
+      }
+
+      units = Map.merge(units, extra_units)
+
+      dag = Keyword.get(extra_opts, :dag, nil)
+
+      build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-finish" => "bead-1-finish-branch"},
+        dag: dag
+      })
+    end
+
+    test "does not restart when output has no restart signal", %{
+      project_path: project_path,
+      run_id: run_id,
+      outputs_dir: outputs_dir
+    } do
+      # Write output with merged: true (no restart signal)
+      File.write!(
+        Path.join(outputs_dir, "bead-1-finish-branch.json"),
+        Jason.encode!(%{"merged" => true})
+      )
+
+      state = build_chain_state(project_path, run_id)
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(
+          state, "container-finish", "bead-1-finish-branch", :success
+        )
+
+      # finish-branch should be completed
+      assert new_state.units["bead-1-finish-branch"].status == :completed
+
+      # No new restart units should exist
+      refute Enum.any?(Map.keys(new_state.units), &String.contains?(&1, "-r1-"))
+
+      # Total units should be same as before
+      assert map_size(new_state.units) == map_size(state.units)
+    end
+
+    test "creates restart chain when finish-branch outputs restart: true", %{
+      project_path: project_path,
+      run_id: run_id,
+      outputs_dir: outputs_dir
+    } do
+      # Write output with restart signal
+      File.write!(
+        Path.join(outputs_dir, "bead-1-finish-branch.json"),
+        Jason.encode!(%{"merged" => false, "restart" => true})
+      )
+
+      state = build_chain_state(project_path, run_id)
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(
+          state, "container-finish", "bead-1-finish-branch", :success
+        )
+
+      # finish-branch should be completed
+      assert new_state.units["bead-1-finish-branch"].status == :completed
+
+      # Should have 5 new restart units (r1 chain)
+      assert Map.has_key?(new_state.units, "bead-1-r1-setup-worktree")
+      assert Map.has_key?(new_state.units, "bead-1-r1-implement")
+      assert Map.has_key?(new_state.units, "bead-1-r1-code-review")
+      assert Map.has_key?(new_state.units, "bead-1-r1-finish-branch")
+      assert Map.has_key?(new_state.units, "bead-1-r1-cleanup-worktree")
+
+      # Total should be original 6 + 5 new = 11
+      assert map_size(new_state.units) == 11
+
+      # New chain's first unit should be blocked by the completed finish-branch
+      r1_setup = new_state.units["bead-1-r1-setup-worktree"]
+      assert r1_setup.blocked_by == ["bead-1-finish-branch"]
+      assert r1_setup.parent == "worker"
+
+      # Chain ordering should be correct
+      assert new_state.units["bead-1-r1-implement"].blocked_by == ["bead-1-r1-setup-worktree"]
+      assert new_state.units["bead-1-r1-code-review"].blocked_by == ["bead-1-r1-implement"]
+      assert new_state.units["bead-1-r1-finish-branch"].blocked_by == ["bead-1-r1-code-review"]
+      assert new_state.units["bead-1-r1-cleanup-worktree"].blocked_by == ["bead-1-r1-finish-branch"]
+
+      # Bead data should be inherited
+      assert r1_setup.data["bead_id"] == "bead-1"
+      assert r1_setup.data["bead_title"] == "Auth"
+    end
+
+    test "marks original cleanup-worktree as skipped on restart", %{
+      project_path: project_path,
+      run_id: run_id,
+      outputs_dir: outputs_dir
+    } do
+      # Write output with restart signal
+      File.write!(
+        Path.join(outputs_dir, "bead-1-finish-branch.json"),
+        Jason.encode!(%{"merged" => false, "restart" => true})
+      )
+
+      state = build_chain_state(project_path, run_id)
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(
+          state, "container-finish", "bead-1-finish-branch", :success
+        )
+
+      # The original cleanup-worktree should be skipped
+      assert new_state.units["bead-1-cleanup-worktree"].status == :skipped
+    end
+
+    test "logs warning on max restarts exceeded", %{
+      project_path: project_path,
+      run_id: run_id,
+      outputs_dir: outputs_dir
+    } do
+      import ExUnit.CaptureLog
+
+      # Write output with restart signal
+      File.write!(
+        Path.join(outputs_dir, "bead-1-r3-finish-branch.json"),
+        Jason.encode!(%{"merged" => false, "restart" => true})
+      )
+
+      # Build state with 3 existing restart rounds already present
+      # We need r1, r2, r3 chains' setup-worktree units to exist
+      r1_setup = WorkUnit.new(%{
+        id: "bead-1-r1-setup-worktree",
+        title: "setup-worktree",
+        type: :implement,
+        parent: "worker",
+        data: %{"bead_id" => "bead-1", "agent_config" => "setup-worktree"}
+      })
+      r1_setup = %{r1_setup | status: :completed, completed_at: DateTime.utc_now()}
+
+      r2_setup = WorkUnit.new(%{
+        id: "bead-1-r2-setup-worktree",
+        title: "setup-worktree",
+        type: :implement,
+        parent: "worker",
+        data: %{"bead_id" => "bead-1", "agent_config" => "setup-worktree"}
+      })
+      r2_setup = %{r2_setup | status: :completed, completed_at: DateTime.utc_now()}
+
+      r3_setup = WorkUnit.new(%{
+        id: "bead-1-r3-setup-worktree",
+        title: "setup-worktree",
+        type: :implement,
+        parent: "worker",
+        data: %{"bead_id" => "bead-1", "agent_config" => "setup-worktree"}
+      })
+      r3_setup = %{r3_setup | status: :completed, completed_at: DateTime.utc_now()}
+
+      # The finish-branch for r3 (currently running)
+      r3_finish = WorkUnit.new(%{
+        id: "bead-1-r3-finish-branch",
+        title: "finish-branch",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["bead-1-r3-code-review"],
+        data: %{"bead_id" => "bead-1", "bead_title" => "Auth", "bead_description" => "Implement auth", "agent_config" => "finish-branch"}
+      })
+      r3_finish = WorkUnit.start(r3_finish, "container-r3-finish")
+
+      r3_cleanup = WorkUnit.new(%{
+        id: "bead-1-r3-cleanup-worktree",
+        title: "cleanup-worktree",
+        type: :implement,
+        parent: "worker",
+        blocked_by: ["bead-1-r3-finish-branch"],
+        data: %{"bead_id" => "bead-1", "agent_config" => "cleanup-worktree"}
+      })
+
+      extra_units = %{
+        "bead-1-r1-setup-worktree" => r1_setup,
+        "bead-1-r2-setup-worktree" => r2_setup,
+        "bead-1-r3-setup-worktree" => r3_setup,
+        "bead-1-r3-finish-branch" => r3_finish,
+        "bead-1-r3-cleanup-worktree" => r3_cleanup
+      }
+
+      # Build a state that already has 3 restart rounds.
+      # We override the active map and the finish-branch unit to point to r3.
+      entry = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
+      units = Map.merge(%{"worker" => entry}, extra_units)
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-r3-finish" => "bead-1-r3-finish-branch"}
+      })
+
+      unit_count_before = map_size(state.units)
+
+      log =
+        capture_log(fn ->
+          {:noreply, new_state} =
+            PipelineExecutor.test_handle_unit_completion(
+              state, "container-r3-finish", "bead-1-r3-finish-branch", :success
+            )
+
+          # No new units should be created (max restarts exceeded)
+          assert map_size(new_state.units) == unit_count_before
+
+          # No r4 chain should exist
+          refute Enum.any?(Map.keys(new_state.units), &String.contains?(&1, "-r4-"))
+        end)
+
+      assert log =~ "max_restarts_exceeded" or log =~ "Max restarts"
+    end
+  end
 end
