@@ -12,7 +12,7 @@ defmodule OrchestratorWeb.SeederTest do
     Application.put_env(:orchestrator_web, :skip_seeding, false)
 
     on_exit(fn ->
-      File.rm_rf!(test_dir)
+      File.rm_rf(test_dir)
       Application.put_env(:orchestrator_web, :skip_seeding, true)
     end)
 
@@ -42,6 +42,34 @@ defmodule OrchestratorWeb.SeederTest do
 
       content = File.read!(req_path)
       assert content == "# Custom requirements\nemacs\n"
+    end
+  end
+
+  describe "seed DAG structure" do
+    test "seed DAG has 5-node fan-out chain" do
+      dag_path = Application.app_dir(:orchestrator_web, "priv/seed_dag.json")
+      {:ok, content} = File.read(dag_path)
+      {:ok, dag_data} = Jason.decode(content)
+
+      node_ids = Enum.map(dag_data["nodes"], & &1["id"])
+      assert "setup-worktree" in node_ids
+      assert "implement" in node_ids
+      assert "code-review" in node_ids
+      assert "finish-branch" in node_ids
+      assert "cleanup-worktree" in node_ids
+      assert "pipeline-complete" in node_ids
+      refute "worker" in node_ids
+      refute "finish-dev" in node_ids
+
+      # Verify fan-out/fan-in edges
+      edges = dag_data["edges"]
+      fan_out_edge = Enum.find(edges, & &1["fan_out"])
+      assert fan_out_edge["from"] == "create-beads"
+      assert fan_out_edge["to"] == "setup-worktree"
+
+      fan_in_edge = Enum.find(edges, & &1["fan_in"])
+      assert fan_in_edge["from"] == "cleanup-worktree"
+      assert fan_in_edge["to"] == "pipeline-complete"
     end
   end
 end
