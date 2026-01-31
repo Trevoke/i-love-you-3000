@@ -12,6 +12,8 @@ A general-purpose orchestrator for parallel agent work. It coordinates multiple 
 
 **Work Unit** - A runtime instance of a DAG node. Has a status (pending, running, completed, failed), dependencies on other units, and optional parent grouping. The full pipeline state is the set of all work units for a run.
 
+**Workspace** - An isolated environment where an agent does its work. Parallel agents each get their own workspace so they don't interfere with each other. Workspaces have a lifecycle: they are allocated before work begins and cleaned up after results are merged back. This lifecycle is the same whether work succeeds or fails — "clean up and start over" is just deallocate and reallocate, not an exceptional path. Currently implemented as git worktrees. The workspace mechanism is not permanent; the requirement is isolation between parallel agents with the ability to merge results back.
+
 **Shared Work State** - A mechanism for tracking work progress across git branches, agents, and parallel execution on the same codebase. Currently implemented via beads (a file-based tracking system). The storage backend is not permanent; the requirement is cross-branch, cross-agent work tracking.
 
 **Blackboard** - A shared information space where agents within a pipeline can post and read information during execution. This enables agents to influence each other's work without direct coupling. Not yet implemented.
