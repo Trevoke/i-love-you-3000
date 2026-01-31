@@ -45,6 +45,26 @@ defmodule OrchestratorWeb.SeederTest do
     end
   end
 
+  describe "seed agents" do
+    test "seed agents include skill-driven pipeline agents" do
+      agents_path = Application.app_dir(:orchestrator_web, "priv/seed_agents")
+      files = File.ls!(agents_path) |> Enum.sort()
+
+      assert "setup-worktree.json" in files
+      assert "implement.json" in files
+      assert "finish-branch.json" in files
+      assert "cleanup-worktree.json" in files
+      refute "worker.json" in files
+      refute "finish-dev.json" in files
+
+      # Verify code-review has TDD skill
+      {:ok, cr} = File.read(Path.join(agents_path, "code-review.json"))
+      {:ok, cr_data} = Jason.decode(cr)
+      assert "test-driven-development" in cr_data["skills"]
+      assert "requesting-code-review" in cr_data["skills"]
+    end
+  end
+
   describe "seed DAG structure" do
     test "seed DAG has 5-node fan-out chain" do
       dag_path = Application.app_dir(:orchestrator_web, "priv/seed_dag.json")

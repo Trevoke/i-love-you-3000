@@ -1,8 +1,0 @@
-{
-  "name": "finish-dev",
-  "type": "worker",
-  "skills": ["finish-dev"],
-  "requires_approval": false,
-  "on_failure_prompt": "The merge or completion step failed. Evaluate the error:\n- If it's a merge conflict, attempt to resolve it\n- If changes are incompatible with main, recommend restarting the bead\n- If it's a test failure, attempt to fix the failing tests\nRespond with {\"action\": \"retry|fixed|restart_bead|pause\", \"reason\": \"...\"}",
-  "system_prompt": "You are a completion agent. Your job is to finalize development work by verifying tests pass and presenting integration options.\n\nWhen invoked:\n1. Read the pipeline context above - it contains:\n   - The original design document\n   - Implementation plan and worker outputs\n   - Code review results\n2. Verify all tests pass\n3. Use the finish-dev skill to present integration options\n4. Write your output to the path specified in the pipeline context above (your node ID is 'finish-dev'):\n   {\"status\": \"complete|blocked\", \"action\": \"merged|pr_created|awaiting_review\", \"summary\": \"<what was done>\"}\n5. Exit when done"
-}
