@@ -159,6 +159,97 @@ defmodule Orchestrator.FanOutTest do
     end
   end
 
+  describe "expand/4 with 5-node chain" do
+    test "creates per-bead chains with 5 nodes each" do
+      dag = %DAG{
+        nodes: [
+          %Node{id: "source", name: "Source", produces_work: true},
+          %Node{id: "setup-worktree", name: "Setup Worktree", agent_config: "setup-worktree"},
+          %Node{id: "implement", name: "Implement", agent_config: "implement"},
+          %Node{id: "code-review", name: "Code Review", agent_config: "code-review"},
+          %Node{id: "finish-branch", name: "Finish Branch", agent_config: "finish-branch"},
+          %Node{id: "cleanup-worktree", name: "Cleanup", agent_config: "cleanup-worktree"},
+          %Node{id: "done", name: "Done"}
+        ],
+        edges: [
+          %Edge{from: "source", to: "setup-worktree", fan_out: true},
+          %Edge{from: "setup-worktree", to: "implement"},
+          %Edge{from: "implement", to: "code-review"},
+          %Edge{from: "code-review", to: "finish-branch"},
+          %Edge{from: "finish-branch", to: "cleanup-worktree"},
+          %Edge{from: "cleanup-worktree", to: "done", fan_in: true}
+        ]
+      }
+
+      units = units_map([
+        make_unit("source", status: :completed),
+        make_unit("setup-worktree", blocked_by: ["source"]),
+        make_unit("implement", blocked_by: ["setup-worktree"]),
+        make_unit("code-review", blocked_by: ["implement"]),
+        make_unit("finish-branch", blocked_by: ["code-review"]),
+        make_unit("cleanup-worktree", blocked_by: ["finish-branch"]),
+        make_unit("done", blocked_by: ["cleanup-worktree"])
+      ])
+
+      beads = [
+        %{"id" => "bead-1", "title" => "Auth", "description" => "Add auth"},
+        %{"id" => "bead-2", "title" => "API", "description" => "Add API"}
+      ]
+
+      {:ok, updated, added_ids} = FanOut.expand(units, dag, "source", beads)
+
+      # 5 nodes per bead x 2 beads = 10 child units
+      assert length(added_ids) == 10
+
+      # Verify chain order for bead-1
+      b1_setup = updated["bead-1-setup-worktree"]
+      b1_impl = updated["bead-1-implement"]
+      b1_review = updated["bead-1-code-review"]
+      b1_finish = updated["bead-1-finish-branch"]
+      b1_cleanup = updated["bead-1-cleanup-worktree"]
+
+      assert b1_setup.blocked_by == ["source"]
+      assert b1_impl.blocked_by == ["bead-1-setup-worktree"]
+      assert b1_review.blocked_by == ["bead-1-implement"]
+      assert b1_finish.blocked_by == ["bead-1-code-review"]
+      assert b1_cleanup.blocked_by == ["bead-1-finish-branch"]
+
+      # All parented to entry node
+      assert b1_setup.parent == "setup-worktree"
+      assert b1_impl.parent == "setup-worktree"
+      assert b1_review.parent == "setup-worktree"
+      assert b1_finish.parent == "setup-worktree"
+      assert b1_cleanup.parent == "setup-worktree"
+
+      # Verify chain order for bead-2
+      b2_setup = updated["bead-2-setup-worktree"]
+      b2_impl = updated["bead-2-implement"]
+      b2_review = updated["bead-2-code-review"]
+      b2_finish = updated["bead-2-finish-branch"]
+      b2_cleanup = updated["bead-2-cleanup-worktree"]
+
+      assert b2_setup.blocked_by == ["source"]
+      assert b2_impl.blocked_by == ["bead-2-setup-worktree"]
+      assert b2_review.blocked_by == ["bead-2-implement"]
+      assert b2_finish.blocked_by == ["bead-2-code-review"]
+      assert b2_cleanup.blocked_by == ["bead-2-finish-branch"]
+
+      # All parented to entry node
+      assert b2_setup.parent == "setup-worktree"
+      assert b2_cleanup.parent == "setup-worktree"
+
+      # Intermediate placeholders removed, entry node kept
+      assert Map.has_key?(updated, "setup-worktree")
+      refute Map.has_key?(updated, "implement")
+      refute Map.has_key?(updated, "code-review")
+      refute Map.has_key?(updated, "finish-branch")
+      refute Map.has_key?(updated, "cleanup-worktree")
+
+      # Fan-in target rewired to entry node
+      assert updated["done"].blocked_by == ["setup-worktree"]
+    end
+  end
+
   describe "expand/4 agent_config propagation" do
     test "child units carry agent_config from corresponding DAG node" do
       dag = multi_node_dag()
