@@ -460,21 +460,37 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
 
   @impl true
   def handle_info({:send_correction, node_id, container_id, message}, socket) do
-    # Prepend failure context
-    full_message = "[Previous attempt failed. User correction follows.]\n\n#{message}"
+    result =
+      case Orchestrator.SandboxSupervisor.get_container(
+             Orchestrator.SandboxSupervisor,
+             container_id
+           ) do
+        {:ok, %{status: :running}} ->
+          # Running agent — inject message mid-flight
+          Orchestrator.SandboxSupervisor.steer_agent(
+            Orchestrator.SandboxSupervisor,
+            container_id,
+            message
+          )
 
-    # Resume the agent session
-    case Orchestrator.SandboxSupervisor.resume_agent(
-           Orchestrator.SandboxSupervisor,
-           container_id,
-           full_message
-         ) do
-      :ok ->
-        {:noreply, put_flash(socket, :info, "Correction sent to #{node_id}")}
+        _ ->
+          # Stopped/failed agent — resume with correction context
+          full_message = "[Previous attempt failed. User correction follows.]\n\n#{message}"
 
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, "Failed to send correction: #{inspect(reason)}")}
-    end
+          Orchestrator.SandboxSupervisor.resume_agent(
+            Orchestrator.SandboxSupervisor,
+            container_id,
+            full_message
+          )
+      end
+
+    socket =
+      case result do
+        :ok -> put_flash(socket, :info, "Message sent to #{node_id}")
+        {:error, reason} -> put_flash(socket, :error, "Failed to send message: #{inspect(reason)}")
+      end
+
+    {:noreply, socket}
   end
 
   @impl true
