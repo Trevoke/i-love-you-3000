@@ -419,10 +419,12 @@ defmodule Orchestrator.SandboxSupervisorTest do
       opts = get_runner_opts_for_container(sup, container.id)
       assert opts[:system_prompt] == "You are a plan writer. Write to pipeline-outputs/write-plan.json"
 
-      # Skills are handled via symlinks, not volume mounts
-      # Verify the symlink was created
-      skills_link = Path.join(project_path, ".claude/skills")
-      assert File.exists?(skills_link) or match?({:ok, _}, File.read_link(skills_link))
+      # Skills are delivered via Docker volume mount (not host symlinks)
+      # Verify the volumes include the skills mount
+      volumes = opts[:volumes] || []
+      source_skills = Path.join([project_path, ".ilyk3k", "skills"])
+      claude_skills = Path.join([project_path, ".claude", "skills"])
+      assert {source_skills, claude_skills} in volumes
     end
 
     test "works without agent_config (nil)", %{supervisor: sup} do
@@ -446,11 +448,10 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "spawn_lead/2 with skills" do
     @tag :tmp_dir
-    test "creates symlink from .claude/skills to .ilyk3k/skills", %{
+    test "mounts skills as Docker volume when .ilyk3k/skills exists", %{
       supervisor: sup,
       tmp_dir: tmp_dir
     } do
-      # Set up a project with agent config that specifies skills
       project_path = Path.join(tmp_dir, "test-project")
       orchestrator_dir = Path.join(project_path, ".ilyk3k")
       agents_dir = Path.join(orchestrator_dir, "agents")
@@ -460,7 +461,6 @@ defmodule Orchestrator.SandboxSupervisorTest do
       File.mkdir_p!(agents_dir)
       File.mkdir_p!(brainstorming_dir)
 
-      # Create agent config with skills
       agent_config = %{
         "name" => "test-lead",
         "type" => "lead",
@@ -473,14 +473,12 @@ defmodule Orchestrator.SandboxSupervisorTest do
         Jason.encode!(agent_config)
       )
 
-      # Create skill file
       File.write!(
         Path.join(brainstorming_dir, "SKILL.md"),
         "# Brainstorming\nThis is the brainstorming skill."
       )
 
-      # Spawn lead with agent config
-      {:ok, _container} =
+      {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
@@ -489,28 +487,25 @@ defmodule Orchestrator.SandboxSupervisorTest do
           agent_config: "test-lead"
         )
 
-      # Verify symlink was created
-      skills_link = Path.join([project_path, ".claude", "skills"])
-      assert File.exists?(skills_link), ".claude/skills should exist"
-
-      # Verify it's a symlink pointing to the right place
-      {:ok, link_target} = File.read_link(skills_link)
-      assert link_target == "../.ilyk3k/skills"
-
-      # Verify the skill file is accessible through the symlink
-      skill_file = Path.join([project_path, ".claude", "skills", "brainstorming", "SKILL.md"])
-      assert File.exists?(skill_file), "Skill file should be accessible through symlink"
+      # Skills are delivered via Docker volume mount overlay
+      opts = get_runner_opts_for_container(sup, container.id)
+      volumes = opts[:volumes] || []
+      source_skills = Path.join([project_path, ".ilyk3k", "skills"])
+      claude_skills = Path.join([project_path, ".claude", "skills"])
+      assert {source_skills, claude_skills} in volumes
     end
 
     @tag :tmp_dir
-    test "no symlink created when agent has no skills", %{supervisor: sup, tmp_dir: tmp_dir} do
+    test "no skills volume when .ilyk3k/skills does not exist", %{
+      supervisor: sup,
+      tmp_dir: tmp_dir
+    } do
       project_path = Path.join(tmp_dir, "test-project-no-skills")
       orchestrator_dir = Path.join(project_path, ".ilyk3k")
       agents_dir = Path.join(orchestrator_dir, "agents")
 
       File.mkdir_p!(agents_dir)
 
-      # Create agent config WITHOUT skills
       agent_config = %{
         "name" => "no-skills-agent",
         "type" => "lead",
@@ -523,7 +518,7 @@ defmodule Orchestrator.SandboxSupervisorTest do
         Jason.encode!(agent_config)
       )
 
-      {:ok, _container} =
+      {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project-no-skills",
@@ -532,47 +527,10 @@ defmodule Orchestrator.SandboxSupervisorTest do
           agent_config: "no-skills-agent"
         )
 
-      # .claude/skills symlink should not be created (no skills directory to link to)
-      # The key is we didn't crash - no assertion needed here
-    end
-
-    @tag :tmp_dir
-    test "symlink is idempotent - doesn't fail if already exists", %{
-      supervisor: sup,
-      tmp_dir: tmp_dir
-    } do
-      project_path = Path.join(tmp_dir, "test-project-idempotent")
-      orchestrator_dir = Path.join(project_path, ".ilyk3k")
-      agents_dir = Path.join(orchestrator_dir, "agents")
-      skills_dir = Path.join(orchestrator_dir, "skills")
-
-      File.mkdir_p!(agents_dir)
-      File.mkdir_p!(skills_dir)
-
-      # Create agent config
-      agent_config = %{
-        "name" => "test-lead",
-        "type" => "lead",
-        "skills" => ["some-skill"],
-        "system_prompt" => "Test"
-      }
-
-      File.write!(Path.join(agents_dir, "test-lead.json"), Jason.encode!(agent_config))
-
-      # Pre-create the symlink
-      claude_dir = Path.join(project_path, ".claude")
-      File.mkdir_p!(claude_dir)
-      File.ln_s("../.ilyk3k/skills", Path.join(claude_dir, "skills"))
-
-      # Spawn should not fail even though symlink already exists
-      assert {:ok, _container} =
-               SandboxSupervisor.spawn_lead(
-                 sup,
-                 project_id: "test-idempotent",
-                 codebase_path: project_path,
-                 initial_message: "Hello",
-                 agent_config: "test-lead"
-               )
+      # No skills volume should be added
+      opts = get_runner_opts_for_container(sup, container.id)
+      volumes = opts[:volumes] || []
+      assert volumes == []
     end
   end
 
