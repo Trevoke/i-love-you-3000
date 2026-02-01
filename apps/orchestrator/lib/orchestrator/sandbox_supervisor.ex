@@ -450,15 +450,6 @@ defmodule Orchestrator.SandboxSupervisor do
 
   # Private functions
 
-  # Prepare skills for use inside docker sandbox by creating symlinks.
-  #
-  # Docker sandbox does NOT honor arbitrary volume mounts (security restriction).
-  # It only allows specific whitelisted mounts like /home/agent/.claude.
-  # Since the workspace IS mounted as-is from the host, we create a symlink
-  # from .claude/skills -> ../.ilyk3k/skills so Claude Code can
-  # discover skills from the standard location.
-  #
-  # Returns empty list for volumes since we use symlinks instead.
   # Mount .ilyk3k/skills over .claude/skills inside the container only.
   # This overlays orchestrator-managed skills without touching the host's
   # .claude directory, which may contain user-owned content.
