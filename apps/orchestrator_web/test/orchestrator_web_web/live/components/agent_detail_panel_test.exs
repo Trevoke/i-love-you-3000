@@ -89,6 +89,23 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanelTest do
       assert html =~ "Retry Node"
     end
 
+    test "shows message input for running agents" do
+      html =
+        render_component(AgentDetailPanel,
+          id: "agent-panel",
+          visible: true,
+          node_id: "implement-feature",
+          container_id: "agent-abc123",
+          status: :running,
+          messages: [],
+          input: "",
+          project_path: "/tmp/test"
+        )
+
+      assert html =~ "Send message"
+      refute html =~ "Retry Node"
+    end
+
     test "hides correction input when completed" do
       html =
         render_component(AgentDetailPanel,

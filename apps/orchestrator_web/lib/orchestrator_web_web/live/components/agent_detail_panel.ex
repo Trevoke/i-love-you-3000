@@ -100,8 +100,8 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
     dt |> DateTime.truncate(:second) |> DateTime.to_time() |> Time.to_string()
   end
 
-  defp can_correct?(status, node_id) do
-    node_id != nil and status in [:failed, :stopped, nil]
+  defp can_interact?(status, node_id) do
+    node_id != nil and status in [:running, :failed, :stopped, nil]
   end
 
   @impl true
@@ -155,8 +155,8 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
         </div>
       </div>
 
-      <%!-- Correction Input --%>
-      <div :if={can_correct?(@status, @node_id)} class="p-4 border-t border-gray-700">
+      <%!-- Message Input (steering for running, correction for failed/stopped) --%>
+      <div :if={can_interact?(@status, @node_id)} class="p-4 border-t border-gray-700">
         <form phx-submit="send_correction" phx-target={@myself}>
           <div class="flex gap-2 mb-2">
             <input
@@ -165,7 +165,7 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
               value={@input}
               phx-change="update_input"
               phx-target={@myself}
-              placeholder="Send correction..."
+              placeholder={if @status == :running, do: "Send message...", else: "Send correction..."}
               autocomplete="off"
               class="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
@@ -178,6 +178,7 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
           </div>
         </form>
         <button
+          :if={@status in [:failed, :stopped, nil]}
           phx-click="retry_node"
           phx-target={@myself}
           class="w-full px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-lg text-sm"
