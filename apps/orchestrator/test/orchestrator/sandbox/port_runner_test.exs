@@ -1,5 +1,5 @@
 defmodule Orchestrator.Sandbox.PortRunnerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Orchestrator.Sandbox.PortRunner
 
@@ -29,9 +29,9 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
       assert Enum.at(args, 7) == "host"
       assert Enum.at(args, 8) == "-w"
       assert Enum.at(args, 9) == "/home/user/project"
-      # Credential persistence workaround volume (docker/for-mac#7827)
+      # Persistent credential volume mounted at Claude Code's expected path
       assert Enum.at(args, 10) == "-v"
-      assert Enum.at(args, 11) == "orchestrator-claude-credentials:/claude-creds-backup"
+      assert Enum.at(args, 11) == "orchestrator-claude-credentials:/home/agent/.claude"
       assert Enum.at(args, 12) == "claude"
       assert Enum.at(args, 13) == "--input-format"
       assert Enum.at(args, 14) == "stream-json"

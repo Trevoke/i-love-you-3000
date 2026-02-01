@@ -12,9 +12,7 @@ defmodule OrchestratorTui.Integration.FullFlowTest do
   use ExUnit.Case, async: false
 
   @moduletag :integration
-  @moduletag timeout: 120_000
 
-  @tag :integration
   test "documentation: full system flow" do
     # This test serves as documentation for manual verification:
     #
@@ -37,7 +35,6 @@ defmodule OrchestratorTui.Integration.FullFlowTest do
     assert true, "See module documentation for manual testing steps"
   end
 
-  @tag :integration
   test "system components are wired correctly" do
     # Verify the system is properly configured
 

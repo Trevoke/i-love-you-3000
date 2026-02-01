@@ -10,7 +10,13 @@ defmodule Orchestrator.Integration.LeadAgentTest do
   alias Orchestrator.SandboxSupervisor
 
   @moduletag :integration
-  @moduletag timeout: 120_000
+
+  setup_all do
+    case System.cmd("docker", ["info"], stderr_to_stdout: true) do
+      {_, 0} -> :ok
+      _ -> raise "Docker is not available. Start Docker Desktop to run integration tests."
+    end
+  end
 
   setup do
     # Start a fresh SandboxSupervisor for this test
@@ -35,7 +41,6 @@ defmodule Orchestrator.Integration.LeadAgentTest do
     %{supervisor: supervisor}
   end
 
-  @tag :integration
   test "spawns lead agent and tracks container", %{supervisor: supervisor} do
     # Use project directory as workspace (should be shared in Docker)
     codebase_path = Path.expand("~") |> Path.join("src/projects/i-love-you-3000")
@@ -64,7 +69,6 @@ defmodule Orchestrator.Integration.LeadAgentTest do
     assert result in [:ok, {:error, :not_found}]
   end
 
-  @tag :integration
   test "spawns lead agent with PTY and receives command structure", %{supervisor: supervisor} do
     # This test validates the PTY spawn works even if auth fails
     codebase_path = Path.expand("~") |> Path.join("src/projects/i-love-you-3000")
@@ -88,8 +92,7 @@ defmodule Orchestrator.Integration.LeadAgentTest do
   describe "skill symlinks integration" do
     alias Orchestrator.AgentConfig
 
-    @tag :integration
-    test "creates symlink from .claude/skills to .i-love-you-3000/skills for game.el project" do
+    test "creates symlink from .claude/skills to .ilyk3k/skills for game.el project" do
       # Use game.el which has proper skill setup
       codebase_path = Path.expand("~") |> Path.join("src/projects/game.el")
       orchestrator_dir = AgentConfig.orchestrator_dir(codebase_path)
@@ -104,7 +107,7 @@ defmodule Orchestrator.Integration.LeadAgentTest do
       {:ok, config} = AgentConfig.load("lead-default", codebase_path)
       assert "brainstorming" in config.skills, "lead-default should have brainstorming skill"
 
-      # The symlink should point from .claude/skills -> ../.i-love-you-3000/skills
+      # The symlink should point from .claude/skills -> ../.ilyk3k/skills
       # This will be created by spawn_lead when agent_config is specified
       skills_link = Path.join([codebase_path, ".claude", "skills"])
 
@@ -118,8 +121,6 @@ defmodule Orchestrator.Integration.LeadAgentTest do
       # But for integration testing, let's verify through spawn
     end
 
-    @tag :integration
-    @tag timeout: 180_000
     test "spawned lead agent has access to skills via symlink", %{supervisor: supervisor} do
       # This test verifies the full integration path with symlinks
       codebase_path = Path.expand("~") |> Path.join("src/projects/game.el")
@@ -142,8 +143,8 @@ defmodule Orchestrator.Integration.LeadAgentTest do
         )
 
       # Verify symlink was created
-      assert File.read_link(skills_link) == {:ok, "../.i-love-you-3000/skills"},
-             "Symlink should point to ../.i-love-you-3000/skills"
+      assert File.read_link(skills_link) == {:ok, "../.ilyk3k/skills"},
+             "Symlink should point to ../.ilyk3k/skills"
 
       # Verify skills are accessible through the symlink
       brainstorm_skill =

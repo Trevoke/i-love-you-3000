@@ -11,7 +11,7 @@ defmodule OrchestratorTest do
       File.mkdir_p!(beads_dir)
 
       on_exit(fn ->
-        File.rm_rf!(tmp_dir)
+        File.rm_rf(tmp_dir)
       end)
 
       {:ok, tmp_dir: tmp_dir, beads_dir: beads_dir}

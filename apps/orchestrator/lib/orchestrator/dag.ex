@@ -32,7 +32,7 @@ defmodule Orchestrator.DAG do
     defstruct [:max_concurrency, :entry_node, :exit_node]
   end
 
-  @orchestrator_dir ".i-love-you-3000"
+  @orchestrator_dir ".ilyk3k"
   @dag_file "dag.json"
 
   def load(project_path) do

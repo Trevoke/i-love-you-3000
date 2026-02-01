@@ -4,50 +4,46 @@ defmodule Orchestrator.DAGTest do
 
   alias Orchestrator.DAG
 
-  @test_project_dir System.tmp_dir!()
-                    |> Path.join("orchestrator_dag_test_#{:rand.uniform(100_000)}")
-
   setup do
-    File.mkdir_p!(Path.join(@test_project_dir, ".i-love-you-3000/skills"))
-    on_exit(fn -> File.rm_rf!(@test_project_dir) end)
-    :ok
+    project_dir = Orchestrator.TestHelpers.tmp_project!("orchestrator_dag_test", skills: true)
+    %{project_dir: project_dir}
   end
 
   describe "load/1" do
-    test "returns default DAG when no dag.json exists" do
-      dag = DAG.load(@test_project_dir)
+    test "returns default DAG when no dag.json exists", %{project_dir: project_dir} do
+      dag = DAG.load(project_dir)
       assert dag.nodes == []
       assert dag.edges == []
     end
 
-    test "loads DAG from dag.json" do
+    test "loads DAG from dag.json", %{project_dir: project_dir} do
       dag_content = %{
         "nodes" => [%{"id" => "test", "skill" => "test.md"}],
         "edges" => [%{"from" => "test", "to" => nil}]
       }
 
-      dag_path = Path.join(@test_project_dir, ".i-love-you-3000/dag.json")
+      dag_path = Path.join(project_dir, ".ilyk3k/dag.json")
       File.write!(dag_path, Jason.encode!(dag_content))
 
-      dag = DAG.load(@test_project_dir)
+      dag = DAG.load(project_dir)
       assert length(dag.nodes) == 1
       assert hd(dag.nodes).id == "test"
     end
   end
 
   describe "save/2" do
-    test "writes DAG to dag.json" do
+    test "writes DAG to dag.json", %{project_dir: project_dir} do
       dag = %DAG{
         nodes: [%DAG.Node{id: "test", name: "Test", description: "A test"}],
         edges: [%DAG.Edge{from: "test", to: nil, fan_out: false, fan_in: false}]
       }
 
-      :ok = DAG.save(@test_project_dir, dag)
+      :ok = DAG.save(project_dir, dag)
 
-      dag_path = Path.join(@test_project_dir, ".i-love-you-3000/dag.json")
+      dag_path = Path.join(project_dir, ".ilyk3k/dag.json")
       assert File.exists?(dag_path)
 
-      loaded = DAG.load(@test_project_dir)
+      loaded = DAG.load(project_dir)
       assert length(loaded.nodes) == 1
     end
   end
@@ -376,8 +372,8 @@ defmodule Orchestrator.DAGTest do
         }
       }
 
-      project_dir = System.tmp_dir!() |> Path.join("dag_pg_test_#{:rand.uniform(100_000)}")
-      File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000"))
+      project_dir = Orchestrator.TestHelpers.tmp_dir!("dag_pg_test")
+      File.mkdir_p!(Path.join(project_dir, ".ilyk3k"))
 
       :ok = DAG.save(project_dir, dag)
       loaded = DAG.load(project_dir)
@@ -385,8 +381,6 @@ defmodule Orchestrator.DAGTest do
       assert loaded.parallel_groups["pg1"].max_concurrency == 2
       assert hd(loaded.nodes).produces_work == true
       assert List.last(loaded.nodes).parallel_group == "pg1"
-
-      File.rm_rf!(project_dir)
     end
   end
 end

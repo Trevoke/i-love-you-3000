@@ -9,10 +9,10 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
     test_project_dir = System.tmp_dir!() |> Path.join("dag_editor_test_#{:rand.uniform(100_000)}")
 
     File.mkdir_p!(test_project_dir)
-    File.mkdir_p!(Path.join(test_project_dir, ".i-love-you-3000/skills"))
+    File.mkdir_p!(Path.join(test_project_dir, ".ilyk3k/skills"))
 
     # Create empty DAG
-    dag_path = Path.join(test_project_dir, ".i-love-you-3000/dag.json")
+    dag_path = Path.join(test_project_dir, ".ilyk3k/dag.json")
     File.write!(dag_path, ~s({"nodes":[],"edges":[]}))
 
     Application.put_env(:orchestrator_web, :projects_base_path, Path.dirname(test_project_dir))
@@ -28,7 +28,7 @@ defmodule OrchestratorWebWeb.Components.DAGEditorTest do
       "started_at" => DateTime.to_iso8601(DateTime.utc_now())
     })
 
-    on_exit(fn -> File.rm_rf!(test_project_dir) end)
+    on_exit(fn -> File.rm_rf(test_project_dir) end)
 
     {:ok, project_name: Path.basename(test_project_dir), run_id: run_id}
   end

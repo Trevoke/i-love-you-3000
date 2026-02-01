@@ -117,7 +117,7 @@ defmodule Orchestrator.PipelineExecutor do
   """
   @spec handle_missing_tool(map(), {:missing_tool, String.t(), String.t()}) :: :rebuild_required
   def handle_missing_tool(%{project_path: project_path}, {:missing_tool, tool, context}) do
-    req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+    req_path = Path.join([project_path, ".ilyk3k", "requirements.txt"])
 
     # Read existing content
     existing =
@@ -145,7 +145,7 @@ defmodule Orchestrator.PipelineExecutor do
   """
   @spec build_context_prompt(map(), WorkUnit.t()) :: String.t()
   def build_context_prompt(state, unit) do
-    outputs_dir = ".i-love-you-3000/runs/#{state.run_id}/outputs"
+    outputs_dir = ".ilyk3k/runs/#{state.run_id}/outputs"
 
     base = """
     [Pipeline context]
@@ -237,7 +237,7 @@ defmodule Orchestrator.PipelineExecutor do
   """
   @spec build_context_prompt(map()) :: String.t()
   def build_context_prompt(state) do
-    outputs_dir = ".i-love-you-3000/runs/#{state.run_id}/outputs"
+    outputs_dir = ".ilyk3k/runs/#{state.run_id}/outputs"
 
     if map_size(state.outputs) == 0 do
       # First unit - provide design doc
@@ -306,7 +306,7 @@ defmodule Orchestrator.PipelineExecutor do
   """
   @spec read_node_output(String.t(), String.t(), String.t()) :: {:ok, map()} | {:error, term()}
   def read_node_output(project_path, run_id, node_id) do
-    path = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs", "#{node_id}.json"])
+    path = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs", "#{node_id}.json"])
 
     case File.read(path) do
       {:ok, content} ->
@@ -328,7 +328,7 @@ defmodule Orchestrator.PipelineExecutor do
   """
   @spec read_worker_output(String.t(), String.t(), String.t()) :: {:ok, map()} | {:error, term()}
   def read_worker_output(project_path, run_id, bead_id) do
-    path = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs", "worker-#{bead_id}.json"])
+    path = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs", "worker-#{bead_id}.json"])
 
     case File.read(path) do
       {:ok, content} ->
@@ -382,7 +382,7 @@ defmodule Orchestrator.PipelineExecutor do
       |> Map.new()
 
     # Ensure runs directory exists and persist initial work tree
-    runs_dir = Path.join([project_path, ".i-love-you-3000", "runs"])
+    runs_dir = Path.join([project_path, ".ilyk3k", "runs"])
     File.mkdir_p!(runs_dir)
     :ok = TreePersistence.save(project_path, run_id, units)
 
@@ -400,7 +400,7 @@ defmodule Orchestrator.PipelineExecutor do
     })
 
     # Ensure pipeline outputs directory exists (scoped per run)
-    outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+    outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
     File.mkdir_p!(outputs_dir)
 
     state = %__MODULE__{

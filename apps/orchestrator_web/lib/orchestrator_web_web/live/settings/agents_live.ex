@@ -159,7 +159,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLive do
             <% end %>
             <%= if @available_skills == [] do %>
               <p class="text-gray-400 text-sm italic">
-                No skills available. Add skills to ~/.i-love-you-3000/skills/
+                No skills available. Add skills to ~/.ilyk3k/skills/
               </p>
             <% end %>
           </div>

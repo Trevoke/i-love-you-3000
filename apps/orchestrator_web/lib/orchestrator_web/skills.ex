@@ -3,7 +3,7 @@ defmodule OrchestratorWeb.Skills do
   Manages skill directories.
 
   Skills are stored as directories containing SKILL.md:
-    .i-love-you-3000/skills/
+    .ilyk3k/skills/
       brainstorming/
         SKILL.md
       write-plan/
@@ -15,7 +15,7 @@ defmodule OrchestratorWeb.Skills do
     defstruct [:filename, :name, :description, :content]
   end
 
-  @skills_dir ".i-love-you-3000/skills"
+  @skills_dir ".ilyk3k/skills"
 
   def load(project_path, skill_name) do
     # skill_name is the directory name (e.g., "brainstorming")

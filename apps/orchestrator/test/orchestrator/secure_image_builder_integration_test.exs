@@ -13,9 +13,9 @@ defmodule Orchestrator.SecureImageBuilderIntegrationTest do
 
   setup do
     test_dir = Path.join(System.tmp_dir!(), "secure_builder_test_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(Path.join(test_dir, ".i-love-you-3000"))
+    File.mkdir_p!(Path.join(test_dir, ".ilyk3k"))
 
-    on_exit(fn -> File.rm_rf!(test_dir) end)
+    on_exit(fn -> File.rm_rf(test_dir) end)
 
     %{project_path: test_dir}
   end
@@ -30,7 +30,7 @@ defmodule Orchestrator.SecureImageBuilderIntegrationTest do
       """
 
       File.write!(
-        Path.join([project_path, ".i-love-you-3000", "Dockerfile"]),
+        Path.join([project_path, ".ilyk3k", "Dockerfile"]),
         dockerfile
       )
 
@@ -43,7 +43,7 @@ defmodule Orchestrator.SecureImageBuilderIntegrationTest do
       }
 
       File.write!(
-        Path.join([project_path, ".i-love-you-3000", "manifest.json"]),
+        Path.join([project_path, ".ilyk3k", "manifest.json"]),
         Jason.encode!(manifest)
       )
 
@@ -69,7 +69,7 @@ defmodule Orchestrator.SecureImageBuilderIntegrationTest do
       """
 
       File.write!(
-        Path.join([project_path, ".i-love-you-3000", "Dockerfile"]),
+        Path.join([project_path, ".ilyk3k", "Dockerfile"]),
         dockerfile
       )
 
@@ -81,7 +81,7 @@ defmodule Orchestrator.SecureImageBuilderIntegrationTest do
       }
 
       File.write!(
-        Path.join([project_path, ".i-love-you-3000", "manifest.json"]),
+        Path.join([project_path, ".ilyk3k", "manifest.json"]),
         Jason.encode!(manifest)
       )
 

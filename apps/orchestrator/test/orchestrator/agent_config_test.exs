@@ -3,20 +3,14 @@ defmodule Orchestrator.AgentConfigTest do
 
   alias Orchestrator.AgentConfig
 
-  # Test dir simulates a project root - AgentConfig will create .i-love-you-3000/agents/ inside it
-  @test_project System.tmp_dir!() |> Path.join("agent_config_test_#{:rand.uniform(10000)}")
-
   setup do
-    # Create the full structure: project/.i-love-you-3000/agents/
-    agents_dir = Path.join([@test_project, ".i-love-you-3000", "agents"])
-    File.mkdir_p!(agents_dir)
-    on_exit(fn -> File.rm_rf!(@test_project) end)
-    %{project_path: @test_project}
+    project_path = Orchestrator.TestHelpers.tmp_project!("agent_config_test")
+    %{project_path: project_path}
   end
 
   describe "load/2" do
     test "loads agent config from JSON file", %{project_path: project_path} do
-      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "test-lead.json"])
+      config_path = Path.join([project_path, ".ilyk3k", "agents", "test-lead.json"])
       File.write!(config_path, ~s|{
         "name": "test-lead",
         "type": "lead",
@@ -37,7 +31,7 @@ defmodule Orchestrator.AgentConfigTest do
 
     test "loads agent config with requires_approval field", %{project_path: project_path} do
       config_path =
-        Path.join([project_path, ".i-love-you-3000", "agents", "checkpoint-agent.json"])
+        Path.join([project_path, ".ilyk3k", "agents", "checkpoint-agent.json"])
 
       File.write!(config_path, ~s|{
         "name": "checkpoint-agent",
@@ -51,7 +45,7 @@ defmodule Orchestrator.AgentConfigTest do
     end
 
     test "loads agent config with on_failure_prompt field", %{project_path: project_path} do
-      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "retry-agent.json"])
+      config_path = Path.join([project_path, ".ilyk3k", "agents", "retry-agent.json"])
       File.write!(config_path, ~s|{
         "name": "retry-agent",
         "type": "worker",
@@ -76,7 +70,7 @@ defmodule Orchestrator.AgentConfigTest do
       assert :ok = AgentConfig.save(config, project_path)
 
       # Verify file was written
-      path = Path.join([project_path, ".i-love-you-3000", "agents", "new-agent.json"])
+      path = Path.join([project_path, ".ilyk3k", "agents", "new-agent.json"])
       assert File.exists?(path)
 
       {:ok, content} = File.read(path)
@@ -89,7 +83,7 @@ defmodule Orchestrator.AgentConfigTest do
   describe "delete/2" do
     test "deletes agent config file", %{project_path: project_path} do
       # Create a config first
-      config_path = Path.join([project_path, ".i-love-you-3000", "agents", "to-delete.json"])
+      config_path = Path.join([project_path, ".ilyk3k", "agents", "to-delete.json"])
       File.write!(config_path, ~s|{"name": "to-delete", "type": "lead"}|)
 
       assert :ok = AgentConfig.delete("to-delete", project_path)
@@ -104,7 +98,7 @@ defmodule Orchestrator.AgentConfigTest do
   describe "list/1" do
     test "returns all agent configs", %{project_path: project_path} do
       # Create two configs
-      agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
+      agents_dir = Path.join([project_path, ".ilyk3k", "agents"])
 
       File.write!(
         Path.join(agents_dir, "alpha.json"),
@@ -125,7 +119,7 @@ defmodule Orchestrator.AgentConfigTest do
 
     test "returns empty list when no configs exist", %{project_path: project_path} do
       # Ensure agents dir is empty
-      agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
+      agents_dir = Path.join([project_path, ".ilyk3k", "agents"])
       File.ls!(agents_dir) |> Enum.each(&File.rm!(Path.join(agents_dir, &1)))
 
       assert AgentConfig.list(project_path) == []

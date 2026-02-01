@@ -139,13 +139,12 @@ defmodule Orchestrator.Sandbox.PortRunner do
 
   @default_template "orchestrator-agent"
 
-  # Workaround for Docker sandbox credential persistence bug (docker/for-mac#7827)
-  # Docker sandbox stores credentials in container filesystem instead of persistent volume.
-  # When we create fresh sandboxes (needed for template switching), credentials are lost.
-  # We mount a persistent volume and use entrypoint scripts to backup/restore credentials.
-  # TODO: Remove this workaround when docker/for-mac#7827 is fixed.
+  # Docker sandbox creates fresh containers each time, losing credentials.
+  # We persist credentials in a named Docker volume mounted directly at
+  # Claude Code's expected path. The volume is seeded from host credentials
+  # by SandboxSupervisor on startup.
   @credential_volume "orchestrator-claude-credentials"
-  @credential_mount_path "/claude-creds-backup"
+  @credential_mount_path "/home/agent/.claude"
 
   @doc """
   Builds the docker sandbox command and arguments.
@@ -177,7 +176,7 @@ defmodule Orchestrator.Sandbox.PortRunner do
       "host",
       "-w",
       opts.codebase_path,
-      # Workaround for docker/for-mac#7827: mount persistent volume for credential backup
+      # Mount persistent credential volume at Claude Code's expected path
       "-v",
       "#{@credential_volume}:#{@credential_mount_path}"
     ]

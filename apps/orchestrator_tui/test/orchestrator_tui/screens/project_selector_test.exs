@@ -116,7 +116,7 @@ defmodule OrchestratorTui.Screens.ProjectSelectorTest do
       # Create a file to ensure we only complete directories
       File.write!(Path.join(test_dir, "profile.txt"), "test")
 
-      on_exit(fn -> File.rm_rf!(test_dir) end)
+      on_exit(fn -> File.rm_rf(test_dir) end)
       %{test_dir: test_dir}
     end
 

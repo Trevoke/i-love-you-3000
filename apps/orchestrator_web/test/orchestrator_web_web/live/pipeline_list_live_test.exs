@@ -9,9 +9,9 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test_base_dir = System.tmp_dir!() |> Path.join("pipeline_list_test_#{:rand.uniform(100_000)}")
     project_dir = Path.join(test_base_dir, "test-project")
 
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
+    File.mkdir_p!(Path.join(project_dir, ".ilyk3k/skills"))
     File.mkdir_p!(Path.join(project_dir, "docs/plans"))
-    File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
+    File.write!(Path.join(project_dir, ".ilyk3k/dag.json"), ~s({"nodes":[],"edges":[]}))
 
     Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 
@@ -160,6 +160,49 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Run button should be visible in the section header
       assert html =~ "start_run"
       assert html =~ "start-test-design.md"
+    end
+  end
+
+  describe "edit pipeline" do
+    test "Edit button is visible for each design doc", %{conn: conn, project_path: project_path} do
+      File.write!(Path.join(project_path, "docs/plans/edit-test-design.md"), "# Edit Test")
+
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      html = render(view)
+
+      assert html =~ "edit_pipeline"
+      assert html =~ "Edit"
+    end
+
+    test "clicking Edit opens the DAG editor for that doc", %{conn: conn, project_path: project_path} do
+      File.write!(Path.join(project_path, "docs/plans/editor-test-design.md"), "# Editor Test")
+
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      # Wait for async load
+      _html = render(view)
+
+      # Click the edit button
+      html = view |> element("[phx-click='edit_pipeline']") |> render_click()
+
+      # DAG editor component should now be visible
+      assert html =~ "dag-editor"
+    end
+
+    test "closing DAG editor hides it", %{conn: conn, project_path: project_path} do
+      File.write!(Path.join(project_path, "docs/plans/close-test-design.md"), "# Close Test")
+
+      {:ok, view, _html} = live(conn, "/projects/test-project")
+      _html = render(view)
+
+      # Open the editor
+      _html = view |> element("[phx-click='edit_pipeline']") |> render_click()
+
+      # Send the close message from DAGEditor
+      send(view.pid, :close_dag_editor)
+      html = render(view)
+
+      # DAG editor should be gone
+      refute html =~ "dag-editor"
     end
   end
 

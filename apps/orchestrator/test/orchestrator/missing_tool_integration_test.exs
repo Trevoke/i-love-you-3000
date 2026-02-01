@@ -109,7 +109,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
     test_dir = Path.join(System.tmp_dir!(), "mt_integration_#{System.unique_integer([:positive])}")
 
     # Create directory structure
-    File.mkdir_p!(Path.join([test_dir, ".i-love-you-3000", "agents"]))
+    File.mkdir_p!(Path.join([test_dir, ".ilyk3k", "agents"]))
     File.mkdir_p!(Path.join(test_dir, "docs/plans"))
 
     # Create a simple DAG
@@ -125,13 +125,13 @@ defmodule Orchestrator.MissingToolIntegrationTest do
 
     # Create agent config
     File.write!(
-      Path.join([test_dir, ".i-love-you-3000", "agents", "test-agent.json"]),
+      Path.join([test_dir, ".ilyk3k", "agents", "test-agent.json"]),
       ~s|{"name": "test-agent", "type": "worker", "skills": []}|
     )
 
     # Create requirements.txt
     File.write!(
-      Path.join([test_dir, ".i-love-you-3000", "requirements.txt"]),
+      Path.join([test_dir, ".ilyk3k", "requirements.txt"]),
       "# Requirements\n"
     )
 
@@ -145,7 +145,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
     {:ok, mock_sup} = MockSupervisor.start_link()
 
     on_exit(fn ->
-      File.rm_rf!(test_dir)
+      File.rm_rf(test_dir)
       if Process.alive?(mock_sup), do: GenServer.stop(mock_sup)
     end)
 
@@ -177,7 +177,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       assert state.units["step-1"].status == :running
 
       # Compute the run-scoped outputs dir
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", state.run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", state.run_id, "outputs"])
 
       # Verify supervisor was called to spawn worker
       calls = MockSupervisor.get_calls(mock_sup)
@@ -204,7 +204,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       assert detection_result == {:missing_tool, "jq", "Need jq for JSON parsing"}
 
       # Verify requirements.txt gets updated
-      req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+      req_path = Path.join([project_path, ".ilyk3k", "requirements.txt"])
       initial_content = File.read!(req_path)
 
       PipelineExecutor.handle_missing_tool(
@@ -225,7 +225,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
   describe "edge cases" do
     setup ctx do
       run_id = "test-run-edge-cases"
-      outputs_dir = Path.join([ctx.project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([ctx.project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
       %{run_id: run_id, outputs_dir: outputs_dir}
     end
@@ -303,7 +303,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       assert state.units["step-1"].status == :running
 
       # Compute the run-scoped outputs dir
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", state.run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", state.run_id, "outputs"])
 
       # Get the container_id that was spawned
       calls = MockSupervisor.get_calls(mock_sup)
@@ -348,7 +348,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       assert retry.blocked_by == ["image-builder-step-1"]
 
       # Verify requirements.txt was updated
-      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      req_content = File.read!(Path.join([project_path, ".ilyk3k", "requirements.txt"]))
       assert req_content =~ "bd"
 
       # Clean up
@@ -368,7 +368,7 @@ defmodule Orchestrator.MissingToolIntegrationTest do
       Process.sleep(50)
 
       state = PipelineExecutor.get_state(pid)
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", state.run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", state.run_id, "outputs"])
 
       container_id = "container-1"
 

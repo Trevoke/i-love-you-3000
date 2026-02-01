@@ -1,11 +1,11 @@
 defmodule Orchestrator.GlobalSkills do
   @moduledoc """
-  Manages global skills stored in ~/.i-love-you-3000/skills/.
+  Manages global skills stored in ~/.ilyk3k/skills/.
 
   Skills are directories containing SKILL.md files.
   """
 
-  @default_base_dir Path.join(System.user_home!(), ".i-love-you-3000")
+  @default_base_dir Path.join(System.user_home!(), ".ilyk3k")
 
   @doc """
   Lists available skill names.

@@ -8,9 +8,9 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanelTest do
   setup do
     # Create a temp project path for store tests
     project_path = Path.join(System.tmp_dir!(), "agent_panel_test_#{:rand.uniform(100_000)}")
-    File.mkdir_p!(Path.join(project_path, ".i-love-you-3000"))
+    File.mkdir_p!(Path.join(project_path, ".ilyk3k"))
 
-    on_exit(fn -> File.rm_rf!(project_path) end)
+    on_exit(fn -> File.rm_rf(project_path) end)
 
     {:ok, project_path: project_path}
   end

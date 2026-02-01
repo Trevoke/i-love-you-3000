@@ -8,9 +8,9 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     test_dir =
       Path.join(System.tmp_dir!(), "proj_builder_test_#{System.unique_integer([:positive])}")
 
-    File.mkdir_p!(Path.join(test_dir, ".i-love-you-3000"))
+    File.mkdir_p!(Path.join(test_dir, ".ilyk3k"))
 
-    on_exit(fn -> File.rm_rf!(test_dir) end)
+    on_exit(fn -> File.rm_rf(test_dir) end)
 
     %{project_path: test_dir, project_name: "test-proj-#{System.unique_integer([:positive])}"}
   end
@@ -256,7 +256,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
 
   describe "gather_context/1" do
     test "reads requirements.txt if it exists", %{project_path: project_path} do
-      req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+      req_path = Path.join([project_path, ".ilyk3k", "requirements.txt"])
       File.write!(req_path, "# Requirements\nemacs\npython3\n")
 
       context = ProjectImageBuilder.gather_context(project_path)
@@ -307,8 +307,8 @@ defmodule Orchestrator.ProjectImageBuilderTest do
       assert %{"validate.py" => "#!/usr/bin/env python3\nimport emacs"} = context.hook_scripts
     end
 
-    test "reads all agent configs from .i-love-you-3000/agents/", %{project_path: project_path} do
-      agents_dir = Path.join([project_path, ".i-love-you-3000", "agents"])
+    test "reads all agent configs from .ilyk3k/agents/", %{project_path: project_path} do
+      agents_dir = Path.join([project_path, ".ilyk3k", "agents"])
       File.mkdir_p!(agents_dir)
 
       worker_config = %{"name" => "worker", "skills" => ["tdd"]}
@@ -375,7 +375,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
 
     test "returns :ok when manifest has no tools", %{project_path: project_path} do
-      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
       File.write!(manifest_path, Jason.encode!(%{"tools" => []}))
 
       assert :ok = ProjectImageBuilder.verify_image("any-image", project_path)
@@ -390,7 +390,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         ]
       }
 
-      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
       File.write!(manifest_path, Jason.encode!(manifest))
 
       assert :ok = ProjectImageBuilder.verify_image("alpine:latest", project_path)
@@ -406,7 +406,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         ]
       }
 
-      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
       File.write!(manifest_path, Jason.encode!(manifest))
 
       assert {:error, {:verification_failed, failures}} =
@@ -453,7 +453,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
         ]
       }
 
-      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
       File.write!(manifest_path, Jason.encode!(manifest))
 
       assert {:ok, parsed} = ProjectImageBuilder.read_manifest(project_path)
@@ -465,7 +465,7 @@ defmodule Orchestrator.ProjectImageBuilderTest do
     end
 
     test "returns error when manifest.json is invalid JSON", %{project_path: project_path} do
-      manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
       File.write!(manifest_path, "not valid json {")
 
       assert {:error, _reason} = ProjectImageBuilder.read_manifest(project_path)

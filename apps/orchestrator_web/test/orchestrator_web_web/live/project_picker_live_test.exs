@@ -8,7 +8,7 @@ defmodule OrchestratorWebWeb.ProjectPickerLiveTest do
 
   setup do
     File.mkdir_p!(@test_config_dir)
-    on_exit(fn -> File.rm_rf!(@test_config_dir) end)
+    on_exit(fn -> File.rm_rf(@test_config_dir) end)
     Application.put_env(:orchestrator_web, :config_dir, @test_config_dir)
     :ok
   end

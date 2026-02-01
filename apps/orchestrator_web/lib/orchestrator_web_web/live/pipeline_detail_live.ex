@@ -749,7 +749,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   end
 
   defp load_run_metadata(project_path, run_id) do
-    path = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "metadata.json"])
+    path = Path.join([project_path, ".ilyk3k", "runs", run_id, "metadata.json"])
 
     case File.read(path) do
       {:ok, content} ->

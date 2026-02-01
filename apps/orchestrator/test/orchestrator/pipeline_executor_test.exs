@@ -38,8 +38,8 @@ defmodule Orchestrator.PipelineExecutorTest do
       Path.join(System.tmp_dir!(), "pipeline_executor_test_#{System.unique_integer([:positive])}")
 
     # Create project structure
-    File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "agents"]))
-    File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "runs"]))
+    File.mkdir_p!(Path.join([test_project, ".ilyk3k", "agents"]))
+    File.mkdir_p!(Path.join([test_project, ".ilyk3k", "runs"]))
     File.mkdir_p!(Path.join(test_project, "docs/plans"))
 
     # Create a simple DAG
@@ -58,7 +58,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     # Create agent config
     File.write!(
-      Path.join([test_project, ".i-love-you-3000", "agents", "test-agent.json"]),
+      Path.join([test_project, ".ilyk3k", "agents", "test-agent.json"]),
       ~s|{"name": "test-agent", "type": "worker", "skills": []}|
     )
 
@@ -70,7 +70,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     # Create requirements.txt
     File.write!(
-      Path.join([test_project, ".i-love-you-3000", "requirements.txt"]),
+      Path.join([test_project, ".ilyk3k", "requirements.txt"]),
       "# Requirements\n"
     )
 
@@ -213,7 +213,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         Path.join(System.tmp_dir!(), "pipeline_test_#{System.unique_integer([:positive])}")
 
       run_id = "test-run-read-output"
-      output_dir = Path.join([test_dir, ".i-love-you-3000", "runs", run_id, "outputs"])
+      output_dir = Path.join([test_dir, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(output_dir)
 
       on_exit(fn -> File.rm_rf(test_dir) end)
@@ -288,7 +288,7 @@ defmodule Orchestrator.PipelineExecutorTest do
           "pipeline_missing_tool_#{System.unique_integer([:positive])}"
         )
 
-      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      orchestrator_dir = Path.join(test_dir, ".ilyk3k")
       File.mkdir_p!(orchestrator_dir)
 
       # Create a minimal requirements.txt
@@ -304,7 +304,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       PipelineExecutor.handle_missing_tool(state, missing_info)
 
-      req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+      req_path = Path.join([project_path, ".ilyk3k", "requirements.txt"])
       content = File.read!(req_path)
       assert String.contains?(content, "emacs")
       assert String.contains?(content, "running elisp validation")
@@ -322,8 +322,8 @@ defmodule Orchestrator.PipelineExecutorTest do
       context = PipelineExecutor.build_context_prompt(state)
 
       assert context =~ "Design document: docs/designs/feature.md"
-      assert context =~ "Output directory: .i-love-you-3000/runs/test-run-42/outputs"
-      assert context =~ "Write your output to: .i-love-you-3000/runs/test-run-42/outputs/<your-node-id>.json"
+      assert context =~ "Output directory: .ilyk3k/runs/test-run-42/outputs"
+      assert context =~ "Write your output to: .ilyk3k/runs/test-run-42/outputs/<your-node-id>.json"
     end
 
     test "builds context with previous outputs and output dir for subsequent units" do
@@ -344,8 +344,8 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert context =~ "Previous step outputs:"
       assert context =~ "step-1"
       assert context =~ "output_file"
-      assert context =~ "Output directory: .i-love-you-3000/runs/test-run-42/outputs"
-      assert context =~ "Write your output to: .i-love-you-3000/runs/test-run-42/outputs/<your-node-id>.json"
+      assert context =~ "Output directory: .ilyk3k/runs/test-run-42/outputs"
+      assert context =~ "Write your output to: .ilyk3k/runs/test-run-42/outputs/<your-node-id>.json"
     end
   end
 
@@ -355,7 +355,7 @@ defmodule Orchestrator.PipelineExecutorTest do
         Path.join(System.tmp_dir!(), "check_mt_#{System.unique_integer([:positive])}")
 
       run_id = "test-run-check-mt"
-      outputs_dir = Path.join([test_dir, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([test_dir, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       on_exit(fn -> File.rm_rf(test_dir) end)
@@ -406,7 +406,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       test_dir =
         Path.join(System.tmp_dir!(), "pipeline_mt_flow_#{System.unique_integer([:positive])}")
 
-      orchestrator_dir = Path.join(test_dir, ".i-love-you-3000")
+      orchestrator_dir = Path.join(test_dir, ".ilyk3k")
       run_id = "test-run-mt-flow"
       outputs_dir = Path.join([orchestrator_dir, "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
@@ -448,7 +448,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       end
 
       # Verify requirements.txt was updated
-      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      req_content = File.read!(Path.join([project_path, ".ilyk3k", "requirements.txt"]))
       assert String.contains?(req_content, "prettier")
     end
   end
@@ -515,7 +515,7 @@ defmodule Orchestrator.PipelineExecutorTest do
     setup %{project_path: project_path} do
       # Use a fixed run_id so we can create the outputs dir and pass it to build_state
       run_id = "test-run-unit-completion"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
       %{outputs_dir: outputs_dir, run_id: run_id}
     end
@@ -652,7 +652,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       assert retry.blocked_by == ["image-builder-step-1"]
 
       # requirements.txt should be updated
-      req_content = File.read!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]))
+      req_content = File.read!(Path.join([project_path, ".ilyk3k", "requirements.txt"]))
       assert String.contains?(req_content, "jq")
 
       # Should receive :schedule_ready (tree units are scheduled normally)
@@ -839,7 +839,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
 
       run_id = "test-run-complete"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       # Write success output
@@ -876,7 +876,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       Phoenix.PubSub.subscribe(pubsub_name, "pipeline:#{project_id}")
 
       run_id = "test-run-fail"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       # Write non-missing-tool output
@@ -909,7 +909,7 @@ defmodule Orchestrator.PipelineExecutorTest do
   describe "sandbox_output handling" do
     test "success message triggers unit completion", %{project_path: project_path} do
       run_id = "test-run-sandbox-success"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(
@@ -936,7 +936,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
     test "error message triggers unit failure", %{project_path: project_path} do
       run_id = "test-run-sandbox-error"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(
@@ -983,7 +983,7 @@ defmodule Orchestrator.PipelineExecutorTest do
   describe "fan-out expansion on completion" do
     setup %{project_path: project_path} do
       run_id = "test-run-fanout"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       # Save a DAG with fan-out edges
@@ -1368,7 +1368,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-run-rebuild-tree"
       project_path = System.tmp_dir!() |> Path.join("rebuild_tree_#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(
@@ -1377,8 +1377,8 @@ defmodule Orchestrator.PipelineExecutorTest do
       )
 
       # Write requirements.txt so handle_missing_tool doesn't fail
-      File.mkdir_p!(Path.join([project_path, ".i-love-you-3000"]))
-      File.write!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]), "# Requirements\n")
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+      File.write!(Path.join([project_path, ".ilyk3k", "requirements.txt"]), "# Requirements\n")
 
       state = build_state(%{
         project_path: project_path,
@@ -1420,10 +1420,10 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-run-rebuild-copy"
       project_path = System.tmp_dir!() |> Path.join("rebuild_copy_#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
-      File.mkdir_p!(Path.join([project_path, ".i-love-you-3000"]))
-      File.write!(Path.join([project_path, ".i-love-you-3000", "requirements.txt"]), "# Requirements\n")
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+      File.write!(Path.join([project_path, ".ilyk3k", "requirements.txt"]), "# Requirements\n")
 
       File.write!(
         Path.join(outputs_dir, "step-1.json"),
@@ -1464,7 +1464,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-run-assessor"
       project_path = System.tmp_dir!() |> Path.join("assessor_test_#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       # Write output with followup request
@@ -1513,7 +1513,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-run-no-recurse"
       project_path = System.tmp_dir!() |> Path.join("no_recurse_#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(
@@ -1555,7 +1555,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-run-assessor-expand"
       project_path = System.tmp_dir!() |> Path.join("assessor_expand_#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       # Assessor output with approved items
@@ -1664,7 +1664,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-parent-bubble"
       project_path = System.tmp_dir!() |> Path.join("bubble_\#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(Path.join(outputs_dir, "b2.json"), Jason.encode!(%{"result" => "ok"}))
@@ -1696,7 +1696,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-parent-fail"
       project_path = System.tmp_dir!() |> Path.join("fail_\#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(Path.join(outputs_dir, "b2.json"), Jason.encode!(%{"result" => "ok"}))
@@ -1728,7 +1728,7 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       run_id = "test-parent-partial"
       project_path = System.tmp_dir!() |> Path.join("partial_\#{System.unique_integer([:positive])}")
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       File.write!(Path.join(outputs_dir, "b2.json"), Jason.encode!(%{"result" => "ok"}))
@@ -1755,7 +1755,7 @@ defmodule Orchestrator.PipelineExecutorTest do
       project_path: project_path
     } do
       run_id = "test-run-terminate-#{System.unique_integer([:positive])}"
-      runs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id])
+      runs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id])
       File.mkdir_p!(runs_dir)
 
       step1 = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{}})
@@ -1793,7 +1793,7 @@ defmodule Orchestrator.PipelineExecutorTest do
   describe "chain restart on completion" do
     setup %{project_path: project_path} do
       run_id = "test-run-chain-restart"
-      outputs_dir = Path.join([project_path, ".i-love-you-3000", "runs", run_id, "outputs"])
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
       File.mkdir_p!(outputs_dir)
 
       %{run_id: run_id, outputs_dir: outputs_dir}

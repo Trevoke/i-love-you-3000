@@ -8,8 +8,8 @@ defmodule Orchestrator.ProjectSettingsTest do
     test_project =
       Path.join(System.tmp_dir!(), "project_settings_test_#{System.unique_integer([:positive])}")
 
-    File.mkdir_p!(Path.join(test_project, ".i-love-you-3000"))
-    on_exit(fn -> File.rm_rf!(test_project) end)
+    File.mkdir_p!(Path.join(test_project, ".ilyk3k"))
+    on_exit(fn -> File.rm_rf(test_project) end)
     %{project_path: test_project}
   end
 
@@ -22,7 +22,7 @@ defmodule Orchestrator.ProjectSettingsTest do
 
     test "loads settings from file", %{project_path: project_path} do
       File.write!(
-        Path.join([project_path, ".i-love-you-3000", "settings.json"]),
+        Path.join([project_path, ".ilyk3k", "settings.json"]),
         ~s|{"max_workers": 5}|
       )
 

@@ -8,7 +8,7 @@ defmodule Orchestrator.ProjectSupervisorTest do
     beads_dir = Path.join(System.tmp_dir!(), "beads_#{project_id}")
     File.mkdir_p!(beads_dir)
 
-    on_exit(fn -> File.rm_rf!(beads_dir) end)
+    on_exit(fn -> File.rm_rf(beads_dir) end)
 
     %{project_id: project_id, beads_dir: beads_dir}
   end

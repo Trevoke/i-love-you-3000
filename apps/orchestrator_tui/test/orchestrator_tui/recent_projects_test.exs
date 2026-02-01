@@ -3,11 +3,10 @@ defmodule OrchestratorTui.RecentProjectsTest do
 
   alias OrchestratorTui.RecentProjects
 
-  @test_path "/tmp/orchestrator_test_recent_#{System.unique_integer([:positive])}.json"
-
   setup do
-    on_exit(fn -> File.rm(@test_path) end)
-    %{path: @test_path}
+    path = Path.join(System.tmp_dir!(), "recent_projects_test_#{System.unique_integer([:positive])}.json")
+    on_exit(fn -> File.rm(path) end)
+    %{path: path}
   end
 
   describe "list/1" do

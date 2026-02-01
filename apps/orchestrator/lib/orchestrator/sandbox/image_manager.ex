@@ -36,7 +36,7 @@ defmodule Orchestrator.Sandbox.ImageManager do
   """
   @spec project_dockerfile_path(String.t()) :: String.t()
   def project_dockerfile_path(project_path) do
-    Path.join([project_path, ".i-love-you-3000", "Dockerfile"])
+    Path.join([project_path, ".ilyk3k", "Dockerfile"])
   end
 
   @doc """

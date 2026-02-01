@@ -17,7 +17,7 @@ defmodule OrchestratorWeb.Seeder do
   end
 
   defp do_seed(project_path) do
-    orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+    orchestrator_dir = Path.join(project_path, ".ilyk3k")
     skills_dir = Path.join(orchestrator_dir, "skills")
     agents_dir = Path.join(orchestrator_dir, "agents")
 
@@ -85,7 +85,7 @@ defmodule OrchestratorWeb.Seeder do
   end
 
   def seeded?(project_path) do
-    dag_path = Path.join([project_path, ".i-love-you-3000", "dag.json"])
+    dag_path = Path.join([project_path, ".ilyk3k", "dag.json"])
     File.exists?(dag_path)
   end
 end

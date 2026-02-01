@@ -2,7 +2,7 @@ defmodule Orchestrator.AgentConfig do
   @moduledoc """
   Manages agent configuration files.
 
-  Configs stored as JSON in <project>/.i-love-you-3000/agents/<name>.json
+  Configs stored as JSON in <project>/.ilyk3k/agents/<name>.json
   """
 
   @type t :: %__MODULE__{
@@ -27,7 +27,7 @@ defmodule Orchestrator.AgentConfig do
   Returns the orchestrator directory for a project.
   """
   def orchestrator_dir(project_path) do
-    Path.join(project_path, ".i-love-you-3000")
+    Path.join(project_path, ".ilyk3k")
   end
 
   @doc """

@@ -17,13 +17,13 @@ defmodule Orchestrator.Integration.AgentConfigIntegrationTest do
 
   setup do
     # Create test directory structure
-    File.mkdir_p!(Path.join(@test_dir, "agents"))
+    File.mkdir_p!(Path.join([@test_dir, ".ilyk3k", "agents"]))
     File.mkdir_p!(Path.join([@test_dir, "skills", "test-skill"]))
     File.write!(Path.join([@test_dir, "skills", "test-skill", "SKILL.md"]), "# Test Skill")
 
     # Create test agent config
     File.write!(
-      Path.join([@test_dir, "agents", "test-agent.json"]),
+      Path.join([@test_dir, ".ilyk3k", "agents", "test-agent.json"]),
       Jason.encode!(%{
         "name" => "test-agent",
         "type" => "lead",
@@ -32,7 +32,7 @@ defmodule Orchestrator.Integration.AgentConfigIntegrationTest do
       })
     )
 
-    on_exit(fn -> File.rm_rf!(@test_dir) end)
+    on_exit(fn -> File.rm_rf(@test_dir) end)
     %{base_dir: @test_dir}
   end
 

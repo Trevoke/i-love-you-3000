@@ -8,6 +8,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   alias Orchestrator.Store
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
   alias OrchestratorWebWeb.Components.ChatPanel
+  alias OrchestratorWebWeb.Components.DAGEditor
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
@@ -30,6 +31,7 @@ defmodule OrchestratorWebWeb.PipelineListLive do
      |> assign(:runs, [])
      |> assign(:expanded, MapSet.new())
      |> assign(:chat_open, false)
+     |> assign(:dag_editor_open, false)
      |> assign(:lead_container_id, nil)
      |> assign(:lead_container, nil)}
   end
@@ -108,13 +110,22 @@ defmodule OrchestratorWebWeb.PipelineListLive do
                     ({length(runs_for_doc(@runs, doc))} runs)
                   </span>
                 </button>
-                <button
-                  phx-click="start_run"
-                  phx-value-doc={doc}
-                  class="px-3 py-1 text-sm rounded bg-green-600 hover:bg-green-700 text-white"
-                >
-                  Run
-                </button>
+                <div class="flex items-center gap-2">
+                  <button
+                    phx-click="edit_pipeline"
+                    phx-value-doc={doc}
+                    class="px-3 py-1 text-sm rounded bg-gray-600 hover:bg-gray-500 text-gray-200"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    phx-click="start_run"
+                    phx-value-doc={doc}
+                    class="px-3 py-1 text-sm rounded bg-green-600 hover:bg-green-700 text-white"
+                  >
+                    Run
+                  </button>
+                </div>
               </div>
 
               <%!-- Expanded section content --%>
@@ -133,6 +144,14 @@ defmodule OrchestratorWebWeb.PipelineListLive do
           </div>
         </div>
       </main>
+
+      <%!-- DAG Editor Modal --%>
+      <.live_component
+        :if={@dag_editor_open}
+        module={DAGEditor}
+        id="dag-editor"
+        project_path={@project_path}
+      />
 
       <%!-- Chat slide-out panel --%>
       <.live_component
@@ -206,6 +225,11 @@ defmodule OrchestratorWebWeb.PipelineListLive do
     end
 
     {:noreply, put_flash(socket, :info, "Lead agent reset successfully")}
+  end
+
+  @impl true
+  def handle_event("edit_pipeline", _params, socket) do
+    {:noreply, assign(socket, :dag_editor_open, !socket.assigns.dag_editor_open)}
   end
 
   @impl true
@@ -333,6 +357,11 @@ defmodule OrchestratorWebWeb.PipelineListLive do
   end
 
   @impl true
+  def handle_info(:close_dag_editor, socket) do
+    {:noreply, assign(socket, :dag_editor_open, false)}
+  end
+
+  @impl true
   def handle_info({:revive_lead, session_id}, socket) do
     project_name = socket.assigns.project_name
     project_path = socket.assigns.project_path
@@ -368,17 +397,35 @@ defmodule OrchestratorWebWeb.PipelineListLive do
       end
     end
 
+    # Refresh design doc list when agent completes a turn (may have written new files)
+    socket =
+      if output["type"] == "result" do
+        design_docs = TreePersistence.list_available_designs(socket.assigns.project_path)
+        design_docs = sort_docs_by_activity(design_docs, socket.assigns.runs)
+        assign(socket, :design_docs, design_docs)
+      else
+        socket
+      end
+
     {:noreply, socket}
   end
 
   @impl true
   def handle_info({:agent_stopped, container_id}, socket) do
+    # Refresh design docs in case the agent created new files before stopping
+    design_docs = TreePersistence.list_available_designs(socket.assigns.project_path)
+    design_docs = sort_docs_by_activity(design_docs, socket.assigns.runs)
+
     socket =
-      if socket.assigns.lead_container_id == container_id do
-        assign(socket, :lead_container_id, nil)
-      else
-        socket
-      end
+      socket
+      |> assign(:design_docs, design_docs)
+      |> then(fn s ->
+        if s.assigns.lead_container_id == container_id do
+          assign(s, :lead_container_id, nil)
+        else
+          s
+        end
+      end)
 
     {:noreply, socket}
   end

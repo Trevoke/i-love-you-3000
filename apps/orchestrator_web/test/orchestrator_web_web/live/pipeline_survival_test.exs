@@ -17,7 +17,7 @@ defmodule OrchestratorWebWeb.PipelineSurvivalTest do
     project_dir = Path.join(test_base_dir, project_id)
     beads_dir = Path.join(project_dir, ".beads")
 
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/agents"))
+    File.mkdir_p!(Path.join(project_dir, ".ilyk3k/agents"))
     File.mkdir_p!(Path.join(project_dir, "docs/plans"))
     File.mkdir_p!(beads_dir)
 
@@ -30,7 +30,7 @@ defmodule OrchestratorWebWeb.PipelineSurvivalTest do
 
     # Create agent config
     File.write!(
-      Path.join([project_dir, ".i-love-you-3000", "agents", "test-agent.json"]),
+      Path.join([project_dir, ".ilyk3k", "agents", "test-agent.json"]),
       ~s|{"name": "test-agent", "type": "worker", "skills": []}|
     )
 

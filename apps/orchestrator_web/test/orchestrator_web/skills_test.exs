@@ -5,11 +5,11 @@ defmodule OrchestratorWeb.SkillsTest do
 
   @test_project_dir System.tmp_dir!()
                     |> Path.join("orchestrator_skills_test_#{:rand.uniform(100_000)}")
-  @skills_dir Path.join(@test_project_dir, ".i-love-you-3000/skills")
+  @skills_dir Path.join(@test_project_dir, ".ilyk3k/skills")
 
   setup do
     File.mkdir_p!(@skills_dir)
-    on_exit(fn -> File.rm_rf!(@test_project_dir) end)
+    on_exit(fn -> File.rm_rf(@test_project_dir) end)
     :ok
   end
 

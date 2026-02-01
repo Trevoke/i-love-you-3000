@@ -23,7 +23,7 @@ defmodule OrchestratorWeb.SeederTest do
     test "creates requirements.txt with header comment", %{project_path: project_path} do
       Seeder.seed(project_path)
 
-      req_path = Path.join([project_path, ".i-love-you-3000", "requirements.txt"])
+      req_path = Path.join([project_path, ".ilyk3k", "requirements.txt"])
       assert File.exists?(req_path)
 
       content = File.read!(req_path)
@@ -32,7 +32,7 @@ defmodule OrchestratorWeb.SeederTest do
     end
 
     test "does not overwrite existing requirements.txt", %{project_path: project_path} do
-      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      orchestrator_dir = Path.join(project_path, ".ilyk3k")
       File.mkdir_p!(orchestrator_dir)
 
       req_path = Path.join(orchestrator_dir, "requirements.txt")

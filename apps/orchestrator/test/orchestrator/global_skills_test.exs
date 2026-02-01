@@ -4,10 +4,9 @@ defmodule Orchestrator.GlobalSkillsTest do
 
   alias Orchestrator.GlobalSkills
 
-  @test_dir System.tmp_dir!() |> Path.join("global_skills_test_#{:rand.uniform(10000)}")
-
   setup do
-    skills_dir = Path.join(@test_dir, "skills")
+    test_dir = Orchestrator.TestHelpers.tmp_dir!("global_skills_test")
+    skills_dir = Path.join(test_dir, "skills")
     File.mkdir_p!(skills_dir)
 
     # Create mock skill directories
@@ -17,8 +16,7 @@ defmodule Orchestrator.GlobalSkillsTest do
     File.mkdir_p!(Path.join(skills_dir, "writing-plans"))
     File.write!(Path.join([skills_dir, "writing-plans", "SKILL.md"]), "# Writing Plans")
 
-    on_exit(fn -> File.rm_rf!(@test_dir) end)
-    %{base_dir: @test_dir}
+    %{base_dir: test_dir}
   end
 
   describe "list/1" do

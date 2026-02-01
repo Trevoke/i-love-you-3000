@@ -10,10 +10,8 @@ defmodule Orchestrator.ConversationTrackingTest do
   alias Orchestrator.SandboxSupervisor
   alias Orchestrator.Sandbox.MockRunner
 
-  @test_project_path "/tmp/conversation_test_#{System.unique_integer([:positive])}"
-
   setup do
-    File.mkdir_p!(@test_project_path)
+    test_project_path = Orchestrator.TestHelpers.tmp_dir!("conversation_test")
 
     {:ok, pid} =
       SandboxSupervisor.start_link(
@@ -23,19 +21,18 @@ defmodule Orchestrator.ConversationTrackingTest do
 
     on_exit(fn ->
       if Process.alive?(pid), do: GenServer.stop(pid)
-      File.rm_rf!(@test_project_path)
     end)
 
-    %{supervisor: pid}
+    %{supervisor: pid, test_project_path: test_project_path}
   end
 
   describe "user message tracking" do
-    test "spawn_lead records initial message on container", %{supervisor: sup} do
+    test "spawn_lead records initial message on container", %{supervisor: sup, test_project_path: test_project_path} do
       {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
-          codebase_path: @test_project_path,
+          codebase_path: test_project_path,
           initial_message: "Hello"
         )
 
@@ -47,12 +44,12 @@ defmodule Orchestrator.ConversationTrackingTest do
       assert msg.content == "Hello"
     end
 
-    test "send_to_lead adds to existing messages", %{supervisor: sup} do
+    test "send_to_lead adds to existing messages", %{supervisor: sup, test_project_path: test_project_path} do
       {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
-          codebase_path: @test_project_path,
+          codebase_path: test_project_path,
           initial_message: "Hello"
         )
 
@@ -66,12 +63,12 @@ defmodule Orchestrator.ConversationTrackingTest do
       assert Enum.map(after_send.messages, & &1.content) == ["Hello", "What's the weather?"]
     end
 
-    test "multiple messages are tracked in order", %{supervisor: sup} do
+    test "multiple messages are tracked in order", %{supervisor: sup, test_project_path: test_project_path} do
       {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
-          codebase_path: @test_project_path,
+          codebase_path: test_project_path,
           initial_message: "Start"
         )
 
@@ -94,12 +91,12 @@ defmodule Orchestrator.ConversationTrackingTest do
   end
 
   describe "session_id tracking" do
-    test "session_id is captured from init message via PTY callback", %{supervisor: sup} do
+    test "session_id is captured from init message via PTY callback", %{supervisor: sup, test_project_path: test_project_path} do
       {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
-          codebase_path: @test_project_path,
+          codebase_path: test_project_path,
           initial_message: "Hello"
         )
 
@@ -123,19 +120,18 @@ defmodule Orchestrator.ConversationTrackingTest do
       Process.sleep(10)
 
       {:ok, updated} = SandboxSupervisor.get_container(sup, container.id)
-      IO.puts("Session ID after PTY init: #{inspect(updated.session_id)}")
 
       assert updated.session_id == "test-session-123"
     end
   end
 
   describe "assistant message tracking" do
-    test "assistant messages are captured from PTY output", %{supervisor: sup} do
+    test "assistant messages are captured from PTY output", %{supervisor: sup, test_project_path: test_project_path} do
       {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
-          codebase_path: @test_project_path,
+          codebase_path: test_project_path,
           initial_message: "Hello"
         )
 
@@ -162,7 +158,6 @@ defmodule Orchestrator.ConversationTrackingTest do
       Process.sleep(10)
 
       {:ok, updated} = SandboxSupervisor.get_container(sup, container.id)
-      IO.puts("Messages after PTY assistant: #{inspect(updated.messages)}")
 
       # Should have captured the assistant message
       assistant_msgs = Enum.filter(updated.messages, &(&1.role == :assistant))
@@ -172,12 +167,12 @@ defmodule Orchestrator.ConversationTrackingTest do
   end
 
   describe "full conversation flow" do
-    test "tracks user input and assistant response together", %{supervisor: sup} do
+    test "tracks user input and assistant response together", %{supervisor: sup, test_project_path: test_project_path} do
       {:ok, container} =
         SandboxSupervisor.spawn_lead(
           sup,
           project_id: "test-project",
-          codebase_path: @test_project_path,
+          codebase_path: test_project_path,
           initial_message: "Hello"
         )
 
@@ -217,8 +212,6 @@ defmodule Orchestrator.ConversationTrackingTest do
       Process.sleep(10)
 
       {:ok, updated} = SandboxSupervisor.get_container(sup, container.id)
-
-      IO.puts("Full conversation: #{inspect(updated.messages)}")
 
       # Initial "Hello" + "How do I write tests?" + assistant response = 3 messages
       assert length(updated.messages) == 3

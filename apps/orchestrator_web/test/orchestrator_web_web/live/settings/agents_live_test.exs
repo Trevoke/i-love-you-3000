@@ -11,9 +11,9 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
     project_dir = Path.join(test_base_dir, "test-project")
 
     # Create project structure
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/agents"))
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
-    File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
+    File.mkdir_p!(Path.join(project_dir, ".ilyk3k/agents"))
+    File.mkdir_p!(Path.join(project_dir, ".ilyk3k/skills"))
+    File.write!(Path.join(project_dir, ".ilyk3k/dag.json"), ~s({"nodes":[],"edges":[]}))
 
     Application.put_env(:orchestrator_web, :projects_base_path, test_base_dir)
 

@@ -12,10 +12,10 @@ defmodule OrchestratorWebWeb.CorrectionFlowTest do
     test_base_dir = System.tmp_dir!() |> Path.join("correction_flow_test_#{:rand.uniform(100_000)}")
     project_dir = Path.join(test_base_dir, "test-project")
 
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
-    File.mkdir_p!(Path.join([project_dir, ".i-love-you-3000", "runs", @run_id, "outputs"]))
+    File.mkdir_p!(Path.join(project_dir, ".ilyk3k/skills"))
+    File.mkdir_p!(Path.join([project_dir, ".ilyk3k", "runs", @run_id, "outputs"]))
     File.mkdir_p!(Path.join(project_dir, "docs/plans"))
-    File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
+    File.write!(Path.join(project_dir, ".ilyk3k/dag.json"), ~s({"nodes":[],"edges":[]}))
 
     # Create a work tree for tests to navigate to
     units = %{

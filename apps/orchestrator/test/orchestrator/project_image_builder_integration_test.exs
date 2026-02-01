@@ -11,13 +11,20 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
 
   alias Orchestrator.Sandbox.ImageManager
 
+  setup_all do
+    case System.cmd("docker", ["info"], stderr_to_stdout: true) do
+      {_, 0} -> :ok
+      _ -> raise "Docker is not available. Start Docker Desktop to run integration tests."
+    end
+  end
+
   setup do
     test_dir =
       Path.join(System.tmp_dir!(), "integration_test_#{System.unique_integer([:positive])}")
 
     project_name = "integration-test-#{System.unique_integer([:positive])}"
 
-    File.mkdir_p!(Path.join(test_dir, ".i-love-you-3000"))
+    File.mkdir_p!(Path.join(test_dir, ".ilyk3k"))
     File.mkdir_p!(Path.join(test_dir, "docs/plans"))
 
     # Write a simple plan
@@ -38,10 +45,10 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
     RUN echo "test project image for #{project_name}"
     """
 
-    File.write!(Path.join(test_dir, ".i-love-you-3000/Dockerfile"), dockerfile_content)
+    File.write!(Path.join(test_dir, ".ilyk3k/Dockerfile"), dockerfile_content)
 
     on_exit(fn ->
-      File.rm_rf!(test_dir)
+      File.rm_rf(test_dir)
       # Cleanup image
       System.cmd("docker", ["rmi", "-f", ImageManager.project_image_name(project_name)],
         stderr_to_stdout: true
@@ -54,7 +61,6 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
     }
   end
 
-  @tag :integration
   test "builds project image from pre-existing Dockerfile", %{
     project_path: project_path,
     project_name: project_name
@@ -66,7 +72,6 @@ defmodule Orchestrator.ProjectImageBuilderIntegrationTest do
     assert ImageManager.project_image_exists?(project_name)
   end
 
-  @tag :integration
   test "image_for_project returns project image after build", %{
     project_path: project_path,
     project_name: project_name

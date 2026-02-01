@@ -3,17 +3,20 @@ defmodule Orchestrator.ContainerMgrTest do
 
   alias Orchestrator.ContainerMgr
 
+  defp start_mgr!(name) do
+    start_supervised!({ContainerMgr, name: name})
+  end
+
   describe "start_link/1" do
     test "starts the container manager" do
-      assert {:ok, pid} = ContainerMgr.start_link(name: :test_container_mgr)
+      pid = start_mgr!(:test_container_mgr)
       assert Process.alive?(pid)
-      GenServer.stop(pid)
     end
   end
 
   describe "spawn_container/2" do
     test "creates a new container record" do
-      {:ok, pid} = ContainerMgr.start_link(name: :test_cm_spawn)
+      pid = start_mgr!(:test_cm_spawn)
 
       assert {:ok, container} =
                ContainerMgr.spawn_container(pid,
@@ -23,13 +26,12 @@ defmodule Orchestrator.ContainerMgrTest do
 
       assert container.project_id == "test-project"
       assert container.status == :pending
-      GenServer.stop(pid)
     end
   end
 
   describe "list_containers/1" do
     test "returns all containers" do
-      {:ok, pid} = ContainerMgr.start_link(name: :test_cm_list)
+      pid = start_mgr!(:test_cm_list)
 
       {:ok, _c1} =
         ContainerMgr.spawn_container(pid, project_id: "p1", codebase_path: "/code1")
@@ -39,32 +41,29 @@ defmodule Orchestrator.ContainerMgrTest do
 
       containers = ContainerMgr.list_containers(pid)
       assert length(containers) == 2
-      GenServer.stop(pid)
     end
   end
 
   describe "get_container/2" do
     test "returns container by id" do
-      {:ok, pid} = ContainerMgr.start_link(name: :test_cm_get)
+      pid = start_mgr!(:test_cm_get)
 
       {:ok, container} =
         ContainerMgr.spawn_container(pid, project_id: "p1", codebase_path: "/code")
 
       assert {:ok, found} = ContainerMgr.get_container(pid, container.id)
       assert found.id == container.id
-      GenServer.stop(pid)
     end
 
     test "returns error for unknown id" do
-      {:ok, pid} = ContainerMgr.start_link(name: :test_cm_get_unknown)
+      pid = start_mgr!(:test_cm_get_unknown)
       assert {:error, :not_found} = ContainerMgr.get_container(pid, "unknown-id")
-      GenServer.stop(pid)
     end
   end
 
   describe "update_container_status/3" do
     test "updates container status" do
-      {:ok, pid} = ContainerMgr.start_link(name: :test_cm_update)
+      pid = start_mgr!(:test_cm_update)
 
       {:ok, container} =
         ContainerMgr.spawn_container(pid, project_id: "p1", codebase_path: "/code")
@@ -77,7 +76,6 @@ defmodule Orchestrator.ContainerMgrTest do
       {:ok, updated} = ContainerMgr.get_container(pid, container.id)
       assert updated.status == :running
       assert updated.docker_id == "docker-123"
-      GenServer.stop(pid)
     end
   end
 end

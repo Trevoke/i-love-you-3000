@@ -1,5 +1,5 @@
 defmodule Orchestrator.Sandbox.MockRunnerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Orchestrator.Sandbox.MockRunner
 

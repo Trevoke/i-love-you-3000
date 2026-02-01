@@ -2,12 +2,12 @@ defmodule Orchestrator.WorkTree.Persistence do
   @moduledoc """
   Persists work unit trees to disk.
 
-  Storage: .i-love-you-3000/runs/<run-id>/work_tree.json
+  Storage: .ilyk3k/runs/<run-id>/work_tree.json
   """
 
   alias Orchestrator.WorkUnit
 
-  @runs_dir ".i-love-you-3000/runs"
+  @runs_dir ".ilyk3k/runs"
 
   @spec save(String.t(), String.t(), %{String.t() => WorkUnit.t()}) :: :ok
   def save(project_path, run_id, units) do

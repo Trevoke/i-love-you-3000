@@ -33,7 +33,7 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
   describe "project_dockerfile_path/1" do
     test "returns path to project Dockerfile" do
       assert ImageManager.project_dockerfile_path("/path/to/project") ==
-               "/path/to/project/.i-love-you-3000/Dockerfile"
+               "/path/to/project/.ilyk3k/Dockerfile"
     end
   end
 
@@ -80,7 +80,7 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
   describe "build_project_image/2" do
     setup do
       test_dir = Path.join(System.tmp_dir!(), "image_test_#{System.unique_integer([:positive])}")
-      dockerfile_dir = Path.join(test_dir, ".i-love-you-3000")
+      dockerfile_dir = Path.join(test_dir, ".ilyk3k")
       File.mkdir_p!(dockerfile_dir)
 
       # Write a minimal valid Dockerfile
@@ -91,7 +91,7 @@ defmodule Orchestrator.Sandbox.ImageManagerTest do
 
       File.write!(Path.join(dockerfile_dir, "Dockerfile"), dockerfile_content)
 
-      on_exit(fn -> File.rm_rf!(test_dir) end)
+      on_exit(fn -> File.rm_rf(test_dir) end)
 
       %{
         project_path: test_dir,

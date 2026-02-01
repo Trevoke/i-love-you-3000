@@ -14,9 +14,9 @@ defmodule OrchestratorWebWeb.Components.PipelineStarterTest do
     project_dir = Path.join(test_base_dir, "test-project")
 
     # Create project structure
-    File.mkdir_p!(Path.join(project_dir, ".i-love-you-3000/skills"))
+    File.mkdir_p!(Path.join(project_dir, ".ilyk3k/skills"))
     File.mkdir_p!(Path.join(project_dir, "docs/plans"))
-    File.write!(Path.join(project_dir, ".i-love-you-3000/dag.json"), ~s({"nodes":[],"edges":[]}))
+    File.write!(Path.join(project_dir, ".ilyk3k/dag.json"), ~s({"nodes":[],"edges":[]}))
 
     # Create design docs
     File.write!(

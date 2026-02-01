@@ -70,11 +70,8 @@ defmodule Orchestrator.SandboxSupervisorTest do
       opts = get_runner_opts_for_container(sup, container.id)
 
       assert opts != nil
-      # Default volumes mount host's ~/.claude to /root/.claude inside container
-      # (container runs as root, so Claude Code looks in /root/.claude)
-      home = System.user_home!()
-      claude_dir = Path.join(home, ".claude")
-      assert opts[:volumes] == [{claude_dir, "/root/.claude"}]
+      # No host bind mounts — credentials delivered via named Docker volume
+      assert opts[:volumes] == []
     end
 
     test "records initial message in container", %{supervisor: sup} do
@@ -274,10 +271,8 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert docker_sock_mounts == [],
              "Expected no docker.sock mount, got: #{inspect(docker_sock_mounts)}"
 
-      # Verify default volumes are present (just ~/.claude, no docker.sock)
-      home = System.user_home!()
-      claude_dir = Path.join(home, ".claude")
-      assert volumes == [{claude_dir, "/root/.claude"}]
+      # No host bind mounts — credentials delivered via named Docker volume
+      assert volumes == []
     end
   end
 
@@ -383,7 +378,7 @@ defmodule Orchestrator.SandboxSupervisorTest do
     } do
       # Set up a project with agent config
       project_path = Path.join(tmp_dir, "test-project")
-      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      orchestrator_dir = Path.join(project_path, ".ilyk3k")
       agents_dir = Path.join(orchestrator_dir, "agents")
       skills_dir = Path.join(orchestrator_dir, "skills")
       File.mkdir_p!(agents_dir)
@@ -451,13 +446,13 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
   describe "spawn_lead/2 with skills" do
     @tag :tmp_dir
-    test "creates symlink from .claude/skills to .i-love-you-3000/skills", %{
+    test "creates symlink from .claude/skills to .ilyk3k/skills", %{
       supervisor: sup,
       tmp_dir: tmp_dir
     } do
       # Set up a project with agent config that specifies skills
       project_path = Path.join(tmp_dir, "test-project")
-      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      orchestrator_dir = Path.join(project_path, ".ilyk3k")
       agents_dir = Path.join(orchestrator_dir, "agents")
       skills_dir = Path.join(orchestrator_dir, "skills")
       brainstorming_dir = Path.join(skills_dir, "brainstorming")
@@ -500,7 +495,7 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
       # Verify it's a symlink pointing to the right place
       {:ok, link_target} = File.read_link(skills_link)
-      assert link_target == "../.i-love-you-3000/skills"
+      assert link_target == "../.ilyk3k/skills"
 
       # Verify the skill file is accessible through the symlink
       skill_file = Path.join([project_path, ".claude", "skills", "brainstorming", "SKILL.md"])
@@ -510,7 +505,7 @@ defmodule Orchestrator.SandboxSupervisorTest do
     @tag :tmp_dir
     test "no symlink created when agent has no skills", %{supervisor: sup, tmp_dir: tmp_dir} do
       project_path = Path.join(tmp_dir, "test-project-no-skills")
-      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      orchestrator_dir = Path.join(project_path, ".ilyk3k")
       agents_dir = Path.join(orchestrator_dir, "agents")
 
       File.mkdir_p!(agents_dir)
@@ -547,7 +542,7 @@ defmodule Orchestrator.SandboxSupervisorTest do
       tmp_dir: tmp_dir
     } do
       project_path = Path.join(tmp_dir, "test-project-idempotent")
-      orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+      orchestrator_dir = Path.join(project_path, ".ilyk3k")
       agents_dir = Path.join(orchestrator_dir, "agents")
       skills_dir = Path.join(orchestrator_dir, "skills")
 
@@ -567,7 +562,7 @@ defmodule Orchestrator.SandboxSupervisorTest do
       # Pre-create the symlink
       claude_dir = Path.join(project_path, ".claude")
       File.mkdir_p!(claude_dir)
-      File.ln_s("../.i-love-you-3000/skills", Path.join(claude_dir, "skills"))
+      File.ln_s("../.ilyk3k/skills", Path.join(claude_dir, "skills"))
 
       # Spawn should not fail even though symlink already exists
       assert {:ok, _container} =

@@ -66,6 +66,7 @@ defmodule Orchestrator.SandboxSupervisor do
     # This runs after init completes, so it doesn't block supervisor startup.
     case ImageManager.ensure_image() do
       :ok ->
+        seed_credential_volume()
         {:noreply, state}
 
       {:error, reason} ->
@@ -91,7 +92,7 @@ defmodule Orchestrator.SandboxSupervisor do
     image = Keyword.get(opts, :image) || ImageManager.image_for_project(project_id)
     context_prompt = Keyword.get(opts, :context_prompt, "")
 
-    # Load agent config if specified, looking in project's .i-love-you-3000/agents/
+    # Load agent config if specified, looking in project's .ilyk3k/agents/
     {system_prompt, skill_volumes} =
       case Keyword.get(opts, :agent_config) do
         nil ->
@@ -155,7 +156,7 @@ defmodule Orchestrator.SandboxSupervisor do
         type: :lead
       )
 
-    # Load agent config if specified, looking in project's .i-love-you-3000/agents/
+    # Load agent config if specified, looking in project's .ilyk3k/agents/
     {system_prompt, skill_volumes} =
       case Keyword.get(opts, :agent_config) do
         nil ->
@@ -426,9 +427,9 @@ defmodule Orchestrator.SandboxSupervisor do
   # Prepare skills for use inside docker sandbox by creating symlinks.
   #
   # Docker sandbox does NOT honor arbitrary volume mounts (security restriction).
-  # It only allows specific whitelisted mounts like /root/.claude.
+  # It only allows specific whitelisted mounts like /home/agent/.claude.
   # Since the workspace IS mounted as-is from the host, we create a symlink
-  # from .claude/skills -> ../.i-love-you-3000/skills so Claude Code can
+  # from .claude/skills -> ../.ilyk3k/skills so Claude Code can
   # discover skills from the standard location.
   #
   # Returns empty list for volumes since we use symlinks instead.
@@ -440,16 +441,16 @@ defmodule Orchestrator.SandboxSupervisor do
 
   defp build_skill_volumes([], _project_path), do: []
 
-  # Create a symlink from .claude/skills -> ../.i-love-you-3000/skills
+  # Create a symlink from .claude/skills -> ../.ilyk3k/skills
   # This allows Claude Code to discover skills from the standard location
   # while the actual files live in our orchestrator directory.
   defp ensure_skills_symlink(project_path) do
     claude_dir = Path.join(project_path, ".claude")
     skills_link = Path.join(claude_dir, "skills")
-    orchestrator_skills = Path.join(["..", ".i-love-you-3000", "skills"])
+    orchestrator_skills = Path.join(["..", ".ilyk3k", "skills"])
 
     # Only create if skills directory exists in orchestrator dir
-    source_skills = Path.join([project_path, ".i-love-you-3000", "skills"])
+    source_skills = Path.join([project_path, ".ilyk3k", "skills"])
 
     if File.dir?(source_skills) do
       # Create .claude directory if it doesn't exist
@@ -523,8 +524,8 @@ defmodule Orchestrator.SandboxSupervisor do
     ## Instructions
 
     1. Analyze what tools are needed based on the acceptance criteria
-    2. Update or create .i-love-you-3000/Dockerfile (FROM orchestrator-agent)
-    3. Write .i-love-you-3000/manifest.json listing tools with verify commands:
+    2. Update or create .ilyk3k/Dockerfile (FROM orchestrator-agent)
+    3. Write .ilyk3k/manifest.json listing tools with verify commands:
        ```json
        {
          "tools": [
@@ -726,17 +727,52 @@ defmodule Orchestrator.SandboxSupervisor do
 
   defp handle_parsed_message(state, _container_id, _parsed), do: state
 
-  # Returns default volume mounts for sandbox containers.
-  # Mounts host's ~/.claude to /root/.claude inside the container.
-  # The container runs as root, so Claude Code looks for sessions in /root/.claude/
-  defp default_volumes do
-    home = System.user_home!()
-    claude_dir = Path.join(home, ".claude")
+  # No host bind mounts needed — Docker Desktop rejects bind mounts to paths
+  # not in its File Sharing config. Credentials are delivered via a named Docker
+  # volume (orchestrator-claude-credentials) mounted at /home/agent/.claude by
+  # PortRunner, and seeded from host credentials on startup.
+  defp default_volumes, do: []
 
-    if File.dir?(claude_dir) do
-      [{claude_dir, "/root/.claude"}]
-    else
-      []
+  @credential_volume "orchestrator-claude-credentials"
+
+  # Seeds the credential Docker volume with the host's Claude credentials.
+  # Reads ~/.claude/.credentials.json and writes it into the named volume
+  # using a disposable alpine container (no host bind mounts needed).
+  # Files are chowned to 1000:1000 (the `agent` user inside sandbox containers).
+  defp seed_credential_volume do
+    home = System.user_home!()
+    creds_file = Path.join([home, ".claude", ".credentials.json"])
+
+    case File.read(creds_file) do
+      {:ok, content} ->
+        encoded = Base.encode64(content)
+
+        case System.cmd("docker", [
+               "run",
+               "--rm",
+               "-v",
+               "#{@credential_volume}:/target",
+               "alpine",
+               "sh",
+               "-c",
+               "echo '#{encoded}' | base64 -d > /target/.credentials.json && " <>
+                 "chown -R 1000:1000 /target"
+             ]) do
+          {_, 0} ->
+            Logger.info("Seeded credential volume from host credentials")
+            :ok
+
+          {output, code} ->
+            Logger.warning(
+              "Failed to seed credential volume (exit #{code}): #{String.trim(output)}"
+            )
+
+            {:error, :seed_failed}
+        end
+
+      {:error, reason} ->
+        Logger.warning("No host credentials found at #{creds_file}: #{inspect(reason)}")
+        :ok
     end
   end
 end

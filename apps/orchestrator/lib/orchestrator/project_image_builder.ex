@@ -34,17 +34,17 @@ defmodule Orchestrator.ProjectImageBuilder do
   Gathers all context files needed by the image builder agent.
 
   Returns a map with:
-  - requirements: contents of .i-love-you-3000/requirements.txt
+  - requirements: contents of .ilyk3k/requirements.txt
   - claude_md: contents of CLAUDE.md
   - agents_md: contents of AGENTS.md
   - hooks_config: hooks section from .claude/settings.json
   - hook_scripts: map of filename => content for all files in .claude/hooks/
-  - agent_configs: map of filename => parsed JSON for all .json files in .i-love-you-3000/agents/
+  - agent_configs: map of filename => parsed JSON for all .json files in .ilyk3k/agents/
   - package_manifests: map of filename => content for package manifest files (package.json, mix.exs, etc.)
   """
   @spec gather_context(String.t()) :: map()
   def gather_context(project_path) do
-    orchestrator_dir = Path.join(project_path, ".i-love-you-3000")
+    orchestrator_dir = Path.join(project_path, ".ilyk3k")
     claude_dir = Path.join(project_path, ".claude")
 
     %{
@@ -132,8 +132,8 @@ defmodule Orchestrator.ProjectImageBuilder do
       ## Instructions
 
       1. Analyze all inputs to identify ALL required tools and runtimes
-      2. Write Dockerfile to .i-love-you-3000/Dockerfile (FROM orchestrator-agent)
-      3. Write .i-love-you-3000/manifest.json listing each tool with its verify command:
+      2. Write Dockerfile to .ilyk3k/Dockerfile (FROM orchestrator-agent)
+      3. Write .ilyk3k/manifest.json listing each tool with its verify command:
          ```json
          {
            "tools": [
@@ -408,7 +408,7 @@ defmodule Orchestrator.ProjectImageBuilder do
   """
   @spec read_manifest(String.t()) :: {:ok, map()} | {:error, term()}
   def read_manifest(project_path) do
-    manifest_path = Path.join([project_path, ".i-love-you-3000", "manifest.json"])
+    manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
 
     case File.read(manifest_path) do
       {:ok, content} ->

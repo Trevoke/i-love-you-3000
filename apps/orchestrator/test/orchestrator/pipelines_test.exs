@@ -7,7 +7,7 @@ defmodule Orchestrator.PipelinesTest do
       project_id = Path.basename(test_project)
       beads_dir = Path.join(test_project, ".beads")
 
-      File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "agents"]))
+      File.mkdir_p!(Path.join([test_project, ".ilyk3k", "agents"]))
       File.mkdir_p!(Path.join(test_project, "docs/plans"))
       File.mkdir_p!(beads_dir)
 
@@ -18,7 +18,7 @@ defmodule Orchestrator.PipelinesTest do
       Orchestrator.DAG.save(test_project, dag)
 
       File.write!(
-        Path.join([test_project, ".i-love-you-3000", "agents", "test-agent.json"]),
+        Path.join([test_project, ".ilyk3k", "agents", "test-agent.json"]),
         ~s|{"name": "test-agent", "type": "worker", "skills": []}|
       )
 
@@ -27,7 +27,7 @@ defmodule Orchestrator.PipelinesTest do
       # Start the project supervisor so PipelineSupervisor exists
       {:ok, _} = Orchestrator.ProjectSupervisor.start_link(project_id: project_id, beads_dir: beads_dir)
 
-      on_exit(fn -> File.rm_rf!(test_project) end)
+      on_exit(fn -> File.rm_rf(test_project) end)
 
       %{project_path: test_project}
     end
@@ -83,7 +83,7 @@ defmodule Orchestrator.PipelinesTest do
     setup do
       test_project = Path.join(System.tmp_dir!(), "pipeline_reg_test_#{System.unique_integer([:positive])}")
 
-      File.mkdir_p!(Path.join([test_project, ".i-love-you-3000", "agents"]))
+      File.mkdir_p!(Path.join([test_project, ".ilyk3k", "agents"]))
       File.mkdir_p!(Path.join(test_project, "docs/plans"))
 
       dag = %Orchestrator.DAG{
@@ -93,13 +93,13 @@ defmodule Orchestrator.PipelinesTest do
       Orchestrator.DAG.save(test_project, dag)
 
       File.write!(
-        Path.join([test_project, ".i-love-you-3000", "agents", "test-agent.json"]),
+        Path.join([test_project, ".ilyk3k", "agents", "test-agent.json"]),
         ~s|{"name": "test-agent", "type": "worker", "skills": []}|
       )
 
       File.write!(Path.join(test_project, "docs/plans/test-design.md"), "# Test")
 
-      on_exit(fn -> File.rm_rf!(test_project) end)
+      on_exit(fn -> File.rm_rf(test_project) end)
 
       %{project_path: test_project}
     end

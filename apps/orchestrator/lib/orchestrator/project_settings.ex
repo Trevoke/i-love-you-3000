@@ -1,6 +1,6 @@
 defmodule Orchestrator.ProjectSettings do
   @moduledoc """
-  Manages project-level settings in .i-love-you-3000/settings.json
+  Manages project-level settings in .ilyk3k/settings.json
   """
 
   @settings_file "settings.json"
@@ -45,7 +45,7 @@ defmodule Orchestrator.ProjectSettings do
   end
 
   defp settings_path(project_path) do
-    Path.join([project_path, ".i-love-you-3000", @settings_file])
+    Path.join([project_path, ".ilyk3k", @settings_file])
   end
 
   defp from_map(data) do

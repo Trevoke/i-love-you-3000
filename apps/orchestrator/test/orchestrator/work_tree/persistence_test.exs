@@ -6,7 +6,7 @@ defmodule Orchestrator.WorkTree.PersistenceTest do
   setup do
     dir = Path.join(System.tmp_dir!(), "work_tree_test_#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)
-    on_exit(fn -> File.rm_rf!(dir) end)
+    on_exit(fn -> File.rm_rf(dir) end)
     %{project_path: dir}
   end
 

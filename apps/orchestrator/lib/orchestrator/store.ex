@@ -2,7 +2,7 @@ defmodule Orchestrator.Store do
   @moduledoc """
   Persistent storage for orchestrator state using DETS.
 
-  Per-project storage: `project/.i-love-you-3000/state.dets`
+  Per-project storage: `project/.ilyk3k/state.dets`
   Global storage: `~/.config/orchestrator/global.dets` (future)
 
   Stores container records with conversation history for session recovery.
@@ -10,7 +10,7 @@ defmodule Orchestrator.Store do
 
   alias Orchestrator.Container
 
-  @store_dir ".i-love-you-3000"
+  @store_dir ".ilyk3k"
   @store_file "state.dets"
   @gitignore_content "# Orchestrator state - do not commit\n*\n"
 
