@@ -656,4 +656,54 @@ defmodule Orchestrator.SandboxSupervisorTest do
       assert result == {:error, :no_session}
     end
   end
+
+  describe "steer_agent/3" do
+    test "sends input to a running agent", %{supervisor: sup} do
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test",
+          codebase_path: "/tmp/code",
+          bead_id: "test-bead",
+          bead_title: "Test"
+        )
+
+      # Set a session_id (simulating init message from Claude)
+      state = :sys.get_state(sup)
+      container_with_session = %{Map.fetch!(state.containers, container.id) | session_id: "sess-123"}
+      :sys.replace_state(sup, fn s ->
+        %{s | containers: Map.put(s.containers, container.id, container_with_session)}
+      end)
+
+      result = SandboxSupervisor.steer_agent(sup, container.id, "Change direction")
+      assert result == :ok
+
+      # Verify the message was sent to the runner
+      ref = Map.get(:sys.get_state(sup).sandbox_refs, container.id)
+      messages = MockRunner.get_messages(ref)
+      assert Enum.any?(messages, fn m -> m["message"] == "Change direction" end)
+    end
+
+    test "returns error for non-existent container", %{supervisor: sup} do
+      result = SandboxSupervisor.steer_agent(sup, "nonexistent-id", "message")
+      assert result == {:error, :not_found}
+    end
+
+    test "returns error when no sandbox ref exists (agent already exited)", %{supervisor: sup} do
+      {:ok, container} =
+        SandboxSupervisor.spawn_worker(
+          sup,
+          project_id: "test",
+          codebase_path: "/tmp/code",
+          bead_id: "test-bead",
+          bead_title: "Test"
+        )
+
+      # Stop the container (removes the sandbox ref)
+      :ok = SandboxSupervisor.stop_container(sup, container.id)
+
+      result = SandboxSupervisor.steer_agent(sup, container.id, "message")
+      assert result == {:error, :not_running}
+    end
+  end
 end

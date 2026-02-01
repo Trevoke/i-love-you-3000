@@ -46,6 +46,14 @@ defmodule Orchestrator.SandboxSupervisor do
   def resume_agent(server, container_id, message),
     do: GenServer.call(server, {:resume_agent, container_id, message})
 
+  @doc """
+  Sends a message to a running agent without stopping it.
+  The message is injected into the agent's stdin via stream-json format.
+  """
+  @spec steer_agent(pid() | atom(), String.t(), String.t()) :: :ok | {:error, term()}
+  def steer_agent(server, container_id, message),
+    do: GenServer.call(server, {:steer_agent, container_id, message})
+
   # Server callbacks
 
   @impl true
@@ -345,6 +353,24 @@ defmodule Orchestrator.SandboxSupervisor do
     end
   end
 
+  @impl true
+  def handle_call({:steer_agent, container_id, message}, _from, state) do
+    case Map.get(state.containers, container_id) do
+      nil ->
+        {:reply, {:error, :not_found}, state}
+
+      container ->
+        case Map.get(state.sandbox_refs, container_id) do
+          nil ->
+            {:reply, {:error, :not_running}, state}
+
+          ref ->
+            result = state.runner.send_input(ref, message, container.session_id)
+            {:reply, result, state}
+        end
+    end
+  end
+
   # Find the most recent lead container with a session_id for the given project
   defp find_existing_lead_session(state, project_id) do
     state.containers
@@ -433,53 +459,18 @@ defmodule Orchestrator.SandboxSupervisor do
   # discover skills from the standard location.
   #
   # Returns empty list for volumes since we use symlinks instead.
-  defp build_skill_volumes(skills, project_path) when skills != [] do
-    ensure_skills_symlink(project_path)
-    # Return empty - we don't need volume mounts, we use symlinks
-    []
-  end
-
-  defp build_skill_volumes([], _project_path), do: []
-
-  # Create a symlink from .claude/skills -> ../.ilyk3k/skills
-  # This allows Claude Code to discover skills from the standard location
-  # while the actual files live in our orchestrator directory.
-  defp ensure_skills_symlink(project_path) do
-    claude_dir = Path.join(project_path, ".claude")
-    skills_link = Path.join(claude_dir, "skills")
-    orchestrator_skills = Path.join(["..", ".ilyk3k", "skills"])
-
-    # Only create if skills directory exists in orchestrator dir
+  # Mount .ilyk3k/skills over .claude/skills inside the container only.
+  # This overlays orchestrator-managed skills without touching the host's
+  # .claude directory, which may contain user-owned content.
+  defp build_skill_volumes(_skills, project_path) do
     source_skills = Path.join([project_path, ".ilyk3k", "skills"])
 
     if File.dir?(source_skills) do
-      # Create .claude directory if it doesn't exist
-      File.mkdir_p(claude_dir)
-
-      # Create or update the symlink
-      case File.read_link(skills_link) do
-        {:ok, ^orchestrator_skills} ->
-          # Already correctly linked
-          :ok
-
-        {:ok, _other} ->
-          # Wrong link target, remove and recreate
-          File.rm(skills_link)
-          File.ln_s(orchestrator_skills, skills_link)
-
-        {:error, :enoent} ->
-          # Doesn't exist, create it
-          File.ln_s(orchestrator_skills, skills_link)
-
-        {:error, :einval} ->
-          # Not a symlink (regular file/dir), warn but don't overwrite
-          Logger.warning(
-            ".claude/skills exists but is not a symlink - skills may not load correctly"
-          )
-      end
+      claude_skills = Path.join([project_path, ".claude", "skills"])
+      [{source_skills, claude_skills}]
+    else
+      []
     end
-
-    :ok
   end
 
   @doc """
