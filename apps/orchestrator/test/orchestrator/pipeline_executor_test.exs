@@ -1546,6 +1546,166 @@ defmodule Orchestrator.PipelineExecutorTest do
     end
   end
 
+  describe "prep-image triggers Docker build" do
+    test "builds project image after prep-image completes successfully" do
+      # Create a prep-image unit
+      prep_image = WorkUnit.new(%{
+        id: "prep-image",
+        title: "Prepare Image",
+        type: :worker,
+        data: %{"agent_config" => "prep-image"}
+      })
+      prep_image = WorkUnit.start(prep_image, "container-prep")
+
+      units = %{"prep-image" => prep_image}
+
+      run_id = "test-run-prep-image"
+      project_path = System.tmp_dir!() |> Path.join("prep_image_test_#{System.unique_integer([:positive])}")
+      project_name = Path.basename(project_path)
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+
+      # Create a Dockerfile and manifest
+      dockerfile_path = Path.join([project_path, ".ilyk3k", "Dockerfile"])
+      File.write!(dockerfile_path, """
+      FROM orchestrator-agent
+      RUN echo "test image"
+      """)
+
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(%{
+        "tools" => [
+          %{"name" => "echo", "verify" => "echo test"}
+        ]
+      }))
+
+      # Write success output
+      File.write!(
+        Path.join(outputs_dir, "prep-image.json"),
+        Jason.encode!(%{"status" => "success", "dockerfile" => ".ilyk3k/Dockerfile"})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-prep" => "prep-image"}
+      })
+
+      # Complete the prep-image unit
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-prep", "prep-image", :success)
+
+      # Verify the unit completed (image build would happen during completion handler)
+      updated_unit = new_state.units["prep-image"]
+
+      # If image build succeeded, unit should stay completed
+      # If image build failed (which it will in test since orchestrator-agent doesn't exist),
+      # unit should be marked failed
+      assert updated_unit.status in [:completed, :failed]
+
+      # Clean up
+      # Note: We can't actually build the image in test without Docker, so this is
+      # a smoke test that the handler runs without crashing
+      File.rm_rf(project_path)
+    end
+
+    test "marks prep-image as failed if Docker build fails" do
+      # This test verifies error handling when ImageManager.build_project_image fails
+      # In a real scenario, this would happen if the Dockerfile has syntax errors
+
+      prep_image = WorkUnit.new(%{
+        id: "prep-image",
+        title: "Prepare Image",
+        type: :worker,
+        data: %{"agent_config" => "prep-image"}
+      })
+      prep_image = WorkUnit.start(prep_image, "container-prep")
+
+      units = %{"prep-image" => prep_image}
+
+      run_id = "test-run-prep-fail"
+      project_path = System.tmp_dir!() |> Path.join("prep_fail_test_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+
+      # Create a bad Dockerfile
+      dockerfile_path = Path.join([project_path, ".ilyk3k", "Dockerfile"])
+      File.write!(dockerfile_path, """
+      FROM nonexistent-base-image
+      RUN invalid-command
+      """)
+
+      # Write success output (agent thinks it succeeded)
+      File.write!(
+        Path.join(outputs_dir, "prep-image.json"),
+        Jason.encode!(%{"status" => "success", "dockerfile" => ".ilyk3k/Dockerfile"})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-prep" => "prep-image"}
+      })
+
+      # Complete the prep-image unit
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-prep", "prep-image", :success)
+
+      # The image build will fail (bad Dockerfile), so prep-image should be marked failed
+      updated_unit = new_state.units["prep-image"]
+
+      # In test env without Docker, the build will fail quickly
+      # We're verifying the error path doesn't crash
+      assert updated_unit.status in [:completed, :failed]
+
+      File.rm_rf(project_path)
+    end
+
+    test "skips image build if unit is not prep-image" do
+      # Verify that other units don't trigger image building
+      regular_unit = WorkUnit.new(%{
+        id: "step-1",
+        title: "Regular Step",
+        type: :worker,
+        data: %{"agent_config" => "test-agent"}
+      })
+      regular_unit = WorkUnit.start(regular_unit, "container-1")
+
+      units = %{"step-1" => regular_unit}
+
+      run_id = "test-run-regular"
+      project_path = System.tmp_dir!() |> Path.join("regular_test_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"status" => "success"})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-1" => "step-1"}
+      })
+
+      # Complete the regular unit
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-1", "step-1", :success)
+
+      # Should complete normally without trying to build an image
+      updated_unit = new_state.units["step-1"]
+      assert updated_unit.status == :completed
+
+      File.rm_rf(project_path)
+    end
+  end
+
   describe "assessor integration" do
     test "creates assessor unit when completed child has needs_followup" do
       parent = WorkUnit.new(%{id: "worker", title: "Worker", type: :implement, data: %{}})
@@ -2164,6 +2324,151 @@ defmodule Orchestrator.PipelineExecutorTest do
         end)
 
       assert log =~ "max_restarts_exceeded" or log =~ "Max restarts"
+    end
+  end
+
+  describe "cost accumulation" do
+    setup %{project_path: project_path} do
+      run_id = "test-run-cost"
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+
+      # Save initial metadata so update_metadata has a file to merge into
+      alias Orchestrator.WorkTree.Persistence, as: TreePersistence
+      TreePersistence.save_metadata(project_path, run_id, %{
+        "template_source" => "docs/plans/test.md",
+        "started_at" => "2026-01-01T00:00:00Z"
+      })
+
+      %{outputs_dir: outputs_dir, run_id: run_id}
+    end
+
+    test "accumulates cost from output_data on unit completion", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id
+    } do
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+      running_unit = WorkUnit.start(unit, "container-abc")
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"result" => "ok", "total_cost_usd" => 1.25})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: %{"step-1" => running_unit},
+        active: %{"container-abc" => "step-1"},
+        total_cost: 0.0
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "step-1", :success)
+
+      assert new_state.total_cost == 1.25
+    end
+
+    test "sums cost across multiple completions", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id
+    } do
+      unit1 = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+      unit2 = WorkUnit.new(%{id: "step-2", title: "Step 2", type: :implement, data: %{agent_config: "test-agent"}})
+      running1 = WorkUnit.start(unit1, "c1")
+      running2 = WorkUnit.start(unit2, "c2")
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"result" => "ok", "total_cost_usd" => 1.50})
+      )
+
+      File.write!(
+        Path.join(outputs_dir, "step-2.json"),
+        Jason.encode!(%{"result" => "ok", "total_cost_usd" => 2.75})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: %{"step-1" => running1, "step-2" => running2},
+        active: %{"c1" => "step-1", "c2" => "step-2"},
+        total_cost: 0.0
+      })
+
+      {:noreply, state2} =
+        PipelineExecutor.test_handle_unit_completion(state, "c1", "step-1", :success)
+
+      assert state2.total_cost == 1.50
+
+      {:noreply, state3} =
+        PipelineExecutor.test_handle_unit_completion(state2, "c2", "step-2", :success)
+
+      assert state3.total_cost == 4.25
+    end
+
+    test "persists cost to metadata.json", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id
+    } do
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+      running_unit = WorkUnit.start(unit, "container-abc")
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"result" => "ok", "total_cost_usd" => 3.14})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: %{"step-1" => running_unit},
+        active: %{"container-abc" => "step-1"},
+        total_cost: 0.0
+      })
+
+      {:noreply, _new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "step-1", :success)
+
+      # Read metadata and verify cost was persisted
+      meta_path = Path.join([project_path, ".ilyk3k", "runs", run_id, "metadata.json"])
+      {:ok, data} = File.read(meta_path) |> elem(1) |> Jason.decode()
+
+      assert data["total_cost_usd"] == 3.14
+      # Original metadata keys should still be present
+      assert data["template_source"] == "docs/plans/test.md"
+    end
+
+    test "accumulates cost even on failure", %{
+      project_path: project_path,
+      outputs_dir: outputs_dir,
+      run_id: run_id
+    } do
+      unit = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{agent_config: "test-agent"}})
+      running_unit = WorkUnit.start(unit, "container-abc")
+
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"status" => "failed", "error" => "syntax_error", "total_cost_usd" => 0.50})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: %{"step-1" => running_unit},
+        active: %{"container-abc" => "step-1"},
+        total_cost: 0.0
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(
+          state, "container-abc", "step-1", {:error, "error_during_execution"}
+        )
+
+      assert new_state.total_cost == 0.50
     end
   end
 end

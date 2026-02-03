@@ -77,6 +77,10 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
           <span :if={@commit_sha} class="text-gray-500 font-mono text-sm">
             {String.slice(@commit_sha, 0, 7)}
           </span>
+          <span :if={@agents != []} class="flex items-center gap-1 text-blue-400 text-sm">
+            <span class="inline-block w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+            {length(@agents)} running
+          </span>
         </div>
         <div class="flex items-center gap-4">
           <a
@@ -344,7 +348,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
            |> assign(:units, units)
            |> assign(:run_status, run_status)
            |> assign(:design_doc_path, meta[:template_source])
-           |> assign(:commit_sha, meta[:commit_sha])}
+           |> assign(:commit_sha, meta[:commit_sha])
+           |> assign(:pipeline_cost, meta[:total_cost_usd] || 0.0)}
 
         {:error, _} ->
           {:noreply,
@@ -571,8 +576,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
         socket
       end
 
-    # If chat is open, update status and/or add messages
-    if socket.assigns.chat_open do
+    # If chat is open and this is from the lead agent, update status and/or add messages
+    if socket.assigns.chat_open && socket.assigns.lead_container_id == container_id do
       # Update thinking status based on output type
       update_thinking_status(output)
 
@@ -589,6 +594,9 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
     # If agent panel is open and this is from the displayed container, forward the message
     if socket.assigns.agent_panel_open &&
          socket.assigns.agent_panel_container == container_id do
+      # Forward thinking status
+      update_agent_thinking_status(output)
+
       case extract_chat_message(output) do
         {:ok, content} ->
           send_update(OrchestratorWebWeb.Components.AgentDetailPanel,
@@ -620,11 +628,21 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
       message: "Agent spawned: #{container.type}"
     }
 
-    {:noreply,
-     socket
-     |> assign(:agents, [agent | socket.assigns.agents])
-     |> assign(:node_agents, node_agents)
-     |> assign(:activity, [event | socket.assigns.activity] |> Enum.take(100))}
+    socket =
+      socket
+      |> assign(:agents, [agent | socket.assigns.agents])
+      |> assign(:node_agents, node_agents)
+      |> assign(:activity, [event | socket.assigns.activity] |> Enum.take(100))
+
+    # Set lead_container_id if this is a lead agent
+    socket =
+      if container.type == :lead do
+        assign(socket, :lead_container_id, container.id)
+      else
+        socket
+      end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -773,7 +791,8 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
           {:ok, data} ->
             %{
               template_source: data["template_source"],
-              commit_sha: data["commit_sha"]
+              commit_sha: data["commit_sha"],
+              total_cost_usd: data["total_cost_usd"]
             }
 
           {:error, _} ->
@@ -806,6 +825,25 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   end
 
   defp update_thinking_status(_output), do: :ok
+
+  # Update thinking indicator for the agent detail panel
+  defp update_agent_thinking_status(%{"type" => "assistant", "message" => %{"content" => content}})
+       when is_list(content) do
+    tool_use = Enum.find(content, &(&1["type"] == "tool_use"))
+
+    if tool_use do
+      tool_name = tool_use["name"] || "tool"
+      send_update(AgentDetailPanel, id: "agent-detail-panel", thinking: "Using #{tool_name}...")
+    else
+      :ok
+    end
+  end
+
+  defp update_agent_thinking_status(%{"type" => "result"}) do
+    send_update(AgentDetailPanel, id: "agent-detail-panel", thinking: nil)
+  end
+
+  defp update_agent_thinking_status(_output), do: :ok
 
   defp format_time do
     Time.utc_now() |> Time.truncate(:second) |> Time.to_string()

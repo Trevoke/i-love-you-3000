@@ -39,6 +39,8 @@ defmodule Orchestrator.PipelineExecutor do
 
   alias Orchestrator.{ChainRestart, Events, WorkUnit, WorkTree, WorkOutput, SandboxSupervisor}
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
+  alias Orchestrator.Sandbox.ImageManager
+  alias Orchestrator.ProjectImageBuilder
 
   defstruct [
     :project_path,
@@ -51,7 +53,8 @@ defmodule Orchestrator.PipelineExecutor do
     status: :running,
     units: %{},           # %{id => WorkUnit}
     active: %{},          # %{container_id => unit_id}
-    outputs: %{}           # %{unit_id => WorkOutput}
+    outputs: %{},          # %{unit_id => WorkOutput}
+    total_cost: 0.0
   ]
 
   # Client API
@@ -725,6 +728,16 @@ defmodule Orchestrator.PipelineExecutor do
       {:error, _} -> %{}
     end
 
+    # Accumulate cost from output
+    cost = output_data["total_cost_usd"] || 0.0
+    state = %{state | total_cost: state.total_cost + cost}
+
+    if cost > 0 do
+      TreePersistence.update_metadata(state.project_path, state.run_id, %{
+        "total_cost_usd" => state.total_cost
+      })
+    end
+
     # Check for missing_tool in output (even on "success" - agent may have reported it)
     case detect_missing_tool(output_data) do
       {:missing_tool, tool, context} = missing_info ->
@@ -835,6 +848,9 @@ defmodule Orchestrator.PipelineExecutor do
 
             # Chain restart: re-run a bead chain when finish-branch signals restart
             new_state = maybe_restart_chain(new_state, unit_id)
+
+            # Build project image after prep-image completes
+            new_state = maybe_build_project_image(new_state, unit_id)
 
             # Check for completed parent groupings and update their status
             completed_parents = WorkTree.completed_parents(new_state.units)
@@ -1075,6 +1091,58 @@ defmodule Orchestrator.PipelineExecutor do
         Logger.warning("Chain restart max_restarts_exceeded for unit #{unit_id}")
         state
     end
+  end
+
+  # Builds the project-specific Docker image after prep-image completes.
+  #
+  # When a prep-image unit completes successfully, this triggers the Docker build
+  # and verification steps. If the build or verification fails, the prep-image
+  # unit is marked as failed with the error details.
+  defp maybe_build_project_image(state, unit_id) do
+    unit = Map.get(state.units, unit_id)
+
+    # Check if this is a completed prep-image unit
+    if unit && unit.id == "prep-image" && unit.status == :completed do
+      Logger.info("prep-image completed, building project Docker image")
+
+      project_name = Path.basename(state.project_path)
+      image_name = ImageManager.project_image_name(project_name)
+
+      with :ok <- ImageManager.build_project_image(state.project_path, project_name),
+           :ok <- ProjectImageBuilder.verify_image(image_name, state.project_path) do
+        Logger.info("Project image '#{image_name}' built and verified successfully")
+        state
+      else
+        {:error, {:build_failed, _exit_code, output}} ->
+          error_msg = "Docker build failed: #{String.slice(output, 0, 500)}"
+          Logger.error(error_msg)
+          mark_unit_failed(state, unit_id, error_msg)
+
+        {:error, {:verification_failed, failures}} ->
+          error_msg = "Image verification failed: #{inspect(failures)}"
+          Logger.error(error_msg)
+          mark_unit_failed(state, unit_id, error_msg)
+
+        {:error, reason} ->
+          error_msg = "Image build error: #{inspect(reason)}"
+          Logger.error(error_msg)
+          mark_unit_failed(state, unit_id, error_msg)
+      end
+    else
+      state
+    end
+  end
+
+  # Helper to mark a unit as failed and update persistence
+  # Handles both running and completed units (completed units can fail post-completion, e.g., image build)
+  defp mark_unit_failed(state, unit_id, error_msg) do
+    unit = Map.fetch!(state.units, unit_id)
+    # Manually update fields since WorkUnit.fail/2 only works on :running units
+    failed_unit = %{unit | status: :failed, error: error_msg}
+    units = Map.put(state.units, unit_id, failed_unit)
+    TreePersistence.save(state.project_path, state.run_id, units)
+    broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit_id, error_msg))
+    %{state | units: units}
   end
 
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok

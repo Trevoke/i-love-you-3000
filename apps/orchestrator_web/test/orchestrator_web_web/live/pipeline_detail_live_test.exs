@@ -662,6 +662,89 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       html = render(view)
       assert html =~ "detailed response"
     end
+
+    test "pipeline agent messages do NOT appear in lead chat panel", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+
+      # Open the chat panel (assigns chat_open = true)
+      render_click(view, "toggle_chat")
+
+      # Set a lead container ID
+      send(view.pid, {:agent_spawned, %Orchestrator.Container{
+        id: "lead-agent-123",
+        docker_id: nil,
+        project_id: "test-project",
+        codebase_path: "/tmp/test",
+        type: :lead,
+        status: :running,
+        started_at: DateTime.utc_now(),
+        current_bead: nil,
+        session_id: nil,
+        acceptance_criteria: nil,
+        terminated_reason: nil,
+        messages: []
+      }})
+      _ = render(view)
+
+      # Now send output from a DIFFERENT container (a pipeline worker)
+      pipeline_output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "text", "text" => "This is a message from a pipeline worker agent that should NOT appear in chat."}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "worker-agent-456", pipeline_output})
+      _ = render(view)
+
+      # The pipeline worker message should NOT appear in the chat
+      # (The test passes if no error is raised and the message isn't in the HTML)
+      html = render(view)
+      refute html =~ "pipeline worker agent"
+    end
+
+    test "lead agent messages DO appear in lead chat panel", %{conn: conn, run_id: run_id} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs/#{run_id}")
+
+      # Open the chat panel
+      render_click(view, "toggle_chat")
+
+      # Spawn lead agent and capture its container ID
+      send(view.pid, {:agent_spawned, %Orchestrator.Container{
+        id: "lead-agent-789",
+        docker_id: nil,
+        project_id: "test-project",
+        codebase_path: "/tmp/test",
+        type: :lead,
+        status: :running,
+        started_at: DateTime.utc_now(),
+        current_bead: nil,
+        session_id: nil,
+        acceptance_criteria: nil,
+        terminated_reason: nil,
+        messages: []
+      }})
+      _ = render(view)
+
+      # Send output from the lead agent's container
+      lead_output = %{
+        "type" => "assistant",
+        "message" => %{
+          "content" => [
+            %{"type" => "text", "text" => "This is a message from the lead agent that SHOULD appear in chat."}
+          ]
+        }
+      }
+
+      send(view.pid, {:sandbox_output, "lead-agent-789", lead_output})
+      _ = render(view)
+
+      # The lead agent message SHOULD appear in the chat
+      html = render(view)
+      assert html =~ "lead agent that SHOULD appear"
+    end
   end
 
   describe "handle_info {:send_correction, ...}" do
