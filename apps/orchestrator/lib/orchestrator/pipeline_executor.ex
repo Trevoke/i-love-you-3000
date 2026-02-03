@@ -749,12 +749,16 @@ defmodule Orchestrator.PipelineExecutor do
         handle_missing_tool(%{project_path: state.project_path}, missing_info)
 
         # Create image-builder and retry tree units instead of async Task
+        # Chain behind any existing pending/running image-builder to serialize
+        # Dockerfile edits (only one builder should run at a time).
         builder_id = "image-builder-#{unit_id}"
+        builder_blocked_by = last_pending_builder_ids(units)
+
         builder_unit = WorkUnit.new(%{
           id: builder_id,
           title: "Rebuild image for #{unit_id}",
           type: :implement,
-          blocked_by: [],
+          blocked_by: builder_blocked_by,
           data: %{
             "agent_config" => "image-builder",
             "tool" => tool,
@@ -771,6 +775,22 @@ defmodule Orchestrator.PipelineExecutor do
           blocked_by: [builder_id],
           data: unit.data
         })
+
+        # Rewire downstream units: anything blocked by the failed unit should
+        # now be blocked by the retry unit instead, so the chain continues
+        # when the retry completes.
+        units =
+          Enum.reduce(units, units, fn {id, u}, acc ->
+            if unit_id in (u.blocked_by || []) do
+              new_blocked = Enum.map(u.blocked_by, fn
+                ^unit_id -> retry_id
+                other -> other
+              end)
+              Map.put(acc, id, %{u | blocked_by: new_blocked})
+            else
+              acc
+            end
+          end)
 
         units = Map.merge(units, %{builder_id => builder_unit, retry_id => retry_unit})
         TreePersistence.save(state.project_path, state.run_id, units)
@@ -1065,6 +1085,34 @@ defmodule Orchestrator.PipelineExecutor do
       "pipeline:#{project_id}",
       {:pipeline_event, state.run_id, event}
     )
+  end
+
+  # Returns a list of IDs of pending/running image-builder units that the
+  # new builder should wait on. This serializes Dockerfile edits.
+  defp last_pending_builder_ids(units) do
+    builders =
+      units
+      |> Map.values()
+      |> Enum.filter(fn u ->
+        u.data["agent_config"] == "image-builder" and u.status in [:pending, :running]
+      end)
+
+    case builders do
+      [] ->
+        []
+
+      builders ->
+        # Find the tail of the chain: the builder whose ID is NOT referenced
+        # in any other builder's blocked_by. That's the last one to run.
+        blocked_ids = builders |> Enum.flat_map(& &1.blocked_by) |> MapSet.new()
+
+        tail =
+          Enum.find(builders, hd(builders), fn b ->
+            not MapSet.member?(blocked_ids, b.id)
+          end)
+
+        [tail.id]
+    end
   end
 
   defp build_concurrency_limits(state) do

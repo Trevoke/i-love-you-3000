@@ -1452,6 +1452,56 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       File.rm_rf(project_path)
     end
+
+    test "chains image-builder units so only one runs at a time" do
+      step1 = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{"agent_config" => "test-agent"}})
+      step2 = WorkUnit.new(%{id: "step-2", title: "Step 2", type: :implement, data: %{"agent_config" => "test-agent"}})
+
+      running_step1 = WorkUnit.start(step1, "container-1")
+      running_step2 = WorkUnit.start(step2, "container-2")
+
+      units = %{"step-1" => running_step1, "step-2" => running_step2}
+
+      run_id = "test-run-chain-builders"
+      project_path = System.tmp_dir!() |> Path.join("chain_builders_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+      File.write!(Path.join([project_path, ".ilyk3k", "requirements.txt"]), "# Requirements\n")
+
+      # Write missing_tool output for both steps
+      File.write!(
+        Path.join(outputs_dir, "step-1.json"),
+        Jason.encode!(%{"error" => "missing_tool", "tool" => "jq", "context" => "parsing"})
+      )
+      File.write!(
+        Path.join(outputs_dir, "step-2.json"),
+        Jason.encode!(%{"error" => "missing_tool", "tool" => "ffmpeg", "context" => "video"})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-1" => "step-1", "container-2" => "step-2"}
+      })
+
+      # First completion creates image-builder-step-1 with no blocked_by
+      {:noreply, state_after_first} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-1", "step-1", :success)
+
+      builder1 = state_after_first.units["image-builder-step-1"]
+      assert builder1.blocked_by == []
+
+      # Second completion creates image-builder-step-2, chained behind builder-step-1
+      {:noreply, state_after_second} =
+        PipelineExecutor.test_handle_unit_completion(state_after_first, "container-2", "step-2", :success)
+
+      builder2 = state_after_second.units["image-builder-step-2"]
+      assert "image-builder-step-1" in builder2.blocked_by
+
+      File.rm_rf(project_path)
+    end
   end
 
   describe "assessor integration" do
