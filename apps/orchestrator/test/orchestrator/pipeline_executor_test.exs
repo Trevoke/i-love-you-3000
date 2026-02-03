@@ -1453,6 +1453,48 @@ defmodule Orchestrator.PipelineExecutorTest do
       File.rm_rf(project_path)
     end
 
+    test "builder and retry units inherit parent from the failed unit" do
+      unit = WorkUnit.new(%{
+        id: "b1-step-1",
+        title: "Branch work",
+        type: :implement,
+        parent: "step-1",
+        data: %{"agent_config" => "test-agent"}
+      })
+      running_unit = WorkUnit.start(unit, "container-abc")
+      units = %{"b1-step-1" => running_unit}
+
+      run_id = "test-run-inherit-parent"
+      project_path = System.tmp_dir!() |> Path.join("inherit_parent_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+      File.write!(Path.join([project_path, ".ilyk3k", "requirements.txt"]), "# Requirements\n")
+
+      File.write!(
+        Path.join(outputs_dir, "b1-step-1.json"),
+        Jason.encode!(%{"error" => "missing_tool", "tool" => "jq", "context" => "parsing"})
+      )
+
+      state = build_state(%{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-abc" => "b1-step-1"}
+      })
+
+      {:noreply, new_state} =
+        PipelineExecutor.test_handle_unit_completion(state, "container-abc", "b1-step-1", :success)
+
+      builder = new_state.units["image-builder-b1-step-1"]
+      assert builder.parent == "step-1"
+
+      retry = new_state.units["retry-b1-step-1"]
+      assert retry.parent == "step-1"
+
+      File.rm_rf(project_path)
+    end
+
     test "chains image-builder units so only one runs at a time" do
       step1 = WorkUnit.new(%{id: "step-1", title: "Step 1", type: :implement, data: %{"agent_config" => "test-agent"}})
       step2 = WorkUnit.new(%{id: "step-2", title: "Step 2", type: :implement, data: %{"agent_config" => "test-agent"}})

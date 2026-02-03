@@ -758,6 +758,7 @@ defmodule Orchestrator.PipelineExecutor do
           id: builder_id,
           title: "Rebuild image for #{unit_id}",
           type: :implement,
+          parent: unit.parent,
           blocked_by: builder_blocked_by,
           data: %{
             "agent_config" => "image-builder",
@@ -772,6 +773,7 @@ defmodule Orchestrator.PipelineExecutor do
           id: retry_id,
           title: "Retry #{unit.title || unit_id}",
           type: unit.type,
+          parent: unit.parent,
           blocked_by: [builder_id],
           data: unit.data
         })
