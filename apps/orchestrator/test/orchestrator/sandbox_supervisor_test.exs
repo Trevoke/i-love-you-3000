@@ -415,9 +415,10 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
       assert container.type == :worker
 
-      # Verify the runner received the system_prompt from agent config
+      # Verify the runner received the system_prompt from agent config (with blackboard instructions appended)
       opts = get_runner_opts_for_container(sup, container.id)
-      assert opts[:system_prompt] == "You are a plan writer. Write to pipeline-outputs/write-plan.json"
+      assert opts[:system_prompt] =~ "You are a plan writer. Write to pipeline-outputs/write-plan.json"
+      assert opts[:system_prompt] =~ "blackboard"
 
       # Skills are delivered via Docker volume mount (not host symlinks)
       # Verify the volumes include the skills mount
@@ -440,9 +441,10 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
       assert container.type == :worker
 
-      # Without agent_config, system_prompt should be nil
+      # Without agent_config, system_prompt still includes blackboard instructions
       opts = get_runner_opts_for_container(sup, container.id)
-      assert opts[:system_prompt] == nil
+      assert opts[:system_prompt] =~ "blackboard"
+      assert opts[:system_prompt] =~ "AGENT_CONTAINER_ID"
     end
   end
 
@@ -662,6 +664,22 @@ defmodule Orchestrator.SandboxSupervisorTest do
 
       result = SandboxSupervisor.steer_agent(sup, container.id, "message")
       assert result == {:error, :not_running}
+    end
+  end
+
+  describe "append_blackboard_instructions/1" do
+    test "system prompt includes blackboard instructions" do
+      base_prompt = "You implement work units using test-driven development."
+      combined = SandboxSupervisor.append_blackboard_instructions(base_prompt)
+
+      assert combined =~ "blackboard"
+      assert combined =~ "AGENT_CONTAINER_ID"
+      assert combined =~ "blackboard_search"
+    end
+
+    test "handles nil system prompt" do
+      combined = SandboxSupervisor.append_blackboard_instructions(nil)
+      assert combined =~ "blackboard"
     end
   end
 end

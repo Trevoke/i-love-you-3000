@@ -138,6 +138,7 @@ defmodule Orchestrator.SandboxSupervisor do
       end
 
     prompt = build_worker_prompt(opts, context_prompt)
+    system_prompt = append_blackboard_instructions(system_prompt)
 
     env = Keyword.get(opts, :env, []) ++ [{"AGENT_CONTAINER_ID", container.id}]
 
@@ -206,6 +207,8 @@ defmodule Orchestrator.SandboxSupervisor do
               {nil, []}
           end
       end
+
+    system_prompt = append_blackboard_instructions(system_prompt)
 
     env = Keyword.get(opts, :env, []) ++ [{"AGENT_CONTAINER_ID", container.id}]
 
