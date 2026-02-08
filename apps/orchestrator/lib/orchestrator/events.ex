@@ -34,4 +34,19 @@ defmodule Orchestrator.Events do
   def run_complete(run_id, stats) do
     {:run_complete, run_id, stats}
   end
+
+  @doc "A blackboard entry was created"
+  def blackboard_entry_created(project_id, entry_id) do
+    {:blackboard_entry_created, project_id, entry_id}
+  end
+
+  @doc "A blackboard entry was updated"
+  def blackboard_entry_updated(project_id, entry_id, summary) do
+    {:blackboard_entry_updated, project_id, entry_id, summary}
+  end
+
+  @doc "Run entries were promoted to project scope"
+  def blackboard_run_promoted(project_id, run_id) do
+    {:blackboard_run_promoted, project_id, run_id}
+  end
 end

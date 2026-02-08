@@ -10,6 +10,7 @@ defmodule Orchestrator.Blackboard do
   require Logger
 
   alias Orchestrator.Blackboard.{Entry, Store}
+  alias Orchestrator.Events
 
   defstruct [
     :project_id,
@@ -85,6 +86,9 @@ defmodule Orchestrator.Blackboard do
             updated = Entry.update(existing, Map.take(attrs, [:value, :rationale, :category]), attrs.source)
             :ok = Store.save_entry(state.project_path, run_id, updated)
 
+            broadcast(state, Events.blackboard_entry_updated(
+              state.project_id, existing.id, "Fact '#{attrs.key}' updated by #{attrs.source}"))
+
             state =
               maybe_queue_nudges(
                 state,
@@ -98,12 +102,14 @@ defmodule Orchestrator.Blackboard do
           {:error, :not_found} ->
             entry = Entry.new_fact(attrs)
             :ok = Store.save_entry(state.project_path, run_id, entry)
+            broadcast(state, Events.blackboard_entry_created(state.project_id, entry.id))
             {:reply, {:ok, entry}, state}
         end
 
       :note ->
         entry = Entry.new_note(attrs)
         :ok = Store.save_entry(state.project_path, run_id, entry)
+        broadcast(state, Events.blackboard_entry_created(state.project_id, entry.id))
         {:reply, {:ok, entry}, state}
     end
   end
@@ -161,6 +167,7 @@ defmodule Orchestrator.Blackboard do
       {:ok, entry} ->
         updated = Entry.update(entry, changes, source)
         :ok = Store.save_entry(state.project_path, run_id, updated)
+        broadcast(state, Events.blackboard_entry_updated(state.project_id, entry_id, summary))
         state = maybe_queue_nudges(state, entry_id, summary, source)
         {:reply, {:ok, updated}, state}
 
@@ -179,6 +186,7 @@ defmodule Orchestrator.Blackboard do
   @impl true
   def handle_call({:promote_run, run_id}, _from, state) do
     :ok = Store.promote_run_entries(state.project_path, run_id)
+    broadcast(state, Events.blackboard_run_promoted(state.project_id, run_id))
     {:reply, :ok, state}
   end
 
@@ -224,6 +232,12 @@ defmodule Orchestrator.Blackboard do
   end
 
   # Private helpers
+
+  defp broadcast(state, event) do
+    if state.pubsub do
+      Phoenix.PubSub.broadcast(state.pubsub, "blackboard:#{state.project_id}", event)
+    end
+  end
 
   defp add_subscription(state, entry_id, container_id) do
     subs = Map.get(state.subscriptions, entry_id, MapSet.new())
