@@ -18,9 +18,11 @@ defmodule Orchestrator.Blackboard.MCPServer do
       %{
         name: "blackboard_search",
         description: """
-        Search the project knowledge base for entries matching a keyword query.
+        Search the project knowledge base for entries matching a query.
         Returns a list of entry summaries (id, type, key/title, category/tags, snippet).
-        Use this to discover what knowledge is available before reading full entries.
+        Use this BEFORE reading files to understand how things work — another agent may
+        have already documented what you need. Try searches like "pipeline", "test",
+        "config", "supervision", "convention".
         """,
         inputSchema: %{
           type: "object",
@@ -192,19 +194,27 @@ defmodule Orchestrator.Blackboard.MCPServer do
     You have access to a shared project knowledge base called the Blackboard.
     Other agents working in parallel on this project can also read and write to it.
 
-    WHEN TO READ:
-    - At the start of your task, search the blackboard for knowledge relevant to your work.
-      Run: blackboard_search with keywords related to your task (e.g. "test", "architecture", "convention").
-    - Before making a significant decision (choosing a library, establishing a pattern, picking an approach),
-      check if a decision has already been recorded.
-    - When you encounter something unfamiliar about the codebase, search before investigating from scratch.
+    WHEN TO SEARCH (do this BEFORE reading files to understand the codebase):
+    - At the start of your task, search for knowledge relevant to your work.
+    - Before reading a file to understand how something works — another agent may have
+      already summarized it. Search first: "pipeline executor", "supervision tree", "test patterns".
+    - Before making a decision that could affect other agents (library choice, API style, test approach).
+    - When you think "how does X work?" or "what pattern does the codebase use for Y?" —
+      these are exactly the questions the blackboard answers.
 
-    WHEN TO WRITE:
-    - When you discover a codebase convention, pattern, or architectural decision that would save
-      other agents from re-discovering it.
-    - When you make a decision that affects how other agents should work (e.g. choosing an API style,
-      establishing a test pattern, selecting a library).
-    - When you find a gotcha or non-obvious constraint that others will likely hit.
+    Examples of good searches:
+    - "pipeline" — how the pipeline executor works, its state model, fan-out behavior
+    - "test" — testing conventions, test helper patterns, what tags/excludes are used
+    - "docker" or "sandbox" — how agent containers are configured and launched
+    - "config" — port numbers, environment variables, application settings
+    - "supervision" — how the OTP supervision tree is structured
+
+    WHEN TO WRITE (after you learn something another agent would need):
+    - You just read a complex module and now understand how it works — summarize it as a note
+      so the next agent doesn't have to re-read the whole file.
+    - You discovered a convention (naming, error handling, test structure) — post it as a fact.
+    - You made a decision that constrains other agents' work — post it before they start.
+    - You hit a gotcha or non-obvious constraint — post it immediately.
 
     HOW TO IDENTIFY YOURSELF:
     - Your container ID is available in the AGENT_CONTAINER_ID environment variable.
@@ -212,14 +222,18 @@ defmodule Orchestrator.Blackboard.MCPServer do
     - Use it as the `subscriber_id` field when reading entries so you receive update notifications.
 
     WHAT NOT TO DO:
-    - Don't post trivial or task-specific information (e.g. "I'm working on file X").
-    - Don't post information that's only relevant to your specific task and not reusable.
+    - Don't post task-specific status (e.g. "I'm working on file X").
+    - Don't duplicate information that's already in the blackboard — search first.
     - Don't update entries unless you have genuinely new or corrected information.
 
     ENTRY TYPES:
-    - Facts: structured key-value pairs for concrete decisions (e.g. key="http_client", value="Req",
-      category="dependency"). Categories: convention, architecture, dependency, tooling, gotcha, decision.
-    - Notes: longer freeform entries for patterns, explanations, guides. Use tags for discoverability.
+    - Facts: structured key-value pairs for concrete decisions and settings.
+      Categories: convention, architecture, dependency, tooling, gotcha, decision.
+      Example: key="test_exclusion_tags", value="@tag :docker and @tag :integration excluded by default",
+      category="convention"
+    - Notes: longer explanations of how things work, architectural summaries, pattern guides.
+      Use descriptive tags for discoverability.
+      Example: title="How PipelineExecutor manages work units", tags=["pipeline", "architecture", "work-unit"]
     """
   end
 

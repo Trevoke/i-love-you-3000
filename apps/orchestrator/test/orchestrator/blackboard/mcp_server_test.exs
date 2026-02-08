@@ -67,8 +67,8 @@ defmodule Orchestrator.Blackboard.MCPServerTest do
       body = Jason.decode!(conn.resp_body)
       instructions = body["result"]["instructions"]
 
-      assert instructions =~ "blackboard"
-      assert instructions =~ "blackboard_search"
+      assert instructions =~ "Blackboard"
+      assert instructions =~ "WHEN TO SEARCH"
       assert instructions =~ "AGENT_CONTAINER_ID"
     end
 

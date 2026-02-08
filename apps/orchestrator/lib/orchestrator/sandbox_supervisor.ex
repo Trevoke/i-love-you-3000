@@ -23,11 +23,16 @@ defmodule Orchestrator.SandboxSupervisor do
 
   Before starting work:
   1. Read your AGENT_CONTAINER_ID environment variable — use it as your source and subscriber_id.
-  2. Search the blackboard for knowledge relevant to your task.
+  2. Search the blackboard for knowledge relevant to your task (e.g. "pipeline", "test", "config").
+
+  Before reading a file to understand how something works:
+  - Search the blackboard first. Another agent may have already summarized the module, pattern,
+    or architectural decision you're looking for. This saves you from re-reading large files.
 
   During work:
-  - Post discoveries that would help other agents (conventions, patterns, gotchas, decisions).
-  - Check the blackboard before making decisions that affect shared code.
+  - When you finish understanding a complex module or subsystem, post a summary to the blackboard
+    so other agents don't have to re-read the same files.
+  - Post conventions, patterns, gotchas, and decisions that affect other agents' work.
 
   The MCP server instructions have full details on when and how to use each tool.
   """
