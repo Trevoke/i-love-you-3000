@@ -192,6 +192,30 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
     end
   end
 
+  describe "build_command/1 with environment variables" do
+    test "includes AGENT_CONTAINER_ID env var" do
+      opts = %{
+        prompt: "test prompt",
+        codebase_path: "/test/path",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        system_prompt: nil,
+        env: [{"AGENT_CONTAINER_ID", "container-abc123"}]
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      # Env vars appear as -e KEY=VALUE in sandbox args (before "claude")
+      claude_idx = Enum.find_index(args, &(&1 == "claude"))
+      sandbox_args = Enum.take(args, claude_idx)
+
+      env_idx = Enum.find_index(sandbox_args, &(&1 == "AGENT_CONTAINER_ID=container-abc123"))
+      assert env_idx != nil
+      assert Enum.at(sandbox_args, env_idx - 1) == "-e"
+    end
+  end
+
   describe "build_command/1 with MCP config" do
     test "includes --mcp-config when mcp_config_path is provided" do
       opts = %{

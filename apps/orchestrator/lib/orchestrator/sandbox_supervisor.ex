@@ -14,6 +14,24 @@ defmodule Orchestrator.SandboxSupervisor do
 
   @blackboard_port Application.compile_env(:orchestrator, :blackboard_port, 4003)
 
+  @blackboard_prompt_fragment """
+
+  ## Shared Knowledge Base (Blackboard)
+
+  You have access to a shared knowledge base via MCP tools (blackboard_search, blackboard_read,
+  blackboard_post, blackboard_update). Other agents working in parallel can also read and write to it.
+
+  Before starting work:
+  1. Read your AGENT_CONTAINER_ID environment variable — use it as your source and subscriber_id.
+  2. Search the blackboard for knowledge relevant to your task.
+
+  During work:
+  - Post discoveries that would help other agents (conventions, patterns, gotchas, decisions).
+  - Check the blackboard before making decisions that affect shared code.
+
+  The MCP server instructions have full details on when and how to use each tool.
+  """
+
   defstruct [:runner, :pubsub, containers: %{}, sandbox_refs: %{}, output_buffers: %{}]
 
   # Client API
@@ -121,6 +139,8 @@ defmodule Orchestrator.SandboxSupervisor do
 
     prompt = build_worker_prompt(opts, context_prompt)
 
+    env = Keyword.get(opts, :env, []) ++ [{"AGENT_CONTAINER_ID", container.id}]
+
     run_opts = %{
       prompt: prompt,
       codebase_path: container.codebase_path,
@@ -128,7 +148,7 @@ defmodule Orchestrator.SandboxSupervisor do
       resume_session: nil,
       volumes: default_volumes() ++ skill_volumes,
       system_prompt: system_prompt,
-      env: Keyword.get(opts, :env, [])
+      env: env
     }
 
     # Generate MCP config for blackboard
@@ -187,6 +207,8 @@ defmodule Orchestrator.SandboxSupervisor do
           end
       end
 
+    env = Keyword.get(opts, :env, []) ++ [{"AGENT_CONTAINER_ID", container.id}]
+
     run_opts = %{
       prompt: initial_message,
       codebase_path: container.codebase_path,
@@ -194,7 +216,7 @@ defmodule Orchestrator.SandboxSupervisor do
       resume_session: resume_session,
       volumes: default_volumes() ++ skill_volumes,
       system_prompt: system_prompt,
-      env: Keyword.get(opts, :env, [])
+      env: env
     }
 
     # Generate MCP config for blackboard
@@ -504,6 +526,14 @@ defmodule Orchestrator.SandboxSupervisor do
     Do not attempt workarounds - fail fast so the environment can be fixed.
     """
   end
+
+  @doc """
+  Appends shared blackboard instructions to an agent's system prompt.
+  Called for all worker and lead agents so they know how to use the
+  blackboard MCP tools for cross-agent knowledge sharing.
+  """
+  def append_blackboard_instructions(nil), do: @blackboard_prompt_fragment
+  def append_blackboard_instructions(prompt), do: prompt <> @blackboard_prompt_fragment
 
   defp build_image_builder_prompt(opts) do
     criteria = Keyword.fetch!(opts, :acceptance_criteria)
