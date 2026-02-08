@@ -55,6 +55,23 @@ defmodule Orchestrator.Blackboard.MCPServerTest do
       assert "blackboard_update" in tool_names
     end
 
+    test "includes server instructions in response", %{blackboard: bb} do
+      conn =
+        call_mcp(bb, %{
+          "jsonrpc" => "2.0",
+          "id" => 1,
+          "method" => "initialize",
+          "params" => %{"protocolVersion" => "2025-03-26"}
+        })
+
+      body = Jason.decode!(conn.resp_body)
+      instructions = body["result"]["instructions"]
+
+      assert instructions =~ "blackboard"
+      assert instructions =~ "blackboard_search"
+      assert instructions =~ "AGENT_CONTAINER_ID"
+    end
+
     test "rejects unsupported protocol version", %{blackboard: bb} do
       conn =
         call_mcp(bb, %{

@@ -151,6 +151,7 @@ defmodule Orchestrator.Blackboard.MCPServer do
              protocolVersion: @protocol_version,
              capabilities: %{tools: %{listChanged: false}},
              serverInfo: %{name: "Blackboard MCP Server", version: "0.1.0"},
+             instructions: server_instructions(),
              tools: tools()
            }
          }}
@@ -184,6 +185,42 @@ defmodule Orchestrator.Blackboard.MCPServer do
   def handle_message(%{"id" => id}, _bb) do
     {:error,
      %{jsonrpc: "2.0", id: id, error: %{code: -32601, message: "Method not found"}}}
+  end
+
+  defp server_instructions do
+    """
+    You have access to a shared project knowledge base called the Blackboard.
+    Other agents working in parallel on this project can also read and write to it.
+
+    WHEN TO READ:
+    - At the start of your task, search the blackboard for knowledge relevant to your work.
+      Run: blackboard_search with keywords related to your task (e.g. "test", "architecture", "convention").
+    - Before making a significant decision (choosing a library, establishing a pattern, picking an approach),
+      check if a decision has already been recorded.
+    - When you encounter something unfamiliar about the codebase, search before investigating from scratch.
+
+    WHEN TO WRITE:
+    - When you discover a codebase convention, pattern, or architectural decision that would save
+      other agents from re-discovering it.
+    - When you make a decision that affects how other agents should work (e.g. choosing an API style,
+      establishing a test pattern, selecting a library).
+    - When you find a gotcha or non-obvious constraint that others will likely hit.
+
+    HOW TO IDENTIFY YOURSELF:
+    - Your container ID is available in the AGENT_CONTAINER_ID environment variable.
+    - Use it as the `source` field when posting/updating entries: "agent:<your-container-id>"
+    - Use it as the `subscriber_id` field when reading entries so you receive update notifications.
+
+    WHAT NOT TO DO:
+    - Don't post trivial or task-specific information (e.g. "I'm working on file X").
+    - Don't post information that's only relevant to your specific task and not reusable.
+    - Don't update entries unless you have genuinely new or corrected information.
+
+    ENTRY TYPES:
+    - Facts: structured key-value pairs for concrete decisions (e.g. key="http_client", value="Req",
+      category="dependency"). Categories: convention, architecture, dependency, tooling, gotcha, decision.
+    - Notes: longer freeform entries for patterns, explanations, guides. Use tags for discoverability.
+    """
   end
 
   # Tool implementations
