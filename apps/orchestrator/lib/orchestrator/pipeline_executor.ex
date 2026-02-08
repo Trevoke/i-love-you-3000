@@ -423,6 +423,13 @@ defmodule Orchestrator.PipelineExecutor do
       Phoenix.PubSub.subscribe(pubsub, "sandbox:#{project_id}")
     end
 
+    # Tell the Blackboard about this run
+    project_id = Path.basename(project_path)
+    case Registry.lookup(Orchestrator.ProjectRegistry, {project_id, :blackboard}) do
+      [{bb_pid, _}] -> Orchestrator.Blackboard.set_run(bb_pid, run_id)
+      _ -> :ok
+    end
+
     # Start scheduling ready units (async to not block init)
     send(self(), :schedule_ready)
 
@@ -537,6 +544,13 @@ defmodule Orchestrator.PipelineExecutor do
           stats = WorkTree.stats(state.units)
           # Determine final status based on whether any units failed
           final_status = if stats.failed > 0, do: :failed, else: :completed
+
+          # Promote run-scoped blackboard entries to project scope
+          case blackboard_for_project(state) do
+            nil -> :ok
+            bb_pid -> Orchestrator.Blackboard.promote_run(bb_pid, state.run_id)
+          end
+
           broadcast_state_change(state, Events.run_complete(state.run_id, stats))
           {:noreply, %{state | status: final_status}}
         else
@@ -720,6 +734,12 @@ defmodule Orchestrator.PipelineExecutor do
   end
 
   defp handle_unit_completion(state, container_id, unit_id, result) do
+    # Clean up blackboard subscriptions for the exiting container
+    case blackboard_for_project(state) do
+      nil -> :ok
+      bb_pid -> Orchestrator.Blackboard.unsubscribe(bb_pid, container_id)
+    end
+
     unit = Map.get(state.units, unit_id)
 
     # Read output file
@@ -921,6 +941,12 @@ defmodule Orchestrator.PipelineExecutor do
           "handle_unit_completion crashed for unit #{unit_id}: " <>
             Exception.format(:error, e, __STACKTRACE__)
         )
+
+        # Ensure blackboard cleanup even if handle_unit_completion crashed
+        case blackboard_for_project(state) do
+          nil -> :ok
+          bb_pid -> Orchestrator.Blackboard.unsubscribe(bb_pid, container_id)
+        end
 
         unit = Map.get(state.units, unit_id)
 
@@ -1279,6 +1305,14 @@ defmodule Orchestrator.PipelineExecutor do
         Map.new(groups, fn {_id, config} -> {config.entry_node, config.max_concurrency} end)
       _ ->
         %{}
+    end
+  end
+
+  defp blackboard_for_project(state) do
+    project_id = Path.basename(state.project_path)
+    case Registry.lookup(Orchestrator.ProjectRegistry, {project_id, :blackboard}) do
+      [{bb_pid, _}] -> bb_pid
+      _ -> nil
     end
   end
 
