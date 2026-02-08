@@ -192,6 +192,65 @@ defmodule Orchestrator.Sandbox.PortRunnerTest do
     end
   end
 
+  describe "build_command/1 with MCP config" do
+    test "includes --mcp-config when mcp_config_path is provided" do
+      opts = %{
+        prompt: "test prompt",
+        codebase_path: "/test/path",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        system_prompt: nil,
+        env: [],
+        mcp_config_path: "/tmp/mcp-blackboard.json"
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      # MCP config should appear in the claude args section (after "claude")
+      claude_idx = Enum.find_index(args, &(&1 == "claude"))
+      claude_args = Enum.drop(args, claude_idx + 1)
+
+      assert "--mcp-config" in claude_args
+      assert "/tmp/mcp-blackboard.json" in claude_args
+    end
+
+    test "omits --mcp-config when not provided" do
+      opts = %{
+        prompt: "test prompt",
+        codebase_path: "/test/path",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        system_prompt: nil,
+        env: []
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+      refute "--mcp-config" in args
+    end
+
+    test "--mcp-config appears before -p prompt" do
+      opts = %{
+        prompt: "test prompt",
+        codebase_path: "/test/path",
+        image: nil,
+        resume_session: nil,
+        volumes: [],
+        system_prompt: nil,
+        env: [],
+        mcp_config_path: "/tmp/mcp-blackboard.json"
+      }
+
+      {_cmd, args} = PortRunner.build_command(opts)
+
+      mcp_idx = Enum.find_index(args, &(&1 == "--mcp-config"))
+      prompt_idx = Enum.find_index(args, &(&1 == "-p"))
+
+      assert mcp_idx < prompt_idx
+    end
+  end
+
   describe "format_input_message/2" do
     test "formats user message as stream-json with default session_id" do
       message = "What is the status?"

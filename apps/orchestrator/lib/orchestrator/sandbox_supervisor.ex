@@ -12,6 +12,8 @@ defmodule Orchestrator.SandboxSupervisor do
   alias Orchestrator.Sandbox.ImageManager
   alias Orchestrator.Store
 
+  @blackboard_port Application.compile_env(:orchestrator, :blackboard_port, 4003)
+
   defstruct [:runner, :pubsub, containers: %{}, sandbox_refs: %{}, output_buffers: %{}]
 
   # Client API
@@ -129,6 +131,10 @@ defmodule Orchestrator.SandboxSupervisor do
       env: Keyword.get(opts, :env, [])
     }
 
+    # Generate MCP config for blackboard
+    mcp_config_path = generate_mcp_config(codebase_path, project_id)
+    run_opts = Map.put(run_opts, :mcp_config_path, mcp_config_path)
+
     case state.runner.start(run_opts) do
       {:ok, ref} ->
         {:ok, started} = Container.start(container, ref_to_id(ref))
@@ -190,6 +196,10 @@ defmodule Orchestrator.SandboxSupervisor do
       system_prompt: system_prompt,
       env: Keyword.get(opts, :env, [])
     }
+
+    # Generate MCP config for blackboard
+    mcp_config_path = generate_mcp_config(codebase_path, project_id)
+    run_opts = Map.put(run_opts, :mcp_config_path, mcp_config_path)
 
     case state.runner.start(run_opts) do
       {:ok, ref} ->
@@ -708,6 +718,27 @@ defmodule Orchestrator.SandboxSupervisor do
   end
 
   defp handle_parsed_message(state, _container_id, _parsed), do: state
+
+  # Generates an MCP config file that tells Claude Code how to connect to the
+  # Blackboard MCP server running on the host. The file is written into the
+  # project's .ilyk3k/ directory, which is mounted into the Docker sandbox,
+  # so agents can access it via --mcp-config.
+  defp generate_mcp_config(codebase_path, project_id) do
+    config = %{
+      "mcpServers" => %{
+        "blackboard" => %{
+          "type" => "http",
+          "url" => "http://host.docker.internal:#{@blackboard_port}/mcp?project_id=#{project_id}"
+        }
+      }
+    }
+
+    config_dir = Path.join(codebase_path, ".ilyk3k")
+    File.mkdir_p!(config_dir)
+    config_path = Path.join(config_dir, "mcp-blackboard.json")
+    File.write!(config_path, Jason.encode!(config, pretty: true))
+    config_path
+  end
 
   # No host bind mounts needed — Docker Desktop rejects bind mounts to paths
   # not in its File Sharing config. Credentials are delivered via a named Docker

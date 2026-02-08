@@ -223,6 +223,14 @@ defmodule Orchestrator.Sandbox.PortRunner do
         claude_args
       end
 
+    # Add MCP config if provided
+    claude_args =
+      if opts[:mcp_config_path] do
+        claude_args ++ ["--mcp-config", opts.mcp_config_path]
+      else
+        claude_args
+      end
+
     # Prompt always comes last
     claude_args = claude_args ++ ["-p", opts.prompt]
 
