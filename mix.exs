@@ -7,10 +7,7 @@ defmodule ILoveYou3000.MixProject do
       version: "0.1.0",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      listeners: [Phoenix.CodeReloader],
-      # Build outside Docker Desktop's VirtioFS share for faster compilation
-      build_path: "/tmp/i-love-you-3000/_build",
-      deps_path: "/tmp/i-love-you-3000/deps"
+      listeners: [Phoenix.CodeReloader]
     ]
   end
 
