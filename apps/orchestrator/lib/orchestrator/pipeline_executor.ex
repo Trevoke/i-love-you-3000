@@ -850,7 +850,12 @@ defmodule Orchestrator.PipelineExecutor do
             new_state = maybe_restart_chain(new_state, unit_id)
 
             # Build project image after prep-image completes
-            new_state = maybe_build_project_image(new_state, unit_id)
+            {result, new_state} = maybe_build_project_image(new_state, unit_id)
+
+            # If units were added (image-builder + retry), trigger scheduling
+            if result == :units_added do
+              send(self(), :schedule_ready)
+            end
 
             # Check for completed parent groupings and update their status
             completed_parents = WorkTree.completed_parents(new_state.units)
@@ -1101,8 +1106,11 @@ defmodule Orchestrator.PipelineExecutor do
   defp maybe_build_project_image(state, unit_id) do
     unit = Map.get(state.units, unit_id)
 
-    # Check if this is a completed prep-image unit
-    if unit && unit.id == "prep-image" && unit.status == :completed do
+    # Check if this is a completed prep-image unit (or retry of prep-image)
+    is_prep_image = unit && unit.status == :completed &&
+                    (unit.id == "prep-image" || (unit.data["agent_config"] == "prep-image" && String.contains?(unit.id, "prep-image")))
+
+    if is_prep_image do
       Logger.info("prep-image completed, building project Docker image")
 
       project_name = Path.basename(state.project_path)
@@ -1111,38 +1119,118 @@ defmodule Orchestrator.PipelineExecutor do
       with :ok <- ImageManager.build_project_image(state.project_path, project_name),
            :ok <- ProjectImageBuilder.verify_image(image_name, state.project_path) do
         Logger.info("Project image '#{image_name}' built and verified successfully")
-        state
+        {:ok, state}
       else
-        {:error, {:build_failed, _exit_code, output}} ->
-          error_msg = "Docker build failed: #{String.slice(output, 0, 500)}"
+        {:error, {:build_failed, exit_code, output}} ->
+          error_msg = "Docker build failed (exit #{exit_code}): #{String.slice(output, 0, 500)}"
           Logger.error(error_msg)
-          mark_unit_failed(state, unit_id, error_msg)
+          spawn_image_builder_for_prep_image(state, unit_id, unit, error_msg, output)
 
         {:error, {:verification_failed, failures}} ->
-          error_msg = "Image verification failed: #{inspect(failures)}"
-          Logger.error(error_msg)
-          mark_unit_failed(state, unit_id, error_msg)
+          error_msg = ProjectImageBuilder.format_verification_failures(failures)
+          Logger.error("Image verification failed: #{error_msg}")
+          full_error = "Image verification failed:\n#{error_msg}"
+          spawn_image_builder_for_prep_image(state, unit_id, unit, full_error, full_error)
 
         {:error, reason} ->
           error_msg = "Image build error: #{inspect(reason)}"
           Logger.error(error_msg)
-          mark_unit_failed(state, unit_id, error_msg)
+          spawn_image_builder_for_prep_image(state, unit_id, unit, error_msg, error_msg)
       end
     else
-      state
+      {:ok, state}
     end
   end
 
-  # Helper to mark a unit as failed and update persistence
-  # Handles both running and completed units (completed units can fail post-completion, e.g., image build)
-  defp mark_unit_failed(state, unit_id, error_msg) do
-    unit = Map.fetch!(state.units, unit_id)
-    # Manually update fields since WorkUnit.fail/2 only works on :running units
-    failed_unit = %{unit | status: :failed, error: error_msg}
-    units = Map.put(state.units, unit_id, failed_unit)
-    TreePersistence.save(state.project_path, state.run_id, units)
-    broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit_id, error_msg))
-    %{state | units: units}
+  # Maximum number of retry attempts for prep-image before giving up
+  @max_prep_image_retries 3
+
+  # Spawn an image-builder to fix prep-image failures (build or verification errors)
+  defp spawn_image_builder_for_prep_image(state, unit_id, unit, error_msg, context) do
+    # Count existing retries for this unit (or its retries)
+    retry_count = count_retries_for_unit(state.units, unit_id)
+
+    if retry_count >= @max_prep_image_retries do
+      # Max retries exceeded - mark as failed and don't spawn another builder
+      Logger.error("Max retries (#{@max_prep_image_retries}) exceeded for #{unit_id}, giving up")
+      failed_unit = %{unit | status: :failed, error: "#{error_msg}\n\nMax retries exceeded (#{retry_count}/#{@max_prep_image_retries})"}
+      units = Map.put(state.units, unit_id, failed_unit)
+      TreePersistence.save(state.project_path, state.run_id, units)
+      broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit_id, failed_unit.error))
+      {:ok, %{state | units: units}}
+    else
+      # Still have retries left - spawn image-builder
+      Logger.info("Spawning image-builder for #{unit_id} (attempt #{retry_count + 1}/#{@max_prep_image_retries})")
+
+      # Mark prep-image as failed
+      failed_unit = %{unit | status: :failed, error: error_msg}
+      units = Map.put(state.units, unit_id, failed_unit)
+      TreePersistence.save(state.project_path, state.run_id, units)
+      broadcast_state_change(state, Events.work_unit_failed(state.run_id, unit_id, error_msg))
+
+    # Create image-builder unit to fix the Dockerfile
+    # Chain behind any existing pending/running image-builder to serialize edits
+    builder_id = "image-builder-#{unit_id}"
+    builder_blocked_by = last_pending_builder_ids(units)
+
+    builder_unit = WorkUnit.new(%{
+      id: builder_id,
+      title: "Fix Dockerfile for #{unit_id}",
+      type: :implement,
+      parent: unit.parent,
+      blocked_by: builder_blocked_by,
+      data: %{
+        "agent_config" => "image-builder",
+        "context" => context,
+        "rebuild_for" => unit_id
+      }
+    })
+
+    # Create retry unit to rebuild the image after Dockerfile is fixed
+    retry_id = "retry-#{unit_id}"
+    retry_unit = WorkUnit.new(%{
+      id: retry_id,
+      title: "Retry #{unit.title || unit_id}",
+      type: unit.type,
+      parent: unit.parent,
+      blocked_by: [builder_id],
+      data: unit.data
+    })
+
+    # Rewire downstream units: anything blocked by prep-image should now be blocked by the retry
+    units =
+      Enum.reduce(units, units, fn {id, u}, acc ->
+        if unit_id in (u.blocked_by || []) do
+          new_blocked = Enum.map(u.blocked_by, fn
+            ^unit_id -> retry_id
+            other -> other
+          end)
+          Map.put(acc, id, %{u | blocked_by: new_blocked})
+        else
+          acc
+        end
+      end)
+
+      units = Map.merge(units, %{builder_id => builder_unit, retry_id => retry_unit})
+      TreePersistence.save(state.project_path, state.run_id, units)
+      broadcast_state_change(state, Events.units_added(state.run_id, [builder_id, retry_id]))
+
+      {:units_added, %{state | units: units}}
+    end
+  end
+
+  # Count how many times we've retried a unit by looking for retry-* and retry-retry-* etc.
+  defp count_retries_for_unit(units, unit_id) do
+    # Extract the base unit id (remove retry- prefixes)
+    base_id = unit_id
+    |> String.replace(~r/^(retry-)+/, "")
+
+    # Count all units that are retries of the base unit
+    # retry-prep-image, retry-retry-prep-image, retry-retry-retry-prep-image, etc.
+    units
+    |> Enum.count(fn {id, _unit} ->
+      String.starts_with?(id, "retry-") && id =~ ~r/retry-.*#{Regex.escape(base_id)}$/
+    end)
   end
 
   defp broadcast_state_change(%{pubsub: nil}, _event), do: :ok

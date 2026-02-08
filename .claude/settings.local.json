@@ -99,7 +99,21 @@
       "Bash(docker history:*)",
       "Bash(docker volume:*)",
       "Bash(npm test:*)",
-      "Bash(git log:*)"
+      "Bash(git log:*)",
+      "Bash(bd list:*)",
+      "Bash(git status:*)",
+      "Bash(find:*)",
+      "Bash(git -C /home/stag/src/projects/i-love-you-3000 diff apps/orchestrator/test/orchestrator/pipeline_executor_test.exs)",
+      "Bash(/usr/local/bin/docker sandbox run:*)",
+      "Bash(docker images:*)",
+      "Skill(superpowers:executing-plans)",
+      "WebFetch(domain:docs.claude.com)",
+      "Bash(bd sync:*)"
+    ],
+    "deny": [
+      "Bash(find * -exec *)",
+      "Bash(awk*gsub*)",
+      "Bash(awk*gensub*)"
     ]
   },
   "enabledMcpjsonServers": [

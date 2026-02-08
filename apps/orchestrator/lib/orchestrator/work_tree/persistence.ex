@@ -105,6 +105,27 @@ defmodule Orchestrator.WorkTree.Persistence do
     :ok
   end
 
+  @doc "Merges new keys into an existing metadata.json (read-modify-write)."
+  @spec update_metadata(String.t(), String.t(), map()) :: :ok
+  def update_metadata(project_path, run_id, updates) do
+    path = Path.join([project_path, @runs_dir, run_id, "metadata.json"])
+
+    existing =
+      case File.read(path) do
+        {:ok, content} ->
+          case Jason.decode(content) do
+            {:ok, data} -> data
+            _ -> %{}
+          end
+
+        _ ->
+          %{}
+      end
+
+    File.write!(path, Jason.encode!(Map.merge(existing, updates), pretty: true))
+    :ok
+  end
+
   defp load_run_metadata(project_path, run_id) do
     path = Path.join([project_path, @runs_dir, run_id, "metadata.json"])
 

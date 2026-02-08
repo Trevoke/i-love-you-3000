@@ -1704,6 +1704,169 @@ defmodule Orchestrator.PipelineExecutorTest do
 
       File.rm_rf(project_path)
     end
+
+    test "spawns image-builder and retry when verification fails" do
+      # Create a prep-image unit
+      prep_image = WorkUnit.new(%{
+        id: "prep-image",
+        title: "Prepare Image",
+        type: :worker,
+        data: %{"agent_config" => "prep-image"}
+      })
+      prep_image = WorkUnit.start(prep_image, "container-prep")
+
+      # Create a downstream unit that depends on prep-image
+      downstream = WorkUnit.new(%{
+        id: "create-beads",
+        title: "Create Beads",
+        type: :implement,
+        blocked_by: ["prep-image"],
+        data: %{"agent_config" => "create-beads"}
+      })
+
+      units = %{"prep-image" => prep_image, "create-beads" => downstream}
+
+      run_id = "test-run-verification-fail"
+      project_path = System.tmp_dir!() |> Path.join("verification_fail_test_#{System.unique_integer([:positive])}")
+      project_name = Path.basename(project_path)
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+
+      # Create a Dockerfile
+      dockerfile_path = Path.join([project_path, ".ilyk3k", "Dockerfile"])
+      File.write!(dockerfile_path, """
+      FROM orchestrator-agent
+      RUN echo "test image"
+      """)
+
+      # Create a manifest with a verification command that will fail
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(%{
+        "tools" => [
+          %{"name" => "nonexistent-tool", "verify" => "nonexistent-command"}
+        ]
+      }))
+
+      # Write success output from prep-image agent
+      File.write!(
+        Path.join(outputs_dir, "prep-image.json"),
+        Jason.encode!(%{"status" => "success", "dockerfile" => ".ilyk3k/Dockerfile"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-prep" => "prep-image"},
+        supervisor: nil,
+        pubsub: nil
+      }
+
+      # Simulate prep-image completion - this will trigger image build + verification
+      # Verification will fail, which should spawn image-builder + retry
+      {:noreply, new_state} = PipelineExecutor.handle_info(
+        {:sandbox_output, "container-prep", %{"type" => "result", "subtype" => "success"}},
+        state
+      )
+
+      # prep-image should be marked as failed
+      prep_image_unit = new_state.units["prep-image"]
+      assert prep_image_unit.status == :failed
+      assert prep_image_unit.error =~ "verification failed"
+
+      # Should have created image-builder unit
+      builder_unit = new_state.units["image-builder-prep-image"]
+      assert builder_unit != nil
+      assert builder_unit.title =~ "Fix Dockerfile"
+      assert builder_unit.data["agent_config"] == "image-builder"
+      assert builder_unit.data["rebuild_for"] == "prep-image"
+      assert builder_unit.data["context"] =~ "verification failed"
+
+      # Should have created retry unit
+      retry_unit = new_state.units["retry-prep-image"]
+      assert retry_unit != nil
+      assert retry_unit.title =~ "Retry"
+      assert retry_unit.blocked_by == ["image-builder-prep-image"]
+
+      # Downstream unit should now be blocked by retry instead of prep-image
+      downstream_unit = new_state.units["create-beads"]
+      assert downstream_unit.blocked_by == ["retry-prep-image"]
+
+      File.rm_rf(project_path)
+    end
+
+    test "stops retrying after max attempts and marks as failed" do
+      # Create prep-image with 3 existing retry attempts already
+      prep_image = WorkUnit.new(%{
+        id: "prep-image",
+        title: "Prepare Image",
+        type: :worker,
+        data: %{"agent_config" => "prep-image"},
+        status: :failed
+      })
+
+      # Create 3 existing retry units (simulating previous failed attempts)
+      retry1 = WorkUnit.new(%{id: "retry-prep-image", title: "Retry 1", type: :worker, status: :failed})
+      retry2 = WorkUnit.new(%{id: "retry-retry-prep-image", title: "Retry 2", type: :worker, status: :failed})
+      retry3 = WorkUnit.new(%{id: "retry-retry-retry-prep-image", title: "Retry 3", type: :worker, status: :completed, data: %{"agent_config" => "prep-image"}})
+      retry3 = WorkUnit.start(retry3, "container-prep")
+
+      units = %{
+        "prep-image" => prep_image,
+        "retry-prep-image" => retry1,
+        "retry-retry-prep-image" => retry2,
+        "retry-retry-retry-prep-image" => retry3
+      }
+
+      run_id = "test-run-max-retries"
+      project_path = System.tmp_dir!() |> Path.join("max_retries_test_#{System.unique_integer([:positive])}")
+      outputs_dir = Path.join([project_path, ".ilyk3k", "runs", run_id, "outputs"])
+      File.mkdir_p!(outputs_dir)
+      File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
+
+      # Create Dockerfile and manifest that will fail verification
+      dockerfile_path = Path.join([project_path, ".ilyk3k", "Dockerfile"])
+      File.write!(dockerfile_path, "FROM orchestrator-agent\nRUN echo test")
+
+      manifest_path = Path.join([project_path, ".ilyk3k", "manifest.json"])
+      File.write!(manifest_path, Jason.encode!(%{
+        "tools" => [%{"name" => "bad-tool", "verify" => "exit 1"}]
+      }))
+
+      File.write!(
+        Path.join(outputs_dir, "retry-retry-retry-prep-image.json"),
+        Jason.encode!(%{"status" => "success", "dockerfile" => ".ilyk3k/Dockerfile"})
+      )
+
+      state = %PipelineExecutor{
+        project_path: project_path,
+        run_id: run_id,
+        units: units,
+        active: %{"container-prep" => "retry-retry-retry-prep-image"},
+        supervisor: nil,
+        pubsub: nil
+      }
+
+      # Simulate the 4th retry completing - this should NOT create another builder
+      {:noreply, new_state} = PipelineExecutor.handle_info(
+        {:sandbox_output, "container-prep", %{"type" => "result", "subtype" => "success"}},
+        state
+      )
+
+      # The unit should be marked as failed
+      unit = new_state.units["retry-retry-retry-prep-image"]
+      assert unit.status == :failed
+      assert unit.error =~ "Max retries exceeded"
+
+      # Should NOT have created another image-builder
+      assert new_state.units["image-builder-retry-retry-retry-prep-image"] == nil
+
+      # Should NOT have created another retry
+      assert new_state.units["retry-retry-retry-retry-prep-image"] == nil
+
+      File.rm_rf(project_path)
+    end
   end
 
   describe "assessor integration" do

@@ -29,6 +29,10 @@ defmodule Orchestrator.Sandbox.PortRunner do
     ref = make_ref()
     owner = self()
 
+    # Remove any existing sandbox for this workspace to prevent interactive
+    # credential-conflict prompts that hang the PTY (no interactive input).
+    remove_existing_sandbox(opts.codebase_path)
+
     {cmd, args} = build_command(opts)
 
     # Validate docker executable exists
@@ -223,5 +227,46 @@ defmodule Orchestrator.Sandbox.PortRunner do
     claude_args = claude_args ++ ["-p", opts.prompt]
 
     {"docker", sandbox_args ++ claude_args}
+  end
+
+  # Removes any existing Docker sandbox for the given workspace path.
+  #
+  # `docker sandbox run` prompts interactively when a sandbox already exists
+  # for the workspace with different credentials. Since ExPTY doesn't provide
+  # interactive input, this hangs the process indefinitely. Removing the old
+  # sandbox first avoids the conflict.
+  defp remove_existing_sandbox(codebase_path) do
+    case System.cmd("docker", ["sandbox", "ls", "-q"], stderr_to_stdout: true) do
+      {output, 0} ->
+        output
+        |> String.split("\n", trim: true)
+        |> Enum.each(fn sandbox_id ->
+          case System.cmd("docker", ["sandbox", "inspect", sandbox_id], stderr_to_stdout: true) do
+            {json, 0} ->
+              if stale_sandbox_for_workspace?(json, codebase_path) do
+                Logger.info("Removing stale sandbox #{sandbox_id} for workspace #{codebase_path}")
+                System.cmd("docker", ["sandbox", "rm", sandbox_id], stderr_to_stdout: true)
+              end
+
+            _ ->
+              :ok
+          end
+        end)
+
+      _ ->
+        :ok
+    end
+  end
+
+  # Only matches sandboxes that are exited AND belong to the given workspace.
+  # Running sandboxes are left alone — they may belong to sibling agents.
+  defp stale_sandbox_for_workspace?(inspect_json, codebase_path) do
+    case Jason.decode(inspect_json) do
+      {:ok, [%{"workspace" => workspace, "status" => status} | _]} ->
+        workspace == codebase_path and status == "exited"
+
+      _ ->
+        false
+    end
   end
 end

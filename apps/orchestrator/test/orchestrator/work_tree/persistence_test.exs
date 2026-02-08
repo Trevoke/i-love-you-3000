@@ -120,6 +120,68 @@ defmodule Orchestrator.WorkTree.PersistenceTest do
     end
   end
 
+  describe "update_metadata/3" do
+    test "merges new keys into existing metadata", %{project_path: path} do
+      run_id = "run-update-meta"
+
+      # Write initial metadata
+      :ok =
+        WorkTree.Persistence.save_metadata(path, run_id, %{
+          "template_source" => "docs/plans/test.md",
+          "started_at" => "2026-01-01T00:00:00Z"
+        })
+
+      # Update with new key
+      :ok =
+        WorkTree.Persistence.update_metadata(path, run_id, %{
+          "total_cost_usd" => 3.14
+        })
+
+      # Read back and verify both old and new keys present
+      meta_path = Path.join([path, ".ilyk3k", "runs", run_id, "metadata.json"])
+      {:ok, data} = File.read(meta_path) |> elem(1) |> Jason.decode()
+
+      assert data["template_source"] == "docs/plans/test.md"
+      assert data["started_at"] == "2026-01-01T00:00:00Z"
+      assert data["total_cost_usd"] == 3.14
+    end
+
+    test "overwrites existing keys", %{project_path: path} do
+      run_id = "run-update-overwrite"
+
+      :ok =
+        WorkTree.Persistence.save_metadata(path, run_id, %{
+          "total_cost_usd" => 1.0
+        })
+
+      :ok =
+        WorkTree.Persistence.update_metadata(path, run_id, %{
+          "total_cost_usd" => 5.0
+        })
+
+      meta_path = Path.join([path, ".ilyk3k", "runs", run_id, "metadata.json"])
+      {:ok, data} = File.read(meta_path) |> elem(1) |> Jason.decode()
+
+      assert data["total_cost_usd"] == 5.0
+    end
+
+    test "creates metadata file if it does not exist", %{project_path: path} do
+      run_id = "run-update-new"
+      run_dir = Path.join([path, ".ilyk3k", "runs", run_id])
+      File.mkdir_p!(run_dir)
+
+      :ok =
+        WorkTree.Persistence.update_metadata(path, run_id, %{
+          "total_cost_usd" => 2.5
+        })
+
+      meta_path = Path.join(run_dir, "metadata.json")
+      {:ok, data} = File.read(meta_path) |> elem(1) |> Jason.decode()
+
+      assert data["total_cost_usd"] == 2.5
+    end
+  end
+
   describe "list_runs/1" do
     test "loads runs with fan-out tree data", %{project_path: path} do
       run_id = "run-fanout-list"

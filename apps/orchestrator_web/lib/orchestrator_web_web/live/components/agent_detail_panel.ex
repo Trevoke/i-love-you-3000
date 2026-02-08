@@ -1,7 +1,7 @@
 defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
   use OrchestratorWebWeb, :live_component
 
-  alias OrchestratorWebWeb.Helpers.Markdown
+  alias OrchestratorWebWeb.Components.SidePanelComponents
 
   @impl true
   def mount(socket) do
@@ -12,13 +12,19 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
      |> assign(:visible, false)
      |> assign(:node_id, nil)
      |> assign(:container_id, nil)
-     |> assign(:status, nil)}
+     |> assign(:status, nil)
+     |> assign(:thinking, nil)}
   end
 
   @impl true
   def update(%{new_message: msg}, socket) do
     messages = socket.assigns.messages ++ [Map.put(msg, :time, format_time())]
     {:ok, assign(socket, :messages, messages)}
+  end
+
+  @impl true
+  def update(%{thinking: status}, socket) do
+    {:ok, assign(socket, :thinking, status)}
   end
 
   @impl true
@@ -107,93 +113,80 @@ defmodule OrchestratorWebWeb.Components.AgentDetailPanel do
   @impl true
   def render(assigns) do
     ~H"""
-    <div
+    <div id="agent-detail-panel-root">
+    <SidePanelComponents.panel_shell
       id="agent-detail-panel"
-      class={[
-        "fixed inset-y-0 right-0 w-96 bg-gray-800 border-l border-gray-700 shadow-xl flex flex-col z-40",
-        "transition-transform duration-200",
-        not @visible && "translate-x-full"
-      ]}
+      visible={@visible}
+      close_event="close"
+      close_target={@myself}
+      resizable={true}
+      storage_key="agent-panel-width"
     >
-      <%!-- Header --%>
-      <div class="px-4 py-3 border-b border-gray-700">
-        <div class="flex items-center justify-between">
-          <div>
-            <h3 class="font-semibold text-gray-100">{@node_id || @container_id || "Agent"}</h3>
-            <div class="text-sm text-gray-400">
-              {if @container_id, do: String.slice(@container_id, 0..11), else: "Not started"}
-            </div>
+      <:header>
+        <div>
+          <h3 class="font-semibold text-gray-100">{@node_id || @container_id || "Agent"}</h3>
+          <div class="text-sm text-gray-400">
+            {if @container_id, do: String.slice(@container_id, 0..11), else: "Not started"}
           </div>
-          <button phx-click="close" phx-target={@myself} class="text-gray-400 hover:text-gray-200">
-            X
-          </button>
         </div>
         <div :if={@status} class={["mt-2 text-sm", status_class(@status)]}>
           Status: {@status}
         </div>
-      </div>
+      </:header>
 
-      <%!-- Messages --%>
-      <div class="flex-1 p-4 overflow-y-auto space-y-3" id="agent-messages">
-        <div :if={@messages == []} class="text-gray-400 italic text-center py-8">
-          No messages yet
-        </div>
-
-        <div
-          :for={msg <- @messages}
-          class={[
-            "rounded-lg p-3 max-w-[85%]",
-            msg.role == :user && "bg-blue-600 ml-auto",
-            msg.role in [:assistant, :lead] && "bg-gray-700",
-            msg.role == :system && "bg-gray-900 text-gray-400 text-sm text-center mx-auto"
-          ]}
-        >
-          <div class="text-sm text-gray-400 mb-1">
-            {if msg.role == :user, do: "You", else: "Agent"} . {msg.time}
-          </div>
-          <div class="text-gray-100 prose-chat">{Markdown.render(msg.content)}</div>
-        </div>
-      </div>
-
-      <%!-- Message Input (steering for running, correction for failed/stopped) --%>
-      <div :if={can_interact?(@status, @node_id)} class="p-4 border-t border-gray-700">
-        <form phx-submit="send_correction" phx-target={@myself}>
-          <div class="flex gap-2 mb-2">
-            <input
-              type="text"
-              name="message"
-              value={@input}
-              phx-change="update_input"
-              phx-target={@myself}
-              placeholder={if @status == :running, do: "Send message...", else: "Send correction..."}
-              autocomplete="off"
-              class="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
-            />
-            <button
-              type="submit"
-              class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
-            >
-              Send
-            </button>
-          </div>
-        </form>
-        <button
-          :if={@status in [:failed, :stopped, nil]}
-          phx-click="retry_node"
-          phx-target={@myself}
-          class="w-full px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-lg text-sm"
-        >
-          Retry Node
-        </button>
-      </div>
-
-      <%!-- View-only footer for completed nodes --%>
-      <div
-        :if={@status == :completed}
-        class="p-4 border-t border-gray-700 text-center text-gray-400 text-sm"
+      <SidePanelComponents.message_list
+        id="agent-messages"
+        messages={@messages}
+        auto_scroll={true}
+        role_labels={%{user: "You", assistant: "Agent", lead: "Agent"}}
       >
-        Node completed successfully
-      </div>
+        <:after_messages>
+          <SidePanelComponents.thinking_indicator status={@thinking} />
+        </:after_messages>
+      </SidePanelComponents.message_list>
+
+      <:footer>
+        <%!-- Message Input (steering for running, correction for failed/stopped) --%>
+        <div :if={can_interact?(@status, @node_id)} class="p-4 border-t border-gray-700">
+          <form phx-submit="send_correction" phx-target={@myself}>
+            <div class="flex gap-2 mb-2">
+              <input
+                type="text"
+                name="message"
+                value={@input}
+                phx-change="update_input"
+                phx-target={@myself}
+                placeholder={if @status == :running, do: "Send message...", else: "Send correction..."}
+                autocomplete="off"
+                class="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="submit"
+                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
+              >
+                Send
+              </button>
+            </div>
+          </form>
+          <button
+            :if={@status in [:failed, :stopped, nil]}
+            phx-click="retry_node"
+            phx-target={@myself}
+            class="w-full px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-lg text-sm"
+          >
+            Retry Node
+          </button>
+        </div>
+
+        <%!-- View-only footer for completed nodes --%>
+        <div
+          :if={@status == :completed}
+          class="p-4 border-t border-gray-700 text-center text-gray-400 text-sm"
+        >
+          Node completed successfully
+        </div>
+      </:footer>
+    </SidePanelComponents.panel_shell>
     </div>
     """
   end
