@@ -59,11 +59,17 @@ defmodule Orchestrator.Blackboard.HTTPEndpoint do
     def init(opts), do: opts
 
     def call(conn, opts) do
-      bb = resolve_blackboard(conn, opts)
+      case resolve_blackboard(conn, opts) do
+        nil ->
+          conn
+          |> Elixir.Plug.Conn.put_resp_content_type("application/json")
+          |> Elixir.Plug.Conn.send_resp(404, Jason.encode!(%{error: "project not found"}))
 
-      conn
-      |> Elixir.Plug.Conn.put_private(:blackboard_pid, bb)
-      |> Orchestrator.Blackboard.MCPRouter.call(Orchestrator.Blackboard.MCPRouter.init([]))
+        bb ->
+          conn
+          |> Elixir.Plug.Conn.put_private(:blackboard_pid, bb)
+          |> Orchestrator.Blackboard.MCPRouter.call(Orchestrator.Blackboard.MCPRouter.init([]))
+      end
     end
 
     defp resolve_blackboard(conn, opts) do
