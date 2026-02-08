@@ -11,7 +11,8 @@ defmodule Orchestrator do
 
     DynamicSupervisor.start_child(
       Orchestrator.ProjectsSupervisor,
-      {Orchestrator.ProjectSupervisor, project_id: project_id, beads_dir: beads_dir}
+      {Orchestrator.ProjectSupervisor,
+       project_id: project_id, beads_dir: beads_dir, project_path: codebase_path}
     )
   end
 

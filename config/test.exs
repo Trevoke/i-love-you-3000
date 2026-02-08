@@ -20,7 +20,8 @@ config :phoenix,
 # Use mock runner in tests and disable pubsub (orchestrator_web isn't started)
 config :orchestrator,
   sandbox_runner: Orchestrator.Sandbox.MockRunner,
-  pubsub: nil
+  pubsub: nil,
+  blackboard_port: 0
 
 # Skip seeding in tests to avoid filesystem issues
 config :orchestrator_web, :skip_seeding, true

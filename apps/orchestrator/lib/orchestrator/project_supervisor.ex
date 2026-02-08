@@ -20,15 +20,29 @@ defmodule Orchestrator.ProjectSupervisor do
   def init(opts) do
     project_id = Keyword.fetch!(opts, :project_id)
     beads_dir = Keyword.fetch!(opts, :beads_dir)
+    project_path = Keyword.get(opts, :project_path)
 
-    children = [
-      {Orchestrator.BeadsWatcher,
-       project_id: project_id,
-       beads_dir: beads_dir,
-       name: {:via, Registry, {Orchestrator.ProjectRegistry, {project_id, :beads_watcher}}}},
-      {Orchestrator.PipelineSupervisor, project_id: project_id}
-    ]
+    children =
+      [
+        {Orchestrator.BeadsWatcher,
+         project_id: project_id,
+         beads_dir: beads_dir,
+         name: {:via, Registry, {Orchestrator.ProjectRegistry, {project_id, :beads_watcher}}}},
+        {Orchestrator.PipelineSupervisor, project_id: project_id}
+      ] ++ blackboard_child(project_id, project_path)
 
     Supervisor.init(children, strategy: :one_for_one)
+  end
+
+  defp blackboard_child(_project_id, nil), do: []
+
+  defp blackboard_child(project_id, project_path) do
+    [
+      {Orchestrator.Blackboard,
+       project_id: project_id,
+       project_path: project_path,
+       pubsub: Application.get_env(:orchestrator, :pubsub),
+       name: {:via, Registry, {Orchestrator.ProjectRegistry, {project_id, :blackboard}}}}
+    ]
   end
 end

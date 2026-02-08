@@ -30,7 +30,9 @@ defmodule Orchestrator.MixProject do
       {:file_system, "~> 1.0"},
       {:phoenix_pubsub, "~> 2.1"},
       {:expty, "~> 0.2.1"},
-      {:plug, "~> 1.16"}
+      {:plug, "~> 1.16"},
+      {:bandit, "~> 1.5"},
+      {:req, "~> 0.5", only: :test}
     ]
   end
 end
