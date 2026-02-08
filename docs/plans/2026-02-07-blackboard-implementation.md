@@ -2216,6 +2216,253 @@ git commit -m "feat(blackboard): broadcast PubSub events for entry creation and 
 
 ---
 
+## Task 10: Container Identity Injection
+
+Agents need to know their own container ID to pass as `subscriber_id` when reading entries and as `source` when writing. Currently nothing tells an agent who it is.
+
+**Files:**
+- Modify: `apps/orchestrator/lib/orchestrator/sandbox_supervisor.ex` — pass container ID as env var
+- Test: `apps/orchestrator/test/orchestrator/sandbox/port_runner_test.exs` — verify env var in command
+
+**Step 1: Write the failing test**
+
+Add to the existing PortRunner test file:
+
+```elixir
+describe "build_command/1 with environment variables" do
+  test "includes AGENT_CONTAINER_ID env var" do
+    opts = %{
+      prompt: "test prompt",
+      codebase_path: "/test/path",
+      image: nil,
+      resume_session: nil,
+      volumes: [],
+      system_prompt: nil,
+      env: [{"AGENT_CONTAINER_ID", "container-abc123"}]
+    }
+
+    {_cmd, args} = PortRunner.build_command(opts)
+
+    # Env vars appear as -e KEY=VALUE in sandbox args (before "claude")
+    claude_idx = Enum.find_index(args, &(&1 == "claude"))
+    sandbox_args = Enum.take(args, claude_idx)
+
+    env_idx = Enum.find_index(sandbox_args, &(&1 == "AGENT_CONTAINER_ID=container-abc123"))
+    assert env_idx != nil
+    assert Enum.at(sandbox_args, env_idx - 1) == "-e"
+  end
+end
+```
+
+**Step 2: Run test to verify it passes (env injection already works)**
+
+Run: `cd apps/orchestrator && mix test test/orchestrator/sandbox/port_runner_test.exs`
+Expected: Should pass — `build_command` already handles `opts[:env]`.
+
+**Step 3: Add AGENT_CONTAINER_ID to spawn_worker in SandboxSupervisor**
+
+In `apps/orchestrator/lib/orchestrator/sandbox_supervisor.ex`, in the `handle_call({:spawn_worker, opts}, ...)` handler, after creating the container struct but before building `run_opts`, add the container ID to the env list:
+
+```elixir
+# Add container identity for blackboard subscriptions
+env = Keyword.get(opts, :env, []) ++ [{"AGENT_CONTAINER_ID", container.id}]
+
+run_opts = %{
+  ...
+  env: env
+}
+```
+
+Do the same in `handle_call({:spawn_lead, opts}, ...)`.
+
+**Step 4: Commit**
+
+```bash
+git add apps/orchestrator/lib/orchestrator/sandbox_supervisor.ex apps/orchestrator/test/orchestrator/sandbox/port_runner_test.exs
+git commit -m "feat(blackboard): inject AGENT_CONTAINER_ID env var into agent containers"
+```
+
+---
+
+## Task 11: MCP Server Instructions
+
+The MCP protocol's `initialize` response can include `instructions` — a string that tells Claude when and how to use this server's tools. This is the primary mechanism for guiding agent behavior, per [Anthropic's MCP best practices](https://code.claude.com/docs/en/mcp). The tool descriptions say *what* each tool does; the server instructions say *when* and *why* to use them.
+
+**Files:**
+- Modify: `apps/orchestrator/lib/orchestrator/blackboard/mcp_server.ex` — add instructions to initialize response
+- Test: `apps/orchestrator/test/orchestrator/blackboard/mcp_server_test.exs` — verify instructions present
+
+**Step 1: Write the failing test**
+
+Add to the existing MCP server test:
+
+```elixir
+describe "initialize" do
+  test "includes server instructions in response", %{blackboard: bb} do
+    conn = call_mcp(bb, %{
+      "jsonrpc" => "2.0",
+      "id" => 1,
+      "method" => "initialize",
+      "params" => %{"protocolVersion" => "2025-03-26"}
+    })
+
+    body = Jason.decode!(conn.resp_body)
+    instructions = body["result"]["instructions"]
+
+    assert instructions =~ "blackboard"
+    assert instructions =~ "blackboard_search"
+    assert instructions =~ "AGENT_CONTAINER_ID"
+  end
+end
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd apps/orchestrator && mix test test/orchestrator/blackboard/mcp_server_test.exs`
+Expected: Fails — no `instructions` key in initialize response.
+
+**Step 3: Add instructions to the initialize response**
+
+In `apps/orchestrator/lib/orchestrator/blackboard/mcp_server.ex`, add an `instructions` field to the `initialize` result:
+
+```elixir
+defp server_instructions do
+  """
+  You have access to a shared project knowledge base called the Blackboard.
+  Other agents working in parallel on this project can also read and write to it.
+
+  WHEN TO READ:
+  - At the start of your task, search the blackboard for knowledge relevant to your work.
+    Run: blackboard_search with keywords related to your task (e.g. "test", "architecture", "convention").
+  - Before making a significant decision (choosing a library, establishing a pattern, picking an approach),
+    check if a decision has already been recorded.
+  - When you encounter something unfamiliar about the codebase, search before investigating from scratch.
+
+  WHEN TO WRITE:
+  - When you discover a codebase convention, pattern, or architectural decision that would save
+    other agents from re-discovering it.
+  - When you make a decision that affects how other agents should work (e.g. choosing an API style,
+    establishing a test pattern, selecting a library).
+  - When you find a gotcha or non-obvious constraint that others will likely hit.
+
+  HOW TO IDENTIFY YOURSELF:
+  - Your container ID is available in the AGENT_CONTAINER_ID environment variable.
+  - Use it as the `source` field when posting/updating entries: "agent:<your-container-id>"
+  - Use it as the `subscriber_id` field when reading entries so you receive update notifications.
+
+  WHAT NOT TO DO:
+  - Don't post trivial or task-specific information (e.g. "I'm working on file X").
+  - Don't post information that's only relevant to your specific task and not reusable.
+  - Don't update entries unless you have genuinely new or corrected information.
+
+  ENTRY TYPES:
+  - Facts: structured key-value pairs for concrete decisions (e.g. key="http_client", value="Req",
+    category="dependency"). Categories: convention, architecture, dependency, tooling, gotcha, decision.
+  - Notes: longer freeform entries for patterns, explanations, guides. Use tags for discoverability.
+  """
+end
+```
+
+Add `instructions: server_instructions()` to the `result` map in `handle_message` for `"initialize"`.
+
+**Step 4: Run test to verify it passes**
+
+Run: `cd apps/orchestrator && mix test test/orchestrator/blackboard/mcp_server_test.exs`
+Expected: All tests pass.
+
+**Step 5: Commit**
+
+```bash
+git add apps/orchestrator/lib/orchestrator/blackboard/mcp_server.ex apps/orchestrator/test/orchestrator/blackboard/mcp_server_test.exs
+git commit -m "feat(blackboard): add MCP server instructions for agent guidance"
+```
+
+---
+
+## Task 12: Agent System Prompt Fragment
+
+While MCP server instructions tell Claude about the tools, the agent's own system prompt should reinforce the workflow. This is a lightweight addition — a shared prompt fragment appended to all agent system prompts that mentions the blackboard as part of the work protocol.
+
+**Files:**
+- Modify: `apps/orchestrator/lib/orchestrator/sandbox_supervisor.ex` — append blackboard prompt fragment
+- Test: Verify prompt includes blackboard instructions
+
+**Step 1: Write the failing test**
+
+Add to sandbox supervisor tests:
+
+```elixir
+describe "blackboard prompt injection" do
+  test "system prompt includes blackboard instructions" do
+    # Build a system prompt the same way spawn_worker does
+    base_prompt = "You implement work units using test-driven development."
+    combined = Orchestrator.SandboxSupervisor.append_blackboard_instructions(base_prompt)
+
+    assert combined =~ "blackboard"
+    assert combined =~ "AGENT_CONTAINER_ID"
+    assert combined =~ "blackboard_search"
+  end
+
+  test "handles nil system prompt" do
+    combined = Orchestrator.SandboxSupervisor.append_blackboard_instructions(nil)
+    assert combined =~ "blackboard"
+  end
+end
+```
+
+**Step 2: Run test to verify it fails**
+
+Run: `cd apps/orchestrator && mix test test/orchestrator/sandbox_supervisor_test.exs`
+Expected: Fails — function doesn't exist.
+
+**Step 3: Add the function and wire it into spawn**
+
+In `apps/orchestrator/lib/orchestrator/sandbox_supervisor.ex`:
+
+```elixir
+@blackboard_prompt_fragment """
+
+## Shared Knowledge Base (Blackboard)
+
+You have access to a shared knowledge base via MCP tools (blackboard_search, blackboard_read,
+blackboard_post, blackboard_update). Other agents working in parallel can also read and write to it.
+
+Before starting work:
+1. Read your AGENT_CONTAINER_ID environment variable — use it as your source and subscriber_id.
+2. Search the blackboard for knowledge relevant to your task.
+
+During work:
+- Post discoveries that would help other agents (conventions, patterns, gotchas, decisions).
+- Check the blackboard before making decisions that affect shared code.
+
+The MCP server instructions have full details on when and how to use each tool.
+"""
+
+@doc false
+def append_blackboard_instructions(nil), do: @blackboard_prompt_fragment
+def append_blackboard_instructions(prompt), do: prompt <> @blackboard_prompt_fragment
+```
+
+In both `handle_call({:spawn_worker, ...})` and `handle_call({:spawn_lead, ...})`, after loading the system prompt from agent config:
+
+```elixir
+system_prompt = append_blackboard_instructions(system_prompt)
+```
+
+**Step 4: Run tests**
+
+Run: `cd apps/orchestrator && mix test test/orchestrator/sandbox_supervisor_test.exs`
+Expected: All tests pass.
+
+**Step 5: Commit**
+
+```bash
+git add apps/orchestrator/lib/orchestrator/sandbox_supervisor.ex apps/orchestrator/test/orchestrator/sandbox_supervisor_test.exs
+git commit -m "feat(blackboard): append blackboard instructions to all agent system prompts"
+```
+
+---
+
 ## Summary
 
 | Task | What | Key Files |
@@ -2229,5 +2476,8 @@ git commit -m "feat(blackboard): broadcast PubSub events for entry creation and 
 | 7 | Nudge delivery via steering | `blackboard.ex` (debounce + steer_fn) |
 | 8 | Run lifecycle + promotion | `pipeline_executor.ex` |
 | 9 | PubSub events | `events.ex`, `blackboard.ex` |
+| 10 | Container identity injection | `sandbox_supervisor.ex` (AGENT_CONTAINER_ID env var) |
+| 11 | MCP server instructions | `blackboard/mcp_server.ex` (initialize response instructions) |
+| 12 | Agent system prompt fragment | `sandbox_supervisor.ex` (blackboard prompt appended to all agents) |
 
-Tasks 1-3 are pure data/logic with no dependencies on external infrastructure. Task 4-5 adds HTTP. Task 6 wires into the sandbox. Task 7 adds real-time notifications. Task 8-9 integrate with the pipeline lifecycle. Each task is independently testable.
+Tasks 1-3 are pure data/logic with no dependencies on external infrastructure. Task 4-5 adds HTTP. Task 6 wires MCP config into containers. Task 7 adds real-time notifications. Task 8-9 integrate with the pipeline lifecycle. **Tasks 10-12 are the "last mile" that make agents actually use the blackboard**: 10 gives agents their identity, 11 teaches the MCP server to explain itself, 12 puts the workflow into every agent's instructions.
