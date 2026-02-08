@@ -135,4 +135,71 @@ defmodule Orchestrator.BlackboardTest do
       assert nudges == []
     end
   end
+
+  describe "nudge delivery" do
+    test "delivers nudges via steering callback after debounce" do
+      dir = Path.join(System.tmp_dir!(), "nudge_delivery_test_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+
+      test_pid = self()
+      steer_fn = fn container_id, message ->
+        send(test_pid, {:steered, container_id, message})
+        :ok
+      end
+
+      {:ok, bb} = Blackboard.start_link(
+        project_id: "test-project",
+        project_path: dir,
+        pubsub: nil,
+        steer_fn: steer_fn,
+        nudge_debounce_ms: 50
+      )
+
+      {:ok, entry} = Blackboard.post(bb, %{type: :fact, key: "k", value: "v", category: :convention, source: "human"})
+      {:ok, _} = Blackboard.read(bb, entry.id, subscriber_id: "container-abc")
+      {:ok, _} = Blackboard.update(bb, entry.id, %{value: "v2"}, "Changed to v2", "agent:other")
+
+      # Wait for debounce timer
+      assert_receive {:steered, "container-abc", message}, 500
+      assert message =~ "Changed to v2"
+      assert message =~ entry.id
+
+      File.rm_rf!(dir)
+    end
+
+    test "batches multiple nudges into one steering message" do
+      dir = Path.join(System.tmp_dir!(), "nudge_batch_test_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+
+      test_pid = self()
+      steer_fn = fn container_id, message ->
+        send(test_pid, {:steered, container_id, message})
+        :ok
+      end
+
+      {:ok, bb} = Blackboard.start_link(
+        project_id: "test-project",
+        project_path: dir,
+        pubsub: nil,
+        steer_fn: steer_fn,
+        nudge_debounce_ms: 100
+      )
+
+      {:ok, e1} = Blackboard.post(bb, %{type: :fact, key: "a", value: "1", category: :convention, source: "human"})
+      {:ok, e2} = Blackboard.post(bb, %{type: :fact, key: "b", value: "2", category: :convention, source: "human"})
+      {:ok, _} = Blackboard.read(bb, e1.id, subscriber_id: "container-abc")
+      {:ok, _} = Blackboard.read(bb, e2.id, subscriber_id: "container-abc")
+
+      {:ok, _} = Blackboard.update(bb, e1.id, %{value: "1b"}, "Updated a", "agent:other")
+      {:ok, _} = Blackboard.update(bb, e2.id, %{value: "2b"}, "Updated b", "agent:other")
+
+      # Should receive ONE message with both updates
+      assert_receive {:steered, "container-abc", message}, 500
+      assert message =~ "Updated a"
+      assert message =~ "Updated b"
+      refute_receive {:steered, "container-abc", _}, 200
+
+      File.rm_rf!(dir)
+    end
+  end
 end

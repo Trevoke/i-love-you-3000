@@ -37,11 +37,20 @@ defmodule Orchestrator.ProjectSupervisor do
   defp blackboard_child(_project_id, nil), do: []
 
   defp blackboard_child(project_id, project_path) do
+    steer_fn = fn container_id, message ->
+      Orchestrator.SandboxSupervisor.steer_agent(
+        Orchestrator.SandboxSupervisor,
+        container_id,
+        message
+      )
+    end
+
     [
       {Orchestrator.Blackboard,
        project_id: project_id,
        project_path: project_path,
        pubsub: Application.get_env(:orchestrator, :pubsub),
+       steer_fn: steer_fn,
        name: {:via, Registry, {Orchestrator.ProjectRegistry, {project_id, :blackboard}}}}
     ]
   end

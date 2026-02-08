@@ -16,10 +16,14 @@ defmodule Orchestrator.Blackboard do
     :project_path,
     :pubsub,
     :run_id,
+    :steer_fn,
+    :nudge_debounce_ms,
     # %{entry_id => MapSet.t(container_id)}
     subscriptions: %{},
     # %{container_id => [%{entry_id, summary, updated_at}]}
-    pending_nudges: %{}
+    pending_nudges: %{},
+    # %{container_id => timer_ref}
+    nudge_timers: %{}
   ]
 
   # Client API
@@ -62,7 +66,9 @@ defmodule Orchestrator.Blackboard do
     state = %__MODULE__{
       project_id: Keyword.fetch!(opts, :project_id),
       project_path: Keyword.fetch!(opts, :project_path),
-      pubsub: Keyword.get(opts, :pubsub)
+      pubsub: Keyword.get(opts, :pubsub),
+      steer_fn: Keyword.get(opts, :steer_fn),
+      nudge_debounce_ms: Keyword.get(opts, :nudge_debounce_ms, 2000)
     }
 
     {:ok, state}
@@ -189,8 +195,32 @@ defmodule Orchestrator.Blackboard do
       |> Enum.reject(fn {_entry_id, subs} -> MapSet.size(subs) == 0 end)
       |> Map.new()
 
+    # Cancel any pending nudge timer for this container
+    case Map.get(state.nudge_timers, container_id) do
+      nil -> :ok
+      ref -> Process.cancel_timer(ref)
+    end
+
     pending = Map.delete(state.pending_nudges, container_id)
-    {:noreply, %{state | subscriptions: subscriptions, pending_nudges: pending}}
+    timers = Map.delete(state.nudge_timers, container_id)
+    {:noreply, %{state | subscriptions: subscriptions, pending_nudges: pending, nudge_timers: timers}}
+  end
+
+  @impl true
+  def handle_info({:deliver_nudges, container_id}, state) do
+    nudges = Map.get(state.pending_nudges, container_id, [])
+
+    state = %{state |
+      pending_nudges: Map.delete(state.pending_nudges, container_id),
+      nudge_timers: Map.delete(state.nudge_timers, container_id)
+    }
+
+    if nudges != [] && state.steer_fn do
+      message = format_nudge_message(nudges)
+      state.steer_fn.(container_id, message)
+    end
+
+    {:noreply, state}
   end
 
   # Private helpers
@@ -198,6 +228,15 @@ defmodule Orchestrator.Blackboard do
   defp add_subscription(state, entry_id, container_id) do
     subs = Map.get(state.subscriptions, entry_id, MapSet.new())
     %{state | subscriptions: Map.put(state.subscriptions, entry_id, MapSet.put(subs, container_id))}
+  end
+
+  defp format_nudge_message(nudges) do
+    updates =
+      nudges
+      |> Enum.map(fn n -> "- Entry '#{n.entry_id}' was modified: #{n.summary}" end)
+      |> Enum.join("\n")
+
+    "Blackboard update:\n#{updates}\n\nUse your blackboard_read tool to get the full update if relevant to your current work."
   end
 
   defp maybe_queue_nudges(state, entry_id, summary, source) do
@@ -211,11 +250,31 @@ defmodule Orchestrator.Blackboard do
 
     nudge = %{entry_id: entry_id, summary: summary, updated_at: DateTime.utc_now()}
 
-    subscribers
-    |> MapSet.delete(source_container)
-    |> Enum.reduce(state, fn container_id, acc ->
-      existing = Map.get(acc.pending_nudges, container_id, [])
-      %{acc | pending_nudges: Map.put(acc.pending_nudges, container_id, existing ++ [nudge])}
+    affected_containers =
+      subscribers
+      |> MapSet.delete(source_container)
+      |> MapSet.to_list()
+
+    state =
+      Enum.reduce(affected_containers, state, fn container_id, acc ->
+        existing = Map.get(acc.pending_nudges, container_id, [])
+        %{acc | pending_nudges: Map.put(acc.pending_nudges, container_id, existing ++ [nudge])}
+      end)
+
+    Enum.reduce(affected_containers, state, fn container_id, acc ->
+      schedule_nudge_delivery(acc, container_id)
     end)
+  end
+
+  defp schedule_nudge_delivery(state, container_id) do
+    # Cancel existing timer for this container
+    case Map.get(state.nudge_timers, container_id) do
+      nil -> :ok
+      ref -> Process.cancel_timer(ref)
+    end
+
+    debounce = state.nudge_debounce_ms || 2000
+    ref = Process.send_after(self(), {:deliver_nudges, container_id}, debounce)
+    %{state | nudge_timers: Map.put(state.nudge_timers, container_id, ref)}
   end
 end
