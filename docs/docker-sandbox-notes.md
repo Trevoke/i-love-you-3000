@@ -347,6 +347,174 @@ docker sandbox run \
 
 Variables are available inside the container.
 
+## Docker Desktop Version History & Compatibility
+
+Our orchestrator was originally built against Docker Desktop v4.55. Docker has made significant changes to sandbox architecture since then. This section tracks those changes and their impact on our code.
+
+### v4.55 (Our Baseline)
+
+Container-based sandboxes on all platforms. The `docker sandbox run` command creates a Docker container with:
+- Workspace mounted at the same host path
+- Credential forwarding via `--credentials host`
+- Template images via `--template`
+- Volume mounts via `-v`
+- Environment variables via `-e`
+
+This is what our `port_runner.ex` `build_command/1` targets.
+
+### v4.56–v4.57 (Incremental)
+
+Minor fixes and stability improvements. No breaking changes to sandbox CLI. Our code works without modification.
+
+### v4.58 (Major Architecture Change — macOS/Windows Only)
+
+Docker moved sandboxes from containers to **microVMs** on macOS and Windows. Key changes:
+
+**New command syntax (macOS/Windows):**
+```bash
+# Old (v4.55, container-based):
+docker sandbox run --template my-image --credentials host -w /path claude --output-format stream-json -p "prompt"
+
+# New (v4.58+, microVM-based on macOS/Windows):
+docker sandbox run --image my-image --credentials host claude -w /path -- --output-format stream-json -p "prompt"
+```
+
+Changes:
+- `--template` renamed to `--image`
+- `-w` moved from sandbox options to after the command name
+- `--` separator required between sandbox/command options and Claude options
+- Positional command argument (`claude`) now comes earlier in the arg list
+
+**Linux is unaffected.** Linux still uses the legacy container-based sandbox implementation. Docker's rationale: Linux already has native container isolation (no VM layer needed), so the microVM migration only applies to macOS and Windows where Docker Desktop runs containers inside a Linux VM anyway.
+
+**Impact on our code:** Our orchestrator runs on Linux, so **no changes needed right now**. If we ever need macOS/Windows support, `build_command/1` in `port_runner.ex` would need a platform-aware code path.
+
+### v4.59–v4.60 (Bug Fixes)
+
+- v4.59: Improved credential proxy reliability
+- v4.60: Fixed OAuth token forwarding in sandboxes (previously broken for Anthropic Max plan users)
+- v4.60.1: Fixed a race condition where multiple sandboxes sharing the same credential volume could corrupt tokens during concurrent refresh
+
+### Current State (v4.61+)
+
+Container-based sandboxes on Linux remain stable. The `docker sandbox` subcommand on Linux still uses the same syntax as v4.55. Our `port_runner.ex` command builder continues to work.
+
+**Watch for:** Docker has indicated that Linux may eventually migrate to microVMs for parity. If/when that happens, we'll need to update `build_command/1`.
+
+### Version Compatibility Matrix
+
+| Feature | Linux (container) | macOS/Win (microVM, v4.58+) |
+|---|---|---|
+| `--template` flag | Works | Renamed to `--image` |
+| `-w` placement | Before command | After command |
+| `--` separator | Not needed | Required |
+| `--credentials host` | Works | Works |
+| `-v` volume mounts | Works | Works (some path restrictions) |
+| `-e` env vars | Works | Works |
+| `sandbox ls/inspect/rm` | Works | Works (different output format) |
+| Network isolation | Bridge network | microVM network (more isolated) |
+
+---
+
+## Anthropic Max Plan Credentials
+
+We use an **Anthropic Max subscription** ($100/mo or $200/mo) rather than API keys. Max plan usage is included in the subscription, making it significantly cheaper for sustained agent workloads than per-token API billing.
+
+### How Max Credentials Work
+
+Max plan authentication uses **OAuth**, not API keys:
+
+1. User runs `claude /login` on the host
+2. Browser-based OAuth flow authenticates with Anthropic
+3. Tokens stored at `~/.claude/.credentials.json` (Linux) or `~/Library/Application Support/Claude/credentials.json` (macOS)
+
+The credentials file contains:
+
+```json
+{
+  "oauthAccount": {
+    "accessToken": "sk-ant-oat01-...",
+    "refreshToken": "sk-ant-ort01-...",
+    "expiresAt": "2026-02-08T04:00:00.000Z",
+    "scopes": ["user:inference", "user:profile"],
+    "accountUuid": "...",
+    "planType": "max_5x"
+  }
+}
+```
+
+- **Access token** (`sk-ant-oat01-`): Short-lived (~8 hours), used for API calls
+- **Refresh token** (`sk-ant-ort01-`): Long-lived, used to get new access tokens
+- Token refresh happens automatically when the access token expires
+
+### Credential Forwarding to Sandboxes
+
+The `--credentials host` flag tells Docker to forward host credentials into the sandbox. On Linux (container-based), this works via a **credential proxy**:
+
+1. Docker injects `apiKeyHelper: "echo proxy-managed"` into the container's Claude settings
+2. Claude Code inside the container uses this helper instead of reading `.credentials.json` directly
+3. The proxy tunnels auth requests back to the host's credential store
+
+This means the container never holds raw tokens — the host manages token refresh centrally.
+
+### Our Credential Volume Workaround
+
+We mount a persistent credential volume (see Bug 1 above) as a fallback for when the credential proxy fails. The volume is seeded from host credentials on orchestrator startup.
+
+**Important nuance with Max plan:** When seeding from `~/.claude/.credentials.json`, the access token may be expired by the time an agent uses it. Claude Code handles this transparently — it uses the refresh token to get a new access token. However, if multiple containers share the same volume and try to refresh simultaneously, there's a small race window where one container's refresh invalidates the other's token.
+
+**Mitigation:** The credential proxy (`--credentials host`) avoids this entirely by centralizing token management on the host. Our volume mount is a belt-and-suspenders fallback, not the primary auth path.
+
+### Known Credential Issues
+
+**OAuth users locked out in v4.58.x (Fixed in v4.60.1):**
+Docker v4.58's microVM migration broke the credential proxy for OAuth-based auth (including Max plan). Sandboxes would fail with authentication errors even with `--credentials host`. This was fixed in v4.60.1. Since we run on Linux (container-based, not microVM), we were never affected, but it's worth knowing for macOS/Windows compatibility.
+
+**Token refresh race condition with shared volumes:**
+If multiple containers mount the same credential volume and their access tokens expire simultaneously, concurrent refresh attempts can corrupt the credentials file. Each refresh generates a new refresh token, invalidating the previous one — so the last writer wins and other containers get 401 errors.
+
+Our mitigation: We use `--credentials host` as the primary auth mechanism (host-managed, no races). The volume mount is a fallback. If we ever see auth failures in parallel agent runs, this race condition is the likely cause.
+
+**Stale credentials after Max plan changes:**
+If the user changes their Max plan tier (e.g., from 5x to 20x), the existing credentials remain valid but the plan tier in the token metadata may be stale. Running `claude /login` again refreshes everything. The orchestrator re-seeds the credential volume on startup, so a restart after re-login picks up the new plan.
+
+### Max Plan Rate Limits
+
+Max plan rate limits are per-account, not per-container. Running N parallel agents all using the same Max subscription means they share the same rate limit pool:
+
+- **Max 5x ($100/mo):** 5x the standard rate limits
+- **Max 20x ($200/mo):** 20x the standard rate limits
+
+For parallel agent orchestration, the 20x plan is strongly recommended. With the 5x plan, 3-4 parallel agents can easily hit rate limits during burst activity.
+
+### Credential Troubleshooting
+
+1. **Agents fail auth immediately:** Check `~/.claude/.credentials.json` exists and has valid `oauthAccount`. Re-run `claude /login` if needed.
+2. **Agents fail auth after hours:** Access token expired and refresh failed. Check that `--credentials host` is being passed (it is, in our `build_command/1`). If using volume fallback, restart orchestrator to re-seed.
+3. **Intermittent auth failures in parallel runs:** Likely the token refresh race condition. Ensure `--credentials host` is the primary auth path. Consider whether the credential volume mount is still needed.
+4. **Auth works for first agent but not subsequent:** The credential proxy may be rate-limited or the refresh token was rotated by the first agent. `--credentials host` with the proxy should handle this transparently.
+
+---
+
+## Network Isolation & Blackboard Connectivity
+
+### Container-Based (Linux, Current)
+
+Sandboxes use Docker's bridge network by default. Containers can reach the host via `host.docker.internal` (Docker Desktop) or the bridge gateway IP. Our blackboard MCP server listens on `127.0.0.1:4003` on the host, and agents connect to it via the host-accessible address.
+
+**Current approach:** We inject the MCP config into agents with the blackboard server URL pointing to the host. On Docker Desktop for Linux, `host.docker.internal` resolves to the host.
+
+### microVM-Based (macOS/Windows, v4.58+)
+
+microVMs have stricter network isolation than containers. Host access works differently:
+- `host.docker.internal` still resolves, but traffic goes through a virtual network interface
+- Port access may require explicit exposure depending on Docker Desktop settings
+- Some users report needing `--network host` equivalent for microVM sandboxes
+
+**Impact on blackboard:** If we ever run on macOS/Windows with v4.58+ microVMs, we may need to adjust how agents reach the blackboard MCP server. For now (Linux, containers), the current approach works.
+
+---
+
 ## Sources
 
 - [Docker Sandboxes | Docker Docs](https://docs.docker.com/ai/sandboxes)
@@ -354,3 +522,5 @@ Variables are available inside the container.
 - [Sandboxing - Claude Code Docs](https://code.claude.com/docs/en/sandboxing)
 - [Docker Sandboxes: Run Claude Code and More Safely](https://www.docker.com/blog/docker-sandboxes-run-claude-code-and-other-coding-agents-unsupervised-but-safely/)
 - [[SOLUTION] Claude Docker Sandbox - Credentials Lost After `docker sandbox rm` · Issue #7827 · docker/for-mac](https://github.com/docker/for-mac/issues/7827)
+- [Docker Desktop Release Notes](https://docs.docker.com/desktop/release-notes/)
+- [Claude Code Authentication Docs](https://docs.claude.com/en/docs/authentication)
