@@ -6,6 +6,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
   alias OrchestratorWebWeb.Components.ChatPanel
   alias OrchestratorWebWeb.Components.PipelineStarter
   alias OrchestratorWebWeb.Components.PipelineProgress
+  alias OrchestratorWebWeb.Components.ProjectLayout
   alias OrchestratorWebWeb.ActivityFormatter
   alias Orchestrator.Store
   alias Orchestrator.WorkTree.Persistence, as: TreePersistence
@@ -63,112 +64,108 @@ defmodule OrchestratorWebWeb.PipelineDetailLive do
     </div>
 
     <div :if={!@loading} class="min-h-screen flex flex-col">
-      <%!-- Header --%>
-      <header class="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
-        <div class="flex items-center gap-4">
-          <a href={"/projects/#{@project_name}"} class="text-gray-400 hover:text-gray-200">
-            &larr; Back to pipelines
-          </a>
-          <span class="text-gray-500">|</span>
-          <span class="text-gray-100">{short_id(@run_id)}</span>
-          <span :if={@design_doc_path} class="text-gray-400">
-            {Path.basename(@design_doc_path)}
-          </span>
-          <span :if={@commit_sha} class="text-gray-500 font-mono text-sm">
-            {String.slice(@commit_sha, 0, 7)}
-          </span>
-          <span :if={@agents != []} class="flex items-center gap-1 text-blue-400 text-sm">
-            <span class="inline-block w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-            {length(@agents)} running
-          </span>
-        </div>
-        <div class="flex items-center gap-4">
-          <a
-            href={"/projects/#{@project_name}/settings"}
-            class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
-          >
-            Settings
-          </a>
-          <button
-            phx-click="toggle_dag_editor"
-            class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
-          >
-            Edit Pipeline
-          </button>
-          <button
-            phx-click="toggle_pipeline_starter"
-            class="px-4 py-2 text-sm rounded-lg bg-green-600 hover:bg-green-700 text-white"
-          >
-            Start Pipeline
-          </button>
-          <button
-            :if={@lead_container_id != nil or @lead_container != nil}
-            phx-click="reset_lead"
-            data-confirm="Reset the lead agent? This will stop the current session and clear conversation history."
-            class="px-4 py-2 text-sm rounded-lg bg-red-600 hover:bg-red-700 text-white"
-          >
-            Reset Lead
-          </button>
-          <button
-            phx-click="toggle_chat"
-            class="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            Chat
-          </button>
-        </div>
-      </header>
-
-      <%!-- Main content --%>
-      <main class="flex-1 p-6">
-        <div class="flex gap-6 h-full">
-          <%!-- Pipeline Progress (smaller, left side) --%>
-          <div class="w-1/3 flex-shrink-0">
-            <.live_component
-              module={PipelineProgress}
-              id="pipeline-progress"
-              units={@units}
-              run_status={@run_status}
-            />
+      <ProjectLayout.project_layout project_name={@project_name} current_tab={:runs}>
+        <%!-- Run-specific sub-header --%>
+        <div class="px-6 py-3 bg-gray-800/50 border-b border-gray-700 flex items-center justify-between">
+          <div class="flex items-center gap-4">
+            <a href={"/projects/#{@project_name}/runs"} class="text-gray-400 hover:text-gray-200">
+              &larr; Back to runs
+            </a>
+            <span class="text-gray-500">|</span>
+            <span class="text-gray-100">{short_id(@run_id)}</span>
+            <span :if={@design_doc_path} class="text-gray-400">
+              {Path.basename(@design_doc_path)}
+            </span>
+            <span :if={@commit_sha} class="text-gray-500 font-mono text-sm">
+              {String.slice(@commit_sha, 0, 7)}
+            </span>
+            <span :if={@agents != []} class="flex items-center gap-1 text-blue-400 text-sm">
+              <span class="inline-block w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+              {length(@agents)} running
+            </span>
           </div>
-
-          <%!-- Activity Feed (larger, right side) --%>
-          <div class="flex-1">
-            <.panel title="" class="h-full">
-              <%!-- Header with design doc and cost --%>
-              <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
-                <div :if={@design_doc_path} class="text-gray-100 font-medium">
-                  <a href={"#{@project_path}/#{@design_doc_path}"} class="hover:text-cyan-400">
-                    <%= Path.basename(@design_doc_path) %>
-                  </a>
-                </div>
-                <div :if={@design_doc_path == nil} class="text-gray-400">
-                  Activity
-                </div>
-                <div :if={@pipeline_cost > 0} class="text-green-400 font-mono text-sm">
-                  $<%= Float.round(@pipeline_cost, 2) %>
-                </div>
-              </div>
-
-              <div :if={@activity == []} class="text-gray-400 italic">
-                No activity yet
-              </div>
-              <div :if={@activity != []} class="space-y-2 overflow-y-auto" style="max-height: calc(100vh - 250px);">
-                <div
-                  :for={event <- @activity}
-                  class="text-sm font-mono cursor-pointer hover:bg-gray-700/50 px-2 py-1 rounded"
-                  phx-click="open_agent_from_activity"
-                  phx-value-node={event.node_id}
-                  phx-value-container={event.container_id}
-                >
-                  <span class="text-gray-500"><%= event.time %></span>
-                  <span class="text-cyan-400">[<%= event.agent %>]</span>
-                  <span class={activity_message_class(event.message)}><%= event.message %></span>
-                </div>
-              </div>
-            </.panel>
+          <div class="flex items-center gap-4">
+            <button
+              phx-click="toggle_dag_editor"
+              class="px-4 py-2 text-sm rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-300"
+            >
+              Edit Pipeline
+            </button>
+            <button
+              phx-click="toggle_pipeline_starter"
+              class="px-4 py-2 text-sm rounded-lg bg-green-600 hover:bg-green-700 text-white"
+            >
+              Start Pipeline
+            </button>
+            <button
+              :if={@lead_container_id != nil or @lead_container != nil}
+              phx-click="reset_lead"
+              data-confirm="Reset the lead agent? This will stop the current session and clear conversation history."
+              class="px-4 py-2 text-sm rounded-lg bg-red-600 hover:bg-red-700 text-white"
+            >
+              Reset Lead
+            </button>
+            <button
+              phx-click="toggle_chat"
+              class="px-4 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Chat
+            </button>
           </div>
         </div>
-      </main>
+
+        <%!-- Main content --%>
+        <main class="flex-1 p-6">
+          <div class="flex gap-6 h-full">
+            <%!-- Pipeline Progress (smaller, left side) --%>
+            <div class="w-1/3 flex-shrink-0">
+              <.live_component
+                module={PipelineProgress}
+                id="pipeline-progress"
+                units={@units}
+                run_status={@run_status}
+              />
+            </div>
+
+            <%!-- Activity Feed (larger, right side) --%>
+            <div class="flex-1">
+              <.panel title="" class="h-full">
+                <%!-- Header with design doc and cost --%>
+                <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
+                  <div :if={@design_doc_path} class="text-gray-100 font-medium">
+                    <a href={"#{@project_path}/#{@design_doc_path}"} class="hover:text-cyan-400">
+                      <%= Path.basename(@design_doc_path) %>
+                    </a>
+                  </div>
+                  <div :if={@design_doc_path == nil} class="text-gray-400">
+                    Activity
+                  </div>
+                  <div :if={@pipeline_cost > 0} class="text-green-400 font-mono text-sm">
+                    $<%= Float.round(@pipeline_cost, 2) %>
+                  </div>
+                </div>
+
+                <div :if={@activity == []} class="text-gray-400 italic">
+                  No activity yet
+                </div>
+                <div :if={@activity != []} class="space-y-2 overflow-y-auto" style="max-height: calc(100vh - 250px);">
+                  <div
+                    :for={event <- @activity}
+                    class="text-sm font-mono cursor-pointer hover:bg-gray-700/50 px-2 py-1 rounded"
+                    phx-click="open_agent_from_activity"
+                    phx-value-node={event.node_id}
+                    phx-value-container={event.container_id}
+                  >
+                    <span class="text-gray-500"><%= event.time %></span>
+                    <span class="text-cyan-400">[<%= event.agent %>]</span>
+                    <span class={activity_message_class(event.message)}><%= event.message %></span>
+                  </div>
+                </div>
+              </.panel>
+            </div>
+          </div>
+        </main>
+      </ProjectLayout.project_layout>
 
       <%!-- Chat slide-out panel (always mounted, hidden when closed to preserve state) --%>
       <.live_component

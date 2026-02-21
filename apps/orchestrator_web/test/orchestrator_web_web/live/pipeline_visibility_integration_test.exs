@@ -60,7 +60,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       detail_html = render(detail_view)
 
       # Should be on detail page
-      assert detail_html =~ "Back to pipelines"
+      assert detail_html =~ "Back to runs"
       assert detail_html =~ "Pipeline Progress"
 
       # Verify the run info is displayed
@@ -236,7 +236,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       assert html =~ String.slice(run.commit_sha, 0, 7)
 
       # Should show back link
-      assert html =~ "Back to pipelines"
+      assert html =~ "Back to runs"
     end
 
     test "redirects with error for non-existent run", %{conn: conn} do

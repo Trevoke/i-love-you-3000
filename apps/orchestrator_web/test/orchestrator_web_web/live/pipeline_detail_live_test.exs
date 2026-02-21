@@ -46,7 +46,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
 
       assert html =~ "write-plan"
       assert html =~ "abc123d"
-      assert html =~ "Back to pipelines"
+      assert html =~ "Back to runs"
     end
   end
 
@@ -68,7 +68,7 @@ defmodule OrchestratorWebWeb.PipelineDetailLiveTest do
       html = render(view)
       assert html =~ "test-project"
       assert html =~ "Pipeline Progress"
-      assert html =~ "Back to pipelines"
+      assert html =~ "Back to runs"
     end
 
     test "restores pipeline run on mount", %{conn: conn, project_path: project_path} do
