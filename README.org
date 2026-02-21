@@ -6,15 +6,23 @@ An orchestrator for pipelines of sandboxed AI agents. You define a DAG of tasks,
 
 A *pipeline* is a directed acyclic graph. Each node is a task. Each task gets an *agent* — a Claude Code instance running in its own Docker sandbox with a custom system prompt and a set of *skills* (markdown instructions that shape what the agent does). Edges define execution order. Fan-out splits work into parallel branches; fan-in collects results.
 
+[[file:2026-02-21_15-11-15_screenshot.png]]
+
+[[file:2026-02-21_15-12-29_screenshot.png]]
+
 ** The Brainstorm Flow
 
 Before a pipeline runs, you talk to a *lead agent* — a sandboxed Claude with brainstorming and planning skills. You describe what you want to build, and the lead agent asks clarifying questions, proposes approaches, and iterates with you on a design. Once you agree on a design, the lead agent writes an implementation plan that breaks it into tasks. That plan becomes the input to the pipeline.
 
 The flow is: chat with lead agent -> design document -> implementation plan -> pipeline run. The lead agent lives in its own Docker sandbox just like pipeline agents, but it's interactive — you're having a conversation, not kicking off batch work. When the plan is ready, you select it as the design document and start the pipeline.
 
+[[file:2026-02-21_15-13-58_screenshot.png]]
+
 ** Pipeline Execution
 
 When you start a run, the orchestrator instantiates work units from the DAG template and begins scheduling. Agents that have no dependencies start immediately. As each completes, its dependents become eligible. You can watch progress in real time, send messages to running agents, retry failures, or stop the whole thing.
+
+[[file:2026-02-21_15-13-03_screenshot.png]]
 
 ** Self-Healing
 
