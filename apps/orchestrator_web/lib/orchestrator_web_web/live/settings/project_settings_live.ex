@@ -24,59 +24,46 @@ defmodule OrchestratorWebWeb.Settings.ProjectSettingsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="min-h-screen bg-gray-900 text-white p-8">
-      <div class="max-w-2xl mx-auto">
-        <div class="mb-4">
-          <a href={"/projects/#{@project_name}"} class="text-gray-400 hover:text-white text-sm">
-            ← Back to Dashboard
-          </a>
-        </div>
+    <OrchestratorWebWeb.Components.ProjectLayout.project_layout
+      project_name={@project_name}
+      current_tab={:settings}
+    >
+      <div class="p-6">
+        <div class="max-w-2xl">
+          <h2 class="text-xl font-semibold mb-6">Project Settings</h2>
 
-        <h1 class="text-2xl font-bold mb-8">Project Settings</h1>
+          <.form for={@form} phx-submit="save" class="space-y-6">
+            <div class="bg-gray-800 rounded-lg p-6">
+              <h3 class="text-lg font-semibold mb-4">Pipeline Settings</h3>
 
-        <.form for={@form} phx-submit="save" class="space-y-6">
-          <div class="bg-gray-800 rounded-lg p-6">
-            <h2 class="text-lg font-semibold mb-4">Pipeline Settings</h2>
-
-            <div>
-              <label class="block text-sm font-medium text-gray-300 mb-2">
-                Max Workers
-              </label>
-              <input
-                type="number"
-                name="max_workers"
-                min="1"
-                max="10"
-                value={@form[:max_workers]}
-                class="w-32 px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100"
-              />
-              <p class="text-sm text-gray-400 mt-1">
-                Maximum parallel agents during fan-out execution
-              </p>
+              <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">
+                  Max Workers
+                </label>
+                <input
+                  type="number"
+                  name="max_workers"
+                  min="1"
+                  max="10"
+                  value={@form[:max_workers]}
+                  class="w-32 px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100"
+                />
+                <p class="text-sm text-gray-400 mt-1">
+                  Maximum parallel agents during fan-out execution
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div class="flex gap-2">
             <button
               type="submit"
               class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg"
             >
               Save Settings
             </button>
-          </div>
-        </.form>
-
-        <div class="mt-8 pt-8 border-t border-gray-700">
-          <h2 class="text-lg font-semibold mb-4">Other Settings</h2>
-          <a
-            href={"/projects/#{@project_name}/settings/agents"}
-            class="text-blue-400 hover:text-blue-300"
-          >
-            Agent Configurations →
-          </a>
+          </.form>
         </div>
       </div>
-    </div>
+    </OrchestratorWebWeb.Components.ProjectLayout.project_layout>
     """
   end
 
