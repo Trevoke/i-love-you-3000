@@ -20,13 +20,21 @@ defmodule OrchestratorWebWeb.AgentsLive do
      |> assign(:available_skills, available_skills)
      |> assign(:agent_usage, agent_usage)
      |> assign(:editing, nil)
-     |> assign(:form, nil)}
+     |> assign(:form, nil)
+     |> assign(:highlighted, nil)}
   end
 
   defp get_project_path(project_name) do
     base = Application.get_env(:orchestrator_web, :projects_base_path, "~/src/projects")
     Path.expand("#{base}/#{project_name}")
   end
+
+  @impl true
+  def handle_params(%{"highlight" => agent_name}, _uri, socket) do
+    {:noreply, assign(socket, :highlighted, agent_name)}
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
 
   defp compute_agent_usage(project_path) do
     dag = DAG.load(project_path)
@@ -60,7 +68,7 @@ defmodule OrchestratorWebWeb.AgentsLive do
               editing={@editing}
             />
           <% else %>
-            <.configs_list configs={@configs} agent_usage={@agent_usage} />
+            <.configs_list configs={@configs} agent_usage={@agent_usage} highlighted={@highlighted} project_name={@project_name} />
           <% end %>
         </div>
       </div>
@@ -75,7 +83,7 @@ defmodule OrchestratorWebWeb.AgentsLive do
         <p class="text-gray-400 italic">No agent configurations yet. Create one to get started.</p>
       <% else %>
         <%= for config <- @configs do %>
-          <div class="bg-gray-800 rounded-lg p-4">
+          <div class={["bg-gray-800 rounded-lg p-4", config.name == @highlighted && "ring-2 ring-cyan-400"]}>
             <div class="flex justify-between items-start">
               <div class="flex-1 min-w-0">
                 <h3 class="font-semibold text-lg text-white"><%= config.name %></h3>
@@ -88,7 +96,7 @@ defmodule OrchestratorWebWeb.AgentsLive do
                     <%= String.slice(config.system_prompt, 0, 100) %><%= if String.length(config.system_prompt || "") > 100, do: "..." %>
                   </p>
                 <% end %>
-                <.usage_indicator name={config.name} agent_usage={@agent_usage} />
+                <.usage_indicator name={config.name} agent_usage={@agent_usage} project_name={@project_name} />
               </div>
               <div class="flex gap-2 ml-4 flex-shrink-0">
                 <button
@@ -132,7 +140,11 @@ defmodule OrchestratorWebWeb.AgentsLive do
         <span class="text-gray-500 italic">Not used in pipeline</span>
       <% else %>
         <span class="text-cyan-400">
-          Used by: <%= Enum.join(@node_ids, ", ") %>
+          Used by:
+          <%= for {node_id, idx} <- Enum.with_index(@node_ids) do %>
+            <a href={"/projects/#{@project_name}/pipeline?select=#{node_id}"}
+               class="hover:text-cyan-300 underline"><%= node_id %></a><%= if idx < length(@node_ids) - 1, do: ", " %>
+          <% end %>
         </span>
       <% end %>
     </p>

@@ -24,6 +24,13 @@ defmodule OrchestratorWebWeb.PipelineLive do
      |> assign(:selected_node_id, nil)}
   end
 
+  @impl true
+  def handle_params(%{"select" => node_id}, _uri, socket) do
+    {:noreply, assign(socket, :selected_node_id, node_id)}
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+
   defp get_project_path(name) do
     base = Application.get_env(:orchestrator_web, :projects_base_path, "~/src/projects")
     Path.expand("#{base}/#{name}")
@@ -186,7 +193,13 @@ defmodule OrchestratorWebWeb.PipelineLive do
             <div :if={agent_config} class="border-t border-gray-700 pt-6">
               <form id="agent-config-form" phx-submit="save_agent_config">
                 <input type="hidden" name="config_name" value={agent_config.name} />
-                <h3 class="text-lg font-semibold text-gray-100 mb-1">Agent Config</h3>
+                <h3 class="text-lg font-semibold text-gray-100 mb-1">
+                  Agent Config:
+                  <a href={"/projects/#{@project_name}/agents?highlight=#{agent_config.name}"}
+                     class="text-cyan-400 hover:text-cyan-300">
+                    {agent_config.name}
+                  </a>
+                </h3>
                 <% other_nodes = nodes_using_agent(@dag, agent_config.name) -- [node.id] %>
                 <p :if={other_nodes != []} class="text-sm text-yellow-400 mb-4">
                   Shared config — also used by: {Enum.join(other_nodes, ", ")}

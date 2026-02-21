@@ -54,7 +54,7 @@ defmodule OrchestratorWebWeb.SkillsLive do
           <%= if @editing do %>
             <.form_panel form={@form} editing={@editing} />
           <% else %>
-            <.skills_list skills={@skills} skill_usage={@skill_usage} expanded={@expanded} />
+            <.skills_list skills={@skills} skill_usage={@skill_usage} expanded={@expanded} project_name={@project_name} />
           <% end %>
         </div>
       </div>
@@ -78,7 +78,7 @@ defmodule OrchestratorWebWeb.SkillsLive do
               >
                 <h3 class="font-semibold text-lg text-white"><%= skill.name %></h3>
                 <p class="text-gray-400 text-sm"><%= skill.description %></p>
-                <.usage_indicator name={skill.filename} skill_usage={@skill_usage} />
+                <.usage_indicator name={skill.filename} skill_usage={@skill_usage} project_name={@project_name} />
               </div>
               <div class="flex gap-2 ml-4 flex-shrink-0">
                 <button
@@ -120,7 +120,11 @@ defmodule OrchestratorWebWeb.SkillsLive do
         <span class="text-gray-500 italic">Not used by any agent</span>
       <% else %>
         <span class="text-cyan-400">
-          Used by: <%= Enum.join(@agent_names, ", ") %>
+          Used by:
+          <%= for {agent_name, idx} <- Enum.with_index(@agent_names) do %>
+            <a href={"/projects/#{@project_name}/agents?highlight=#{agent_name}"}
+               class="hover:text-cyan-300 underline"><%= agent_name %></a><%= if idx < length(@agent_names) - 1, do: ", " %>
+          <% end %>
         </span>
       <% end %>
     </p>
