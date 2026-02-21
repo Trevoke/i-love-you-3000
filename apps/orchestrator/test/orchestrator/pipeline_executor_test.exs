@@ -1733,10 +1733,10 @@ defmodule Orchestrator.PipelineExecutorTest do
       File.mkdir_p!(outputs_dir)
       File.mkdir_p!(Path.join([project_path, ".ilyk3k"]))
 
-      # Create a Dockerfile
+      # Create a Dockerfile using alpine (must succeed build to reach verification)
       dockerfile_path = Path.join([project_path, ".ilyk3k", "Dockerfile"])
       File.write!(dockerfile_path, """
-      FROM orchestrator-agent
+      FROM alpine:latest
       RUN echo "test image"
       """)
 

@@ -17,15 +17,14 @@ defmodule Orchestrator.ProjectImageBuilderTest do
 
   describe "build_with_retry/4" do
     test "module and function exist" do
-      # Verify the module exists and exports build_with_retry/4
+      Code.ensure_loaded(ProjectImageBuilder)
       assert function_exported?(ProjectImageBuilder, :build_with_retry, 4)
     end
   end
 
   describe "build_with_retry/4 integration" do
     test "build_with_retry is callable with arity 4" do
-      # verify_image and format_verification_failures are private (used internally)
-      # build_with_retry/4 has a default for opts, but default args don't create a /3 export
+      Code.ensure_loaded(ProjectImageBuilder)
       assert function_exported?(ProjectImageBuilder, :build_with_retry, 4)
     end
   end
