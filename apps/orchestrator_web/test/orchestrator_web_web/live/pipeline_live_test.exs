@@ -3,6 +3,7 @@ defmodule OrchestratorWebWeb.PipelineLiveTest do
   import Phoenix.LiveViewTest
 
   alias Orchestrator.DAG
+  alias Orchestrator.AgentConfig
 
   setup do
     test_base_dir = System.tmp_dir!() |> Path.join("pipeline_tab_test_#{:rand.uniform(100_000)}")
@@ -118,10 +119,100 @@ defmodule OrchestratorWebWeb.PipelineLiveTest do
     assert html =~ "Select a node"
   end
 
-  test "shows node count in right panel placeholder", %{conn: conn} do
+  test "shows node count when no node selected", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/projects/test-project/pipeline")
     html = render(view)
 
     assert html =~ "2 nodes in pipeline"
+  end
+
+  describe "right panel - node detail" do
+    test "shows node properties when selected", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/pipeline")
+
+      html =
+        view
+        |> element("[phx-click='select_node'][phx-value-id='write-plan']")
+        |> render_click()
+
+      assert html =~ "Write Plan"
+      assert html =~ "write-plan"
+    end
+
+    test "shows agent config fields when node has agent", %{conn: conn, project_dir: project_dir} do
+      config = %AgentConfig{
+        name: "write-plan",
+        type: :worker,
+        system_prompt: "You write implementation plans",
+        skills: ["write-plan"]
+      }
+
+      AgentConfig.save(config, project_dir)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/pipeline")
+
+      html =
+        view
+        |> element("[phx-click='select_node'][phx-value-id='write-plan']")
+        |> render_click()
+
+      assert html =~ "You write implementation plans"
+      assert html =~ "worker"
+    end
+
+    test "can save node name changes", %{conn: conn, project_dir: project_dir} do
+      {:ok, view, _html} = live(conn, "/projects/test-project/pipeline")
+
+      view
+      |> element("[phx-click='select_node'][phx-value-id='write-plan']")
+      |> render_click()
+
+      view
+      |> form("#node-form", %{
+        "name" => "Write Implementation Plan",
+        "description" => "Creates plans"
+      })
+      |> render_submit()
+
+      # Reload the page and verify persistence
+      {:ok, _view, html} = live(conn, "/projects/test-project/pipeline")
+      assert html =~ "Write Implementation Plan"
+
+      # Verify on disk
+      dag = DAG.load(project_dir)
+      node = Enum.find(dag.nodes, &(&1.id == "write-plan"))
+      assert node.name == "Write Implementation Plan"
+      assert node.description == "Creates plans"
+    end
+
+    test "can save agent config changes from pipeline tab", %{
+      conn: conn,
+      project_dir: project_dir
+    } do
+      config = %AgentConfig{
+        name: "implement",
+        type: :worker,
+        system_prompt: "Original prompt",
+        skills: []
+      }
+
+      AgentConfig.save(config, project_dir)
+
+      {:ok, view, _html} = live(conn, "/projects/test-project/pipeline")
+
+      view
+      |> element("[phx-click='select_node'][phx-value-id='implement']")
+      |> render_click()
+
+      view
+      |> form("#agent-config-form", %{
+        "system_prompt" => "Updated prompt from pipeline"
+      })
+      |> render_submit()
+
+      # Verify persisted
+      {:ok, updated} = AgentConfig.load("implement", project_dir)
+      assert updated.system_prompt == "Updated prompt from pipeline"
+    end
   end
 end
