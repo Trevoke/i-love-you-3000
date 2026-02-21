@@ -22,7 +22,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
   describe "async mount" do
     test "mount returns immediately with loading state", %{conn: conn} do
-      {:ok, _view, html} = live(conn, "/projects/test-project")
+      {:ok, _view, html} = live(conn, "/projects/test-project/runs")
 
       # Should show loading state initially (or data if already loaded)
       # The key test is that mount doesn't timeout
@@ -32,7 +32,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
   describe "mount" do
     test "renders pipeline list with project name", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load to complete
       html = render(view)
       assert html =~ "test-project"
@@ -42,7 +42,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test "shows design docs from docs/plans/", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/feature-design.md"), "# Feature")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load to complete
       html = render(view)
       assert html =~ "feature-design.md"
@@ -53,7 +53,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test "clicking section header expands/collapses it", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/test-design.md"), "# Test")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
 
       # Click to expand
       html = view |> element("[phx-click='toggle_section']") |> render_click()
@@ -69,7 +69,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Create a running pipeline
       run = create_run(project_path, "docs/plans/test-design.md", :running)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load to complete
       html = render(view)
 
@@ -87,7 +87,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Create a completed pipeline started 1 hour ago
       run = create_run_at(project_path, "docs/plans/recent-design.md", :completed, -3600)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load to complete
       html = render(view)
 
@@ -101,7 +101,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Create a pipeline started 2 days ago
       run = create_run_at(project_path, "docs/plans/old-design.md", :completed, -172_800)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load to complete
       html = render(view)
 
@@ -119,7 +119,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Create a pending pipeline
       run = create_run(project_path, "docs/plans/test-design.md", :pending)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load to complete
       html = render(view)
 
@@ -154,7 +154,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
       # Create design doc
       File.write!(Path.join(project_path, "docs/plans/start-test-design.md"), "# Test")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       html = render(view)
 
       # Run button should be visible in the section header
@@ -167,7 +167,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test "Edit button is visible for each design doc", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/edit-test-design.md"), "# Edit Test")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       html = render(view)
 
       assert html =~ "edit_pipeline"
@@ -177,7 +177,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test "clicking Edit opens the DAG editor for that doc", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/editor-test-design.md"), "# Editor Test")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async load
       _html = render(view)
 
@@ -191,7 +191,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
     test "closing DAG editor hides it", %{conn: conn, project_path: project_path} do
       File.write!(Path.join(project_path, "docs/plans/close-test-design.md"), "# Close Test")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       _html = render(view)
 
       # Open the editor
@@ -215,7 +215,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
 
       run = create_fan_out_run(project_path, "docs/plans/fanout-design.md")
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       html = render(view)
 
       # Page loads without crash and shows the run
@@ -265,7 +265,7 @@ defmodule OrchestratorWebWeb.PipelineListLiveTest do
         "started_at" => DateTime.to_iso8601(DateTime.utc_now())
       })
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       html = render(view)
 
       assert html =~ short_id(run_id)

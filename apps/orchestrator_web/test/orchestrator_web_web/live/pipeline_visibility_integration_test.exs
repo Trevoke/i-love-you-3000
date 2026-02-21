@@ -36,7 +36,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       _run3 = create_run(project_path, "docs/plans/feature-b-design.md", :failed)
 
       # Visit list view
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -67,7 +67,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       assert detail_html =~ short_id(run2.id)
 
       # Navigate back to list using regular link
-      {:ok, list_view, _list_html} = live(conn, "/projects/test-project")
+      {:ok, list_view, _list_html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       list_html = render(list_view)
 
@@ -81,7 +81,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       run = create_run(project_path, "docs/plans/feature-a-design.md", :running)
 
       # Visit list view
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -99,7 +99,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       _running = create_run(project_path, "docs/plans/feature-a-design.md", :running)
       _failed = create_run(project_path, "docs/plans/feature-b-design.md", :failed)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -117,7 +117,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Single run for feature-b
       create_run(project_path, "docs/plans/feature-b-design.md", :failed)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -135,7 +135,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
     } do
       run = create_run(project_path, "docs/plans/feature-a-design.md", :running)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -150,7 +150,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create an old run (2 days ago)
       run = create_old_run(project_path, "docs/plans/feature-a-design.md", :completed, -172_800)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -165,7 +165,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create a recent run (1 hour ago)
       run = create_old_run(project_path, "docs/plans/feature-a-design.md", :completed, -3600)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -179,7 +179,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create an old run so section is collapsed by default
       run = create_old_run(project_path, "docs/plans/feature-a-design.md", :completed, -172_800)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
@@ -200,7 +200,7 @@ defmodule OrchestratorWebWeb.PipelineVisibilityIntegrationTest do
       # Create a running run so section is expanded by default
       run = create_run(project_path, "docs/plans/feature-a-design.md", :running)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project")
+      {:ok, view, _html} = live(conn, "/projects/test-project/runs")
       # Wait for async data load
       html = render(view)
 
