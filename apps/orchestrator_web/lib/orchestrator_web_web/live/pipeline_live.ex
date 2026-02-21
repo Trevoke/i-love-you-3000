@@ -1,19 +1,295 @@
 defmodule OrchestratorWebWeb.PipelineLive do
   use OrchestratorWebWeb, :live_view
 
+  alias Orchestrator.DAG
+  alias Orchestrator.AgentConfig
   alias OrchestratorWebWeb.Components.ProjectLayout
 
   @impl true
   def mount(%{"project_name" => project_name}, _session, socket) do
-    {:ok, assign(socket, :project_name, project_name)}
+    project_path = get_project_path(project_name)
+    dag = DAG.load(project_path)
+    items = DAG.list_items(dag)
+    configs = AgentConfig.list(project_path)
+    available_skills = OrchestratorWeb.Skills.list(project_path) |> Enum.map(& &1.filename)
+
+    {:ok,
+     socket
+     |> assign(:project_name, project_name)
+     |> assign(:project_path, project_path)
+     |> assign(:dag, dag)
+     |> assign(:items, items)
+     |> assign(:available_configs, configs)
+     |> assign(:available_skills, available_skills)
+     |> assign(:selected_node_id, nil)}
+  end
+
+  defp get_project_path(name) do
+    base = Application.get_env(:orchestrator_web, :projects_base_path, "~/src/projects")
+    Path.expand("#{base}/#{name}")
   end
 
   @impl true
   def render(assigns) do
     ~H"""
     <ProjectLayout.project_layout project_name={@project_name} current_tab={:pipeline}>
-      <div class="p-6 text-gray-400">Pipeline editor — coming soon</div>
+      <div class="flex-1 flex">
+        <%!-- Left panel: DAG structure --%>
+        <div class="w-1/2 border-r border-gray-700 flex flex-col">
+          <div class="px-4 py-3 border-b border-gray-700 flex gap-2">
+            <button
+              phx-click="add_node"
+              class="px-3 py-1.5 text-sm rounded bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              + Add Node
+            </button>
+            <button
+              phx-click="add_fan_out"
+              class="px-3 py-1.5 text-sm rounded bg-gray-700 hover:bg-gray-600 text-gray-300"
+            >
+              + Fan Out
+            </button>
+            <button
+              phx-click="add_fan_in"
+              class="px-3 py-1.5 text-sm rounded bg-gray-700 hover:bg-gray-600 text-gray-300"
+            >
+              + Fan In
+            </button>
+            <button
+              :if={@selected_node_id}
+              phx-click="delete_item"
+              phx-value-id={@selected_node_id}
+              class="px-3 py-1.5 text-sm rounded bg-red-600 hover:bg-red-700 text-white ml-auto"
+            >
+              Delete
+            </button>
+          </div>
+          <div class="flex-1 overflow-y-auto p-4" id="dag-items" phx-hook="Sortable">
+            <div :if={@items == []} class="text-gray-400 italic text-center py-8">
+              No nodes yet. Add your first node to get started.
+            </div>
+
+            <div :for={item <- @items} class="mb-2" data-id={item.id}>
+              <%= if item.type == :node do %>
+                <div
+                  phx-click="select_node"
+                  phx-value-id={item.id}
+                  class={[
+                    "flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition-colors",
+                    if(item.id == @selected_node_id,
+                      do: "bg-gray-600 border-cyan-400",
+                      else: "bg-gray-700 border-gray-600 hover:border-gray-500"
+                    )
+                  ]}
+                >
+                  <span class="drag-handle cursor-move text-gray-500">=</span>
+                  <div class="flex-1">
+                    <div class="font-medium text-gray-100">{item.node.name}</div>
+                    <div :if={item.node.agent_config} class="text-sm text-gray-400">
+                      {item.node.agent_config}
+                    </div>
+                  </div>
+                </div>
+              <% else %>
+                <div class="flex items-center gap-2 py-2">
+                  <div class="flex-1 border-t border-dashed border-gray-600"></div>
+                  <span class="drag-handle cursor-move text-gray-400 px-1">=</span>
+                  <span class={[
+                    "px-3 py-1 text-sm rounded",
+                    item.type == :fan_out && "bg-green-900 text-green-300",
+                    item.type == :fan_in && "bg-purple-900 text-purple-300"
+                  ]}>
+                    {if item.type == :fan_out, do: "FAN OUT", else: "FAN IN"}
+                  </span>
+                  <button
+                    phx-click="delete_item"
+                    phx-value-id={item.id}
+                    class="p-1 text-gray-500 hover:text-red-400 text-sm"
+                  >
+                    x
+                  </button>
+                  <div class="flex-1 border-t border-dashed border-gray-600"></div>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        </div>
+
+        <%!-- Right panel: Node detail (placeholder for Task 9) --%>
+        <div class="w-1/2 overflow-y-auto">
+          <div :if={@selected_node_id == nil} class="p-6 text-center text-gray-500">
+            <p class="text-lg">Select a node to edit</p>
+            <p class="text-sm mt-2">{length(@dag.nodes)} nodes in pipeline</p>
+          </div>
+          <div :if={@selected_node_id} class="p-6 text-gray-400">
+            Node detail panel — coming in next task
+          </div>
+        </div>
+      </div>
     </ProjectLayout.project_layout>
     """
+  end
+
+  # --- Event handlers ---
+
+  @impl true
+  def handle_event("select_node", %{"id" => id}, socket) do
+    # Toggle selection if clicking same node
+    selected = if socket.assigns.selected_node_id == id, do: nil, else: id
+    {:noreply, assign(socket, :selected_node_id, selected)}
+  end
+
+  @impl true
+  def handle_event("add_node", _params, socket) do
+    id = "node-#{:rand.uniform(100_000)}"
+
+    node = %DAG.Node{
+      id: id,
+      name: "New Node",
+      description: "Description here",
+      agent_config: nil,
+      prompt: nil
+    }
+
+    dag = %{socket.assigns.dag | nodes: socket.assigns.dag.nodes ++ [node]}
+    dag = add_edge_to_end(dag, id)
+
+    DAG.save(socket.assigns.project_path, dag)
+    items = DAG.list_items(dag)
+
+    {:noreply, assign(socket, dag: dag, items: items)}
+  end
+
+  @impl true
+  def handle_event("add_fan_out", _params, socket) do
+    dag = socket.assigns.dag
+
+    edges =
+      case List.last(dag.edges) do
+        nil -> []
+        edge -> List.replace_at(dag.edges, -1, %{edge | fan_out: true})
+      end
+
+    dag = %{dag | edges: edges}
+    DAG.save(socket.assigns.project_path, dag)
+    items = DAG.list_items(dag)
+
+    {:noreply, assign(socket, dag: dag, items: items)}
+  end
+
+  @impl true
+  def handle_event("add_fan_in", _params, socket) do
+    dag = socket.assigns.dag
+
+    edges =
+      case List.last(dag.edges) do
+        nil -> []
+        edge -> List.replace_at(dag.edges, -1, %{edge | fan_in: true})
+      end
+
+    dag = %{dag | edges: edges}
+    DAG.save(socket.assigns.project_path, dag)
+    items = DAG.list_items(dag)
+
+    {:noreply, assign(socket, dag: dag, items: items)}
+  end
+
+  @impl true
+  def handle_event("delete_item", %{"id" => id}, socket) do
+    dag = socket.assigns.dag
+
+    {dag, selected} =
+      cond do
+        String.starts_with?(id, "fan_out_") ->
+          node_id = String.replace_prefix(id, "fan_out_", "")
+
+          edges =
+            Enum.map(dag.edges, fn edge ->
+              if edge.from == node_id, do: %{edge | fan_out: false}, else: edge
+            end)
+
+          {%{dag | edges: edges}, socket.assigns.selected_node_id}
+
+        String.starts_with?(id, "fan_in_") ->
+          node_id = String.replace_prefix(id, "fan_in_", "")
+
+          edges =
+            Enum.map(dag.edges, fn edge ->
+              if edge.from == node_id, do: %{edge | fan_in: false}, else: edge
+            end)
+
+          {%{dag | edges: edges}, socket.assigns.selected_node_id}
+
+        true ->
+          nodes = Enum.reject(dag.nodes, &(&1.id == id))
+          edges = Enum.reject(dag.edges, &(&1.from == id || &1.to == id))
+          # Clear selection if deleted node was selected
+          selected =
+            if socket.assigns.selected_node_id == id,
+              do: nil,
+              else: socket.assigns.selected_node_id
+
+          {%{dag | nodes: nodes, edges: edges}, selected}
+      end
+
+    DAG.save(socket.assigns.project_path, dag)
+    items = DAG.list_items(dag)
+
+    {:noreply, assign(socket, dag: dag, items: items, selected_node_id: selected)}
+  end
+
+  @impl true
+  def handle_event("reorder", %{"ids" => ids}, socket) do
+    {node_ids, fan_outs, fan_ins} = process_reorder_ids(ids)
+
+    edges =
+      node_ids
+      |> Enum.chunk_every(2, 1, [nil])
+      |> Enum.map(fn [from, to] ->
+        %DAG.Edge{
+          from: from,
+          to: to,
+          fan_out: from in fan_outs,
+          fan_in: from in fan_ins
+        }
+      end)
+
+    dag = %{socket.assigns.dag | edges: edges}
+    DAG.save(socket.assigns.project_path, dag)
+    items = DAG.list_items(dag)
+
+    {:noreply, assign(socket, dag: dag, items: items)}
+  end
+
+  defp process_reorder_ids(ids) do
+    {node_ids, fan_outs, fan_ins, _last_node} =
+      Enum.reduce(ids, {[], MapSet.new(), MapSet.new(), nil}, fn id, {nodes, outs, ins, last} ->
+        cond do
+          String.starts_with?(id, "fan_out_") ->
+            outs = if last, do: MapSet.put(outs, last), else: outs
+            {nodes, outs, ins, last}
+
+          String.starts_with?(id, "fan_in_") ->
+            ins = if last, do: MapSet.put(ins, last), else: ins
+            {nodes, outs, ins, last}
+
+          true ->
+            {nodes ++ [id], outs, ins, id}
+        end
+      end)
+
+    {node_ids, fan_outs, fan_ins}
+  end
+
+  defp add_edge_to_end(dag, new_id) do
+    case List.last(dag.edges) do
+      nil ->
+        %{dag | edges: [%DAG.Edge{from: new_id, to: nil}]}
+
+      last_edge ->
+        edges = List.replace_at(dag.edges, -1, %{last_edge | to: new_id})
+        edges = edges ++ [%DAG.Edge{from: new_id, to: nil}]
+        %{dag | edges: edges}
+    end
   end
 end
