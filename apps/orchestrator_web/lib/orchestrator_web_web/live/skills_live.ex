@@ -12,12 +12,7 @@ defmodule OrchestratorWebWeb.SkillsLive do
     skills = Skills.list(project_path)
     configs = AgentConfig.list(project_path)
 
-    skill_usage =
-      configs
-      |> Enum.flat_map(fn config ->
-        Enum.map(config.skills, fn skill -> {skill, config.name} end)
-      end)
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    skill_usage = compute_skill_usage(configs)
 
     {:ok,
      socket
@@ -261,17 +256,10 @@ defmodule OrchestratorWebWeb.SkillsLive do
       skills = Skills.list(socket.assigns.project_path)
       configs = AgentConfig.list(socket.assigns.project_path)
 
-      skill_usage =
-        configs
-        |> Enum.flat_map(fn config ->
-          Enum.map(config.skills, fn s -> {s, config.name} end)
-        end)
-        |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-
       {:noreply,
        socket
        |> assign(:skills, skills)
-       |> assign(:skill_usage, skill_usage)
+       |> assign(:skill_usage, compute_skill_usage(configs))
        |> assign(:editing, nil)
        |> assign(:form, nil)
        |> put_flash(:info, "Skill saved")}
@@ -285,17 +273,18 @@ defmodule OrchestratorWebWeb.SkillsLive do
     skills = Skills.list(socket.assigns.project_path)
     configs = AgentConfig.list(socket.assigns.project_path)
 
-    skill_usage =
-      configs
-      |> Enum.flat_map(fn config ->
-        Enum.map(config.skills, fn s -> {s, config.name} end)
-      end)
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-
     {:noreply,
      socket
      |> assign(:skills, skills)
-     |> assign(:skill_usage, skill_usage)
+     |> assign(:skill_usage, compute_skill_usage(configs))
      |> put_flash(:info, "Skill deleted")}
+  end
+
+  defp compute_skill_usage(configs) do
+    configs
+    |> Enum.flat_map(fn config ->
+      Enum.map(config.skills, fn skill -> {skill, config.name} end)
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 end

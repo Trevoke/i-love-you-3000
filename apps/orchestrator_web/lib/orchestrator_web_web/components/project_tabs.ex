@@ -35,8 +35,8 @@ defmodule OrchestratorWebWeb.Components.ProjectTabs do
 
   defp tab_link(assigns) do
     ~H"""
-    <a
-      href={@href}
+    <.link
+      navigate={@href}
       class={[
         "px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors",
         if(@tab == @current,
@@ -46,7 +46,7 @@ defmodule OrchestratorWebWeb.Components.ProjectTabs do
       ]}
     >
       {@label}
-    </a>
+    </.link>
     """
   end
 

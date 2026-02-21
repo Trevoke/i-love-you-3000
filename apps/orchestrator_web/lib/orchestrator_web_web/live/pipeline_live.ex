@@ -463,9 +463,17 @@ defmodule OrchestratorWebWeb.PipelineLive do
       val -> val
     end
 
+    type =
+      case params["type"] do
+        "lead" -> :lead
+        "worker" -> :worker
+        "image_builder" -> :image_builder
+        _ -> :worker
+      end
+
     config = %AgentConfig{
       name: config_name,
-      type: String.to_existing_atom(params["type"]),
+      type: type,
       system_prompt: params["system_prompt"],
       skills: skills,
       requires_approval: requires_approval,
