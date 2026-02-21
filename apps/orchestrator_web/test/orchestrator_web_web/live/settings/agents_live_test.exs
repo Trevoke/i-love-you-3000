@@ -24,7 +24,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
 
   describe "agent form fields" do
     test "new agent form shows requires_approval checkbox", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       # Click New Agent button
       view |> element("button", "New Agent") |> render_click()
@@ -35,7 +35,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
     end
 
     test "new agent form shows on_failure_prompt field", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       view |> element("button", "New Agent") |> render_click()
 
@@ -45,7 +45,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
     end
 
     test "requires_approval defaults to unchecked", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       view |> element("button", "New Agent") |> render_click()
 
@@ -57,7 +57,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
 
   describe "saving agent with new fields" do
     test "saves agent with requires_approval=true", %{conn: conn, project_dir: project_dir} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       view |> element("button", "New Agent") |> render_click()
 
@@ -80,7 +80,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
       conn: conn,
       project_dir: project_dir
     } do
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       view |> element("button", "New Agent") |> render_click()
 
@@ -98,7 +98,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
     end
 
     test "saves agent with on_failure_prompt", %{conn: conn, project_dir: project_dir} do
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       view |> element("button", "New Agent") |> render_click()
 
@@ -129,7 +129,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
 
       AgentConfig.save(config, project_dir)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       # Click Edit
       view |> element("button[phx-value-name=editable-agent]", "Edit") |> render_click()
@@ -166,7 +166,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
 
       AgentConfig.save(config, project_dir)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       # Click Edit on the agent
       view |> element("button[phx-value-name=approval-agent]", "Edit") |> render_click()
@@ -191,7 +191,7 @@ defmodule OrchestratorWebWeb.Settings.AgentsLiveTest do
 
       AgentConfig.save(config, project_dir)
 
-      {:ok, view, _html} = live(conn, "/projects/test-project/settings/agents")
+      {:ok, view, _html} = live(conn, "/projects/test-project/agents")
 
       view |> element("button[phx-value-name=failure-agent]", "Edit") |> render_click()
 
